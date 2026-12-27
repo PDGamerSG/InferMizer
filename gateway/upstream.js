@@ -50,9 +50,11 @@ function collector() {
     finish() { finished = true; },
     get finished() { return finished; },
     answer() {
-      const cached = count(usage?.prompt_tokens_details?.cached_tokens) ?? 0;
+      const cached = count(usage?.prompt_tokens_details?.cached_tokens) ?? 0, thinking = count(usage?.completion_tokens_details?.reasoning_tokens);
       return { text, ...(tools.size && { tools: [...tools.values()] }),
-        input: count(usage?.prompt_tokens), output: count(usage?.completion_tokens), cached };
+        input: count(usage?.prompt_tokens), output: count(usage?.completion_tokens), cached,
+        // Part of `output`: tokens that the user pays for and never sees.
+        ...(thinking && { thinking }) };
     }
   };
 }

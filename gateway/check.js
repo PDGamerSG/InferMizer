@@ -70,6 +70,7 @@ async function probe(model, item, timeout, pay) {
       const result = reply.result();
       paid = result.costMicros ?? most;
       if (!result.text.trim()) problems.push(name + ': the answer is empty. A model that reasons may need a higher token limit');
+      if (result.thinking && [null, 'none'].includes(model.settings.reasoning_effort)) problems.push(name + ': the model still thinks (' + result.thinking + ' tokens), although the config turns that off');
       if (result.input === null) problems.push(name + ': no token counts, so the cost is unknown');
     } catch (error) {
       if (/^Status /.test(error.reason)) paid = 0;
@@ -102,7 +103,7 @@ async function check(input, tasks, { env = process.env, cap = 250000, perMinute 
     const problems = (await Promise.all(models.map(model => probe(model, tasks[0], config.timeoutSeconds * 1000, pay)))).flat();
     for (const problem of problems) print('  Problem: ' + problem);
     // Without a whole answer from every model the comparison would be incomplete.
-    if (models.some(model => problems.some(text => text.startsWith(model.name + ':') && !/token counts/.test(text)))) return { ok: false, problems, spentMicros: spent };
+    if (models.some(model => problems.some(text => text.startsWith(model.name + ':') && !/token counts|still thinks/.test(text)))) return { ok: false, problems, spentMicros: spent };
     if (!problems.length) print('  All models work.');
 
     const secrets = { client: randomBytes(24).toString('hex'), admin: randomBytes(24).toString('hex') };
@@ -137,7 +138,7 @@ async function check(input, tasks, { env = process.env, cap = 250000, perMinute 
       for (const { item } of answers) if (item.language) (languages[item.language] ??= { right: 0, of: 0 }).of++;
       for (const { item } of answers) if (item.language && !wrong.some(bad => bad.item === item)) languages[item.language].right++;
       return { name: model.name, model: model.upstream, right: answers.length - wrong.length, languages, failedCalls: answers.filter(({ answer }) => answer.error).length, wrong: wrong.map(({ item }) => item.id), criticalWrong: wrong.filter(({ item }) => item.critical).map(({ item }) => item.id),
-        medianMs: middle(answers.map(({ answer }) => answer.milliseconds).filter(Number.isFinite)), input: sum('input'), output: sum('output'), costMicros: known ? sum('costMicros') : null };
+        medianMs: middle(answers.map(({ answer }) => answer.milliseconds).filter(Number.isFinite)), input: sum('input'), output: sum('output'), thinking: sum('thinking'), costMicros: known ? sum('costMicros') : null };
     };
     return { ok: true, problems, tasks: tasks.length, sent, failed, compared: compared.length, stopped, overBudget: shadow.overBudget, setupErrors: shadow.setupErrors, problem: shadow.problem ?? null,
       current: side('current', models[0]), candidates: models.slice(1).map(model => side('candidate', model)), gateway: scorecards.map(({ task, candidate, pairs: checked, passed, failed: bad, unscored, status }) => ({ task, candidate, checked, passed, failed: bad, unscored, status })),
@@ -154,7 +155,7 @@ function report(result, print) {
   if (result.setupErrors) print('Check the setup: ' + result.setupErrors + ' copies were refused, last ' + result.problem + '.');
   for (const side of [result.current, ...result.candidates]) {
     print((side === result.current ? 'Current' : 'Candidate') + ' ' + side.name + ' (' + side.model + '): ' + side.right + ' of ' + result.compared + ' right, ' + side.criticalWrong.length + ' critical mistakes, ' + side.failedCalls + ' failed calls, median ' + (side.medianMs === null ? 'unknown' : Math.round(side.medianMs) + ' ms') +
-      ', ' + side.input + ' input and ' + side.output + ' output tokens, ' + usd(side.costMicros));
+      ', ' + side.input + ' input and ' + side.output + ' output tokens' + (side.thinking ? ' (' + side.thinking + ' for thinking)' : '') + ', ' + usd(side.costMicros));
     if (side.wrong.length) print('  Wrong: ' + side.wrong.join(', '));
     const weak = Object.entries(side.languages).filter(([, { right, of }]) => right < of);
     if (weak.length) print('  By language: ' + weak.map(([language, { right, of }]) => language + ' ' + right + ' of ' + of).join(', ') + '. All others right');

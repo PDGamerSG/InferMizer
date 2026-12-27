@@ -48,6 +48,17 @@ test('several candidates are compared on the same tasks, also by language', asyn
   } finally { provider.close(); }
 });
 
+test('tokens for thinking are shown, and reported when the config turns thinking off', async () => {
+  const provider = await mockProvider(body => ({ text: right(body), usage: { prompt_tokens: 100, completion_tokens: 20, completion_tokens_details: { reasoning_tokens: body.model === 'tiny' ? 15 : 0 } } }));
+  try {
+    const config = input(provider.url);
+    config.models.small.settings.reasoning_effort = 'none';
+    const result = await check(config, tasks, { env: { P_KEY: secret }, pause: async () => {}, print() {} });
+    assert.deepEqual([result.ok, result.current.thinking, result.candidates[0].thinking], [true, 0, 90]);
+    assert.equal(result.problems.filter(text => /^small.*still thinks \(15 tokens\)/.test(text)).length, 2);
+  } finally { provider.close(); }
+});
+
 test('the total cost never passes the limit', async () => {
   const provider = await mockProvider(body => ({ text: right(body), usage: { prompt_tokens: 100, completion_tokens: 180 } }));
   try {

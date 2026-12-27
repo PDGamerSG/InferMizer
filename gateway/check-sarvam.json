@@ -9,7 +9,7 @@
     "sarvam": {
       "provider": "sarvam", "model": "sarvam-105b",
       "price": { "input": 10, "output": 25, "cachedInput": 0.25, "currency": "INR", "usdPerUnit": 0.0106, "until": "2026-12-31" },
-      "settings": { "reasoning_effort": null, "temperature": 0, "max_tokens": 1024 }
+      "settings": { "reasoning_effort": "none", "temperature": 0, "max_tokens": 1024 }
     },
     "sarvam thinking": {
       "provider": "sarvam", "model": "sarvam-105b",
