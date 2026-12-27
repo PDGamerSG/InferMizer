@@ -28,7 +28,7 @@
 .pairs-group th, .pairs-group td { padding: .45rem 0 .45rem 1.25rem; text-align: right; font-weight: 400; white-space: nowrap; }
 .pairs-group thead :is(th, td) { padding-block: 0 .35rem; color: var(--quiet); font-size: .875rem; }
 .pairs-group tr > :first-child { width: 21%; padding-left: 0; text-align: left; white-space: normal; }
-.pairs-group thead :nth-child(n + 3) { width: 4.9rem; }
+.pairs-group thead :nth-child(n + 3) { width: 5.5rem; }
 .pairs-group thead :last-child { width: 7.25rem; }
 .pairs-speed > .button { margin-top: 1rem; }
 
@@ -110,7 +110,8 @@
   .pairs-group [data-name]::before { content: attr(data-name) " "; color: var(--quiet); }
   .pairs-tools > label { flex: 1 1 100%; }
   .pairs-tools select { flex: 1; max-width: none; }
-  .pairs-steps { gap: .5rem; }
+  .pairs-steps { gap: .4rem .5rem; }
+  .pairs-steps .note { flex: 1 0 100%; margin: 0; }
   .pairs-steps .button { padding-inline: .7rem; }
   .pairs-answers { grid-template-columns: minmax(0, 1fr); }
   .pairs-answer { padding-inline: 0; }

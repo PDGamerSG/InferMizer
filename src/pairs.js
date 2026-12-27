@@ -159,9 +159,9 @@ const InferPairs = (() => {
       }
       const cell = (name, value) => make('td', { 'data-name': name, role: 'cell' }, value);
       return make('tr', { role: 'row' }, make('th', { scope: 'row', role: 'rowheader' }, model(kind, item[kind]), make('span', { class: 'pairs-hidden' }, ', ' + label.toLowerCase())), make('td', { class: 'pairs-bars', role: 'cell' }, bar),
-        cell('Typical', stats.p50 === null ? 'Not known' : time(stats.p50)), cell('Slow', stats.p95 === null ? 'Not known' : time(stats.p95)),
+        cell('Typical', stats.p50 === null ? 'Unknown' : time(stats.p50)), cell('Slow', stats.p95 === null ? 'Unknown' : time(stats.p95)),
         cell('Failed', stats.failed ? stats.failed.toLocaleString('en-US') + ' of ' + item.pairs.toLocaleString('en-US') : 'None'),
-        cell('Cost per 1,000', stats.costPerThousand === null ? 'Not known' : money(stats.costPerThousand)));
+        cell('Cost per 1,000', stats.costPerThousand === null ? 'Unknown' : money(stats.costPerThousand)));
     };
     const finding = ({ title, note }) => make('div', {}, make('p', { class: 'pairs-finding' }, title), make('p', { class: 'note small' }, note));
     return make('section', { class: 'pairs-group' },
