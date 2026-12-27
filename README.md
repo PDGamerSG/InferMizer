@@ -6,6 +6,7 @@ Open [app.html](app.html) from the local checkout in a browser. The workspace ru
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
 - [Compare approaches to model selection](docs/market.md) and review the remaining product gaps.
+- [Store data for several teams](server/README.md) in Postgres, with an optional Neo4j graph. This part needs installed packages and has no web login yet.
 - [Run the local gateway](gateway/README.md) to compare models on real requests and switch one task gradually, with automatic rollback.
 - Watch the gateway work with invented models on the [live page](live.html), served by the [demo server](hosted/README.md).
 - [Grade written answers with a judge](judge/README.md), then [check the judge](judge.html) against your own labels.
