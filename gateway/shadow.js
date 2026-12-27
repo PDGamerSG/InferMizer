@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { start, flatten, empty } = require('./upstream');
+const { start, prepare, flatten, empty } = require('./upstream');
 
 const largest = 256 * 1024; // Characters of one request or answer. Bounds the memory of a full queue.
 
@@ -56,7 +56,7 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
     const target = models.get(back ? model : candidate), parts = attachments(request.messages);
     if (parts && target.price.attachment === undefined) { counts.unpriced++; return; }
     // One token is at least one byte, so the request size is a safe upper limit for its tokens.
-    const longest = Math.max(request.max_completion_tokens ?? 0, target.settings?.max_tokens ?? request.max_tokens ?? 0);
+    const sent = prepare(target, request), longest = Math.max(sent.max_completion_tokens ?? 0, sent.max_tokens ?? 0);
     const output = Number.isSafeInteger(longest) && longest > 0 ? longest : 4096;
     const ticket = budget.reserve(Math.ceil(Buffer.byteLength(JSON.stringify(request)) * target.price.input + output * target.price.output + parts * (target.price.attachment ?? 0) * 1e6));
     if (!ticket) { counts.overBudget++; return; }
@@ -71,8 +71,8 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
       if (stop.signal.aborted) return; // Says nothing about the candidate.
       // A refused call is free. After a timeout the provider may still charge for the work.
       if (error.reason?.startsWith('Status ')) spent = 0;
-      // A wrong key or model ID is the operator's mistake. It says nothing about quality.
-      if (/^Status (401|403|404)$/.test(error.reason)) {
+      // A wrong key or model ID, an empty account and a rate limit say nothing about quality.
+      if (/^Status (401|402|403|404|429)$/.test(error.reason)) {
         counts.setupErrors++;
         problem = target.name + ': ' + error.reason;
         return;

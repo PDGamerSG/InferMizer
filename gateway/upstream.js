@@ -50,9 +50,11 @@ function collector() {
     finish() { finished = true; },
     get finished() { return finished; },
     answer() {
-      const cached = count(usage?.prompt_tokens_details?.cached_tokens) ?? 0;
+      const cached = count(usage?.prompt_tokens_details?.cached_tokens) ?? 0, thinking = count(usage?.completion_tokens_details?.reasoning_tokens);
       return { text, ...(tools.size && { tools: [...tools.values()] }),
-        input: count(usage?.prompt_tokens), output: count(usage?.completion_tokens), cached };
+        input: count(usage?.prompt_tokens), output: count(usage?.completion_tokens), cached,
+        // Part of `output`: tokens that the user pays for and never sees.
+        ...(thinking && { thinking }) };
     }
   };
 }
@@ -94,6 +96,14 @@ function eventData(frame) {
   try { return JSON.parse(data); } catch { return null; }
 }
 
+/** The request as this model receives it. Newer models accept only one of the two length limits, so a configured one replaces both. */
+function prepare({ settings = {}, upstream }, body) {
+  const sent = { ...body, ...settings, model: upstream };
+  if (settings.max_tokens !== undefined && settings.max_completion_tokens === undefined) delete sent.max_completion_tokens;
+  if (settings.max_completion_tokens !== undefined && settings.max_tokens === undefined) delete sent.max_tokens;
+  return sent;
+}
+
 /**
  * Start one call. It resolves only when the reply is known to be usable: a whole JSON
  * reply, or the first real event of a stream. Until then the caller can try another model.
@@ -132,7 +142,7 @@ async function start(model, body, { signal, timeout, hideUsage = false, needed =
   try {
     response = await fetch(model.provider.url + '/chat/completions', { method: 'POST', redirect: 'error', signal: combined,
       headers: { 'content-type': 'application/json', ...(model.provider.key && { authorization: 'Bearer ' + model.provider.key }) },
-      body: JSON.stringify({ ...body, ...model.settings, model: model.upstream }) });
+      body: JSON.stringify(prepare(model, body)) });
     if (!response.ok) {
       const { status } = response;
       // The user's own mistakes come back with the provider's explanation. A rejected key is
@@ -197,4 +207,4 @@ async function start(model, body, { signal, timeout, hideUsage = false, needed =
   }
 }
 
-module.exports = { start, Failure, cost, flatten, events, empty };
+module.exports = { start, prepare, Failure, cost, flatten, events, empty };

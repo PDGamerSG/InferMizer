@@ -36,6 +36,7 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 | --- | --- | --- |
 | `timeoutSeconds` | 120 | Longest wait for a whole reply, for the first part of a stream, and between its parts. Comments that only keep a connection open do not count. |
 | `providers.*.streamUsage` | true | Ask for token counts on labelled streams. Turn it off if the provider rejects `stream_options`. |
+| `models.*.settings` | none | Fixed `reasoning_effort`, `temperature`, `max_tokens` or `max_completion_tokens` for this model. A length limit here replaces both forms in the request. |
 | `models.*.price.attachment` | none | Highest cost of one image, audio clip or file. Without it, requests with attachments are not copied. |
 | `shadow.sample` | 0.1 | Share of labelled requests to copy |
 | `shadow.candidates` | none | Models to compare with each current model |
@@ -53,12 +54,27 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 
 Unknown settings are errors.
 
+## Check a real provider first
+
+```sh
+node gateway/check.js gateway/check-sarvam.json --per-minute 12
+node gateway/check.js gateway/check-openai.json --max-usd 0.60
+```
+
+The command sends 48 invented support tickets through the gateway to one current model and its candidates, and compares each with the right answers. It asks for the key, does not show it and does not save it. It first tries one whole and one streamed answer from each model, and repeats the provider's own explanation if something fails.
+
+- **Limit:** `--max-usd` limits the whole test, 0.25 by default. A request is sent only if its highest likely cost still fits. The prices come from the config file, so check them first.
+- **Pace:** `--per-minute` is the number of tasks, and each task calls every model once. With several candidates, stay under your provider's limit.
+- **Languages:** [ticket-routing-indian-languages.jsonl](../local/tasks/ticket-routing-indian-languages.jsonl) holds 48 tickets in eight Indian languages. Tasks with a `language` field are also counted by language. No native speaker has reviewed these texts.
+- **Your own case:** copy a config, and give labelled tasks with `--tasks`. The [task format](../local/README.md#task-file) is the one for local models.
+- **Terms:** some providers restrict testing or comparing their models. Read their terms first. Section 10.5(a) of Sarvam's terms can be read that way, so ask them in writing before commercial use.
+
 ## Test an Indian-language model
 
-[sarvam.json](sarvam.json) compares your current model with Sarvam 105B, which targets Indian languages. Replace the first provider and set `SARVAM_API_KEY`. The configuration follows Sarvam's documentation, but nobody has run it with a real key yet.
+[sarvam.json](sarvam.json) compares your current model with Sarvam 105B, which targets Indian languages. Replace the first provider and set `SARVAM_API_KEY`. On 28 December 2026 the gateway was tested against Sarvam's API with a real key: whole and streamed answers, fixed JSON forms, token counts and copies all worked. That test used a different first model from the same provider.
 
 - **Price:** a price can be in another currency. Set `currency`, `usdPerUnit` (the value of one unit in USD) and, for an offer, `until`. After that day the cost is unknown and cannot support a switch. Sarvam lists ₹10 and ₹25 per million tokens as an introductory price until the end of 2026, without GST. Check the [price list](https://docs.sarvam.ai/api/getting-started/pricing) and the exchange rate before you use the file.
-- **Reasoning:** this model reasons by default, and those tokens are charged as output. `settings` turns that off. It can set `reasoning_effort`, `max_tokens` and `temperature` for any model.
+- **Reasoning:** this model reasons by default, and those tokens are charged as output. `settings` asks it not to. In the real test, `null` did not stop it on written replies, although the documentation says so in one place. The files now use `"none"`, which it gives in another place and which **has not been tried yet**. The provider check shows the tokens spent on thinking and warns if they appear against the config.
 - **Languages:** the [judge](../judge/README.md) reports each script separately. If a task passes in English but fails in Devanagari, the failing result counts for the whole task. Hindi and Marathi share a script and are not told apart. Hindi written in Latin letters counts as Latin.
 - **Terms:** read the provider's rules on training, retention and use of outputs for testing before you send company data.
 
@@ -96,7 +112,7 @@ A promotion needs evidence that passes the same rule as the dashboard. An `overr
 - The same question asked again is one check, even with other spaces or capital letters.
 - A critical failure stays until an operator clears it. Newer good results do not undo it.
 - Results belong to a provider address and model ID. If you change what a model name means, its evidence is discarded and its switch ends.
-- A copy refused with status 401, 403 or 404 is a setup problem. It appears in the status and does not count as a bad answer.
+- A copy refused with status 401, 402, 403, 404 or 429 is a problem of the setup or the account, such as a rate limit. It appears in the status and does not count as a bad answer.
 - If the smaller model fails or has nothing to say before it sends anything, the current model answers instead. The failure counts only if the current model could answer. Status 400, 413 and 422 never count, because a client can cause them.
 - Someone who leaves before the first word counts as an error of the model they waited for.
 - At the last step the current model has no traffic, so its last measured response time stays the reference.
