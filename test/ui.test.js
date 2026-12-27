@@ -30,3 +30,16 @@ for (const page of readdirSync(root).filter(name => name.endsWith('.html'))) {
     assert.equal(new Set(ids).size, ids.length, 'ids are unique');
   });
 }
+
+test('form fields are drawn in one place', () => {
+  const styles = readdirSync(join(root, 'src')).filter(name => name.endsWith('.css'));
+  for (const name of styles) {
+    const css = readFileSync(join(root, 'src', name), 'utf8');
+    assert.doesNotMatch(css, /accent-color|list-style-position/, name + ' leaves a field to the browser');
+    if (name !== 'theme.css') assert.doesNotMatch(css, /appearance:/, name + ' draws its own field');
+    for (const [, target] of css.matchAll(/url\("([^"]+)"\)/g)) {
+      assert.doesNotMatch(target, /^(data|https?):/, 'the security policy blocks ' + target);
+      assert.doesNotThrow(() => readFileSync(join(root, 'src', target)), target + ' is missing');
+    }
+  }
+});

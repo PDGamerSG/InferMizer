@@ -1,5 +1,6 @@
 /* Setup page (setup.html). Shared rules are in theme.css. */
 .intro { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1rem 2.5rem; align-items: end; margin-bottom: 1.75rem; }
+.intro .lead { color: var(--quiet); }
 .bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); gap: 2rem; align-items: start; }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .875em; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -35,20 +36,16 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .message { padding: .5rem .75rem; border-radius: var(--radius-small); background: var(--promising-soft); color: var(--promising); font-size: .9375rem; line-height: 1.4; overflow-wrap: anywhere; }
 .message.error { padding: 0; background: none; color: var(--stop); }
 .check { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding-block: .3rem; line-height: 1.35; cursor: pointer; }
-.check input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); }
 .beside { padding-top: 1.7rem; }
 .beside:has(+ [hidden]) { grid-column: 1 / -1; padding-top: 0; }
 .check ~ .hint { margin: -.35rem 0 0 1.85rem; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend { padding: 0; margin-bottom: .6rem; font-weight: 600; }
 
-details > summary { cursor: pointer; }
-.row details summary { display: list-item; min-height: 2.75rem; padding-block: .6rem; list-style-position: inside; color: var(--quiet); text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: .2em; }
+.row details summary { flex-wrap: nowrap; width: max-content; max-width: 100%; padding-block: .6rem; color: var(--quiet); }
+.row details summary:hover { color: var(--ink); }
 .row details .fields { padding-block: .5rem; }
 details.part { display: block; }
-details.part > summary { min-height: 2.75rem; }
-details.part > summary h2 { display: inline; }
-details.part > summary .note { margin-left: .5rem; }
 details.part > .fields { margin-top: 1.25rem; }
 .streams { margin-top: 1.5rem; }
 

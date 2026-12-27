@@ -7,6 +7,8 @@
 
 .tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.25rem; align-items: stretch; }
 .task { display: flex; flex-direction: column; }
+/* The badge always has its own line, so the charts of neighbouring cards start at the same height. */
+.task .panel-head { flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: .5rem; }
 .task .panel-body { flex: 1; display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(7, auto) 1fr; }
 .task svg { display: block; width: 100%; height: 5.5rem; border-bottom: 1px solid var(--field); overflow: visible; }
 .task .button { justify-self: start; }
@@ -40,6 +42,7 @@
 .lab { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); }
 .lab form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1rem; align-content: start; background: var(--tint); border-right: 1px solid var(--line); }
 .lab label, .lab output { font-weight: 600; }
+.lab output { justify-self: end; }
 .lab input { grid-column: 1 / -1; min-width: 0; }
 .lab .button { justify-self: start; margin-top: .5rem; }
 .lab > div { min-width: 0; display: grid; gap: .75rem; }

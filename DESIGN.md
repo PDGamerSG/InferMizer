@@ -31,7 +31,8 @@ Spend is drawn as a solid bar with the saving cut away on a slant. The cut appea
 - Panels have a hairline border. At most one panel per view is `.raised`, with a soft shadow.
 - One `.primary` button per view. It carries a sliver of light that widens on hover.
 - Dusk light belongs to dark surfaces only (`.dark`, the hero and the end). No other gradients, except on the cut bar. No capitals-only labels, and no numbers on things that are not a sequence.
-- Icons are used only in the workspace navigation. They come from one file, `assets/nav.svg`.
+- Icons are used in the workspace navigation (`assets/nav.svg`) and inside form fields.
+- Never leave a part of a form field to the browser. Arrows, spinners, ticks, sliders and opening triangles are drawn once in `src/theme.css`. A page may set only `--tick` or `--bar` for another colour.
 
 ## Motion
 
