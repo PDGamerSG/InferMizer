@@ -1,0 +1,16 @@
+{
+  "port": 8788,
+  "dataDir": "local-data/gateway",
+  "timeoutSeconds": 120,
+  "providers": {
+    "hosted": { "url": "https://api.example.com/v1", "keyEnv": "HOSTED_API_KEY" },
+    "local": { "url": "http://127.0.0.1:11434/v1" }
+  },
+  "models": {
+    "large": { "provider": "hosted", "model": "provider-model-id", "price": { "input": 3, "output": 15, "cachedInput": 0.3 } },
+    "small": { "provider": "local", "model": "local-model-id", "price": { "input": 0.05, "output": 0.05 } }
+  },
+  "shadow": { "sample": 0.1, "candidates": { "large": ["small"] }, "workers": 4, "queue": 200, "dailyCapUsd": 5, "storeAnswers": false },
+  "rollout": { "steps": [0.1, 0.25, 0.5, 1], "requests": 50, "errorRate": 0.05, "latencyRatio": 1.5, "stepSeconds": 60, "split": "sticky" },
+  "policy": { "minimum": 40, "threshold": 0.9 }
+}
