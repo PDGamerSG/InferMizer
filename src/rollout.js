@@ -1,7 +1,6 @@
 // Plans a gradual switch to a smaller model and judges each step on its own traffic.
 // It gives advice only: the person or gateway that controls routing applies it.
 const InferRollout = (() => {
-  const engine = typeof InferEngine !== 'undefined' ? InferEngine : require('./engine');
   const defaults = Object.freeze({ steps: Object.freeze([0.1, 0.25, 0.5, 1]), requests: 50, errorRate: 0.05, latencyRatio: 1.5 });
 
   function settings(options) {
@@ -34,6 +33,19 @@ const InferRollout = (() => {
   const rate = side => side.requests ? side.errors / side.requests : 0;
   const text = value => (value * 100).toFixed(1) + '%';
 
+  /**
+   * How strongly the errors speak for a rate above `limit`: 1 means not at all. It can be read
+   * after every request, and exceeds 20 by chance in at most 5% of healthy steps.
+   */
+  function errorEvidence(errors, requests, limit) {
+    if (limit >= 1) return 0;
+    const parts = [0.025, 0.05, 0.1, 0.2, 0.5].map(k => {
+      const worse = limit + (1 - limit) * k;
+      return Math.exp((errors ? errors * Math.log(worse / limit) : 0) + (requests - errors) * Math.log((1 - worse) / (1 - limit)));
+    });
+    return parts.reduce((sum, value) => sum + value, 0) / parts.length;
+  }
+
   function count(side, name) {
     const { requests = 0, errors = 0, p95 } = side || {};
     if (![requests, errors].every(n => Number.isSafeInteger(n) && n >= 0) || errors > requests) {
@@ -62,8 +74,8 @@ const InferRollout = (() => {
     // stricter than the error rate of the current model on enough traffic.
     const limit = Math.max(errorRate, large.requests >= requests ? rate(large) : 0);
     // A clear failure ends the step early, but never on fewer than 20 requests (or the step's
-    // own minimum), and the lower bound stops one unlucky request from deciding it.
-    if (small.requests >= Math.min(20, requests) && engine.lowerBound(small.errors, small.requests) > limit) {
+    // own minimum), and only on strong evidence, so that one unlucky request cannot decide it.
+    if (small.requests >= Math.min(20, requests) && errorEvidence(small.errors, small.requests, limit) >= 20) {
       return result('roll back', 'Error rate ' + text(rate(small)) + ' is clearly above the ' + text(limit) + ' limit.');
     }
     if (small.requests < requests) {
@@ -81,6 +93,6 @@ const InferRollout = (() => {
     return result('advance', 'Healthy over ' + small.requests + ' requests. Move to ' + Math.round(steps[step + 1] * 100) + '%.');
   }
 
-  return { plan, guard, defaults };
+  return { plan, guard, errorEvidence, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferRollout;

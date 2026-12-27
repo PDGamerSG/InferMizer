@@ -35,14 +35,20 @@ const InferCompare = (() => {
       keys.every(key => Object.hasOwn(b, key) && sameShape(a[key], b[key]));
   }
 
-  function argumentsText(value) {
-    if (typeof value !== 'string') return canonical(value ?? {});
-    try { return canonical(JSON.parse(value)); } catch { return value.trim(); }
+  // With `loose`, each text of several words becomes one mark. Two good messages rarely use the same words.
+  const mask = value => typeof value === 'string' ? /\S\s+\S/.test(value) ? '(text)' : value
+    : Array.isArray(value) ? value.map(mask)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mask(item)])) : value;
+
+  function argumentsText(value, loose) {
+    let parsed = value ?? {};
+    if (typeof value === 'string') try { parsed = JSON.parse(value); } catch { return value.trim(); }
+    return canonical(loose ? mask(parsed) : parsed);
   }
 
   // Order is ignored because parallel tool calls have no guaranteed order.
-  const signature = (calls, full) => calls
-    .map(call => call.name + (full ? '\n' + argumentsText(call.arguments) : '')).sort().join('\n\n');
+  const signature = (calls, full, loose) => calls
+    .map(call => call.name + (full ? '\n' + argumentsText(call.arguments, loose) : '')).sort().join('\n\n');
 
   function toolDifference(current, candidate) {
     const a = current.tools || [], b = candidate.tools || [];
@@ -50,10 +56,16 @@ const InferCompare = (() => {
     if (!b.length) return 'missing';
     if (!a.length) return 'extra';
     if (signature(a, false) !== signature(b, false)) return 'different tool';
-    return signature(a, true) === signature(b, true) ? '' : 'different arguments';
+    if (signature(a, true) === signature(b, true)) return '';
+    return signature(a, true, true) === signature(b, true, true) ? 'different wording' : 'different arguments';
   }
 
-  const normalize = text => String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+  // Capitals matter in codes such as aB9x, and indentation matters in program text.
+  function normalize(value) {
+    const text = String(value ?? '');
+    if (/\n[ \t]+\S/.test(text)) return text.split('\n').map(line => line.trimEnd()).join('\n').trim();
+    return text.split(/\s+/).filter(Boolean).map(word => /\d/.test(word) ? word : word.toLowerCase()).join(' ');
+  }
   const validScore = n => typeof n === 'number' && n >= 1 && n <= 10;
 
   /**
@@ -68,7 +80,7 @@ const InferCompare = (() => {
     const result = (outcome, basis) => ({ outcome: critical ? 'fail' : outcome, basis, critical });
     if (candidate.error) return result('fail', 'call failed');
     const tools = toolDifference(current, candidate);
-    if (tools && tools !== 'different arguments') return result('fail', 'tool choice');
+    if (tools && !['different arguments', 'different wording'].includes(tools)) return result('fail', 'tool choice');
     const expected = parseDocument(current.text);
     const actual = expected === undefined ? undefined : parseDocument(candidate.text);
     if (expected !== undefined && (actual === undefined || !sameShape(expected, actual))) {
@@ -84,24 +96,32 @@ const InferCompare = (() => {
       ? normalize(current.text) === normalize(candidate.text)
       : canonical(expected) === canonical(actual);
     if (hasAnswer && sameText && !tools) return result('pass', 'exact match');
-    if (tools) return result('fail', 'tool arguments');
+    if (tools === 'different arguments') return result('fail', 'tool arguments');
+    // An answer that a judge could not grade may be bad for that very reason, so it never disappears.
+    if (pair.judge?.error) return result('fail', 'not graded');
     return result('unscored', 'no signal');
   }
 
   /**
    * Count outcomes per day, person, task and model pair. Unscored pairs are reported but
-   * never counted as checked, so they cannot raise or lower the measured quality.
+   * never counted as checked, so they cannot raise or lower the measured quality. A request
+   * that repeats word for word counts once per task, because it adds no new evidence.
    */
   function tally(pairs, options) {
-    const groups = new Map();
+    const groups = new Map(), asked = new Set();
     for (const pair of pairs) {
       const { date, employee, team, task, currentModel, candidateModel } = pair;
       const key = JSON.stringify([date, employee, team, task, currentModel, candidateModel]);
       if (!groups.has(key)) groups.set(key, { date, employee, team, task, current: currentModel,
-        candidate: candidateModel, checked: 0, passed: 0, critical: 0, unscored: 0, reasons: {} });
+        candidate: candidateModel, checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0, reasons: {} });
       const group = groups.get(key);
       const { outcome, basis, critical } = decide(pair, options);
       if (outcome === 'unscored') { group.unscored++; continue; }
+      if (pair.messages?.length) {
+        const request = JSON.stringify([task, currentModel, candidateModel, pair.messages]);
+        if (asked.has(request) && !critical) { group.repeated++; continue; }
+        asked.add(request);
+      }
       group.checked++;
       if (outcome === 'pass') group.passed++;
       else group.reasons[basis] = (group.reasons[basis] || 0) + 1;

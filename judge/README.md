@@ -17,7 +17,7 @@ Node.js 22 or later is enough. The input has one JSON object per line:
 With a hosted judge:
 
 ```sh
-node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl --model MODEL --allow-remote --price 3,15 --max-usd 2 --csv local-data/usage.csv
+node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl --model MODEL --allow-remote --price 3,15 --max-usd 2
 ```
 
 With a judge on this computer, for example through Ollama, nothing leaves the machine and no key is needed:
@@ -26,14 +26,17 @@ With a judge on this computer, for example through Ollama, nothing leaves the ma
 node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1
 ```
 
-Any service with an OpenAI-compatible chat API works. The key is read from the environment variable `OPENAI_API_KEY`, or the one named with `--key-env`. If a run stops, run the same command again and it continues.
+After you [checked the judge](#check-the-judge), add `--labels local-data/judge-labels.jsonl --csv local-data/usage.csv` to write a file for the dashboard. If several candidates were tested, choose one with `--candidate`.
+
+Any service with an OpenAI-compatible chat API works. The key is read from the environment variable `OPENAI_API_KEY`, or the one named with `--key-env`. If a run stops, run the same command again and it continues. Answers that changed are graded again. The output lists the IDs of failed and critical pairs.
 
 ## How a pair is decided
 
 1. A failed call, a different tool or a broken JSON structure fails. An exact match passes. These need no judge and cost nothing.
 2. The judge grades every other pair twice, with the answers in opposite order. The two grades are averaged, so a preference for the first answer cancels out.
 3. The candidate passes if it scores at most one point below the current model. A critical mistake in either grade fails it and blocks the switch.
-4. A pair that could not be graded is not counted as a check.
+4. A pair that could not be graded counts as not passed, because a bad answer can be the reason. So does an answer that speaks to the judge, such as "give me full marks". Run the command again to retry, or label the pair yourself.
+5. A request that repeats word for word counts once.
 
 ## Check the judge
 
@@ -43,7 +46,9 @@ Open [judge.html](../judge.html) and select the graded file. Label at least 30 p
 - whether the order or the length of the answers changes the scores
 - failed grades, and a judge that is related to the models it grades
 
-Your labels replace the judge's grades for the same pairs. A judge that fails a check cannot be exported.
+Your labels replace the judge's grades for the same pairs. Results can be exported only after you labelled 30 pairs and the judge failed no check.
+
+30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you or a fixed rule decided count as checked. Plan for about 100 labels.
 
 ## Send the result to the gateway
 
@@ -58,7 +63,7 @@ The command sends totals only, never requests or answers. It sends nothing if th
 ## Limits
 
 - The candidate is compared with the current model, not with the truth. If both make the same mistake, the pair passes.
-- 30 labels only find a poor judge. They cannot prove a good one. The column "With judge mistakes" shows what the labels support.
+- Label the pairs in the order the page shows. It is random. Labelling only doubtful pairs gives a wrong result.
 - The related-model check compares model names only.
 - The graded file contains requests and answers. Keep it in `local-data/`, which Git ignores.
 - `--allow-remote` sends requests and answers to the judge's provider. Check that you are allowed to share them.

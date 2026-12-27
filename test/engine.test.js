@@ -1,14 +1,31 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { analyze, lowerBound, verdict } = require('../src/engine');
+const { analyze, lowerBound, sequence, verdict } = require('../src/engine');
 
 const row = { date:'2026-12-27', employee:'Ana', team:'Sales', task:'Email',
   current:'Big', candidate:'Small', requests:200, cost:500, candidateCost:100,
   checked:100, passed:99, critical:0 };
 
-test('Wilson interval uses the lower end of a two-sided 95% interval', () => {
-  assert.equal(lowerBound(0,0), 0);
-  assert.ok(Math.abs(lowerBound(99,100)-0.9455125)<0.00001);
+test('the range matches independently calculated values', () => {
+  for (const [passed, total, low, high] of [[40,40,0.9019,1],[41,42,0.8574,0.9997],[285,300,0.9034,0.9790],[150,200,0.6200,0.8552]]) {
+    const range = sequence(passed, total);
+    assert.ok(Math.abs(range.low - low) < 5e-5 && Math.abs(range.high - high) < 6e-5, JSON.stringify([passed, total, range]));
+    assert.equal(lowerBound(passed, total), range.low);
+  }
+  assert.deepEqual(sequence(0, 0), { low:0, high:1 });
+  for (const [passed, total] of [[0,1],[0,1e6],[1e6,1e6],[9e5,1e6]]) { const { low, high } = sequence(passed, total); assert.ok(low >= 0 && low <= passed / total && high >= passed / total && high <= 1); }
+});
+test('reading the result after every check rarely accepts a model below the target', () => {
+  let seed = 7, wrong = 0;
+  const random = () => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed / 2147483647; };
+  for (let run = 0; run < 400; run++) {
+    let passed = 0;
+    for (let n = 1; n <= 300; n++) {
+      if (random() < 0.89) passed++;
+      if (n >= 40 && verdict({ checked:n, passed, critical:0, cost:2, candidateCost:1 }) === 'Recommend') { wrong++; break; }
+    }
+  }
+  assert.ok(wrong / 400 <= 0.05, wrong + ' of 400');
 });
 for (const [name, change, result] of [
   ['accept sufficient evidence', {}, 'Recommend'],
@@ -16,7 +33,9 @@ for (const [name, change, result] of [
   ['withhold small samples', { checked:39, passed:39 }, 'More samples needed'],
   ['withhold missing checks', { checked:0, passed:0 }, 'More samples needed'],
   ['reject critical failures', { critical:1 }, 'Critical failure'],
-  ['reject marginal quality', { passed:95 }, 'Below quality target'],
+  ['keep an open question open', { passed:95 }, 'More samples needed'],
+  ['one failure is not proof of low quality', { checked:42, passed:41 }, 'More samples needed'],
+  ['reject clearly low quality', { passed:75 }, 'Below quality target'],
   ['reject more expensive candidate', { candidateCost:600 }, 'No savings'],
   ['reject equal cost', { candidateCost:500 }, 'No savings']
 ]) test(name, () => assert.equal(verdict({ ...row, ...change }), result));

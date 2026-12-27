@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
-const { lowerBound } = require('../src/engine');
 const { byScript } = require('../src/language');
+const { decide } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -21,7 +21,8 @@ Grades pairs of answers with a language model. Each pair is graded in both order
   --max-usd N        Stop before the judge costs more than this. Required with --price
   --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
   --max-tokens N     Longest grade in tokens (default 1000)
-  --csv FILE         Write a usage CSV for the dashboard
+  --csv FILE         Write a usage CSV for the dashboard. Needs --labels if the judge graded any pair
+  --candidate NAME   Use only the pairs of this candidate model
   --labels FILE      Labels downloaded from judge.html. They replace the judge's grades for those pairs
   --gateway URL      Send the results to a gateway on this computer, as evidence for a promotion.
                      Needs --labels and the environment variable INFERMIZER_ADMIN_TOKEN
@@ -35,14 +36,15 @@ function client({ url, model, key, maxTokens }, { transport = fetch, wait = paus
   const { hostname } = new URL(url);
   // Newer OpenAI models reject max_tokens and a fixed temperature. Other servers expect them.
   const settings = hostname === 'api.openai.com' ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens, temperature: 0 };
-  return async messages => {
+  // `again` says whether the limit allows one more call after a lost one, which may have been charged.
+  return async (messages, again = () => true) => {
     for (let attempt = 0; ; attempt++) {
       let response;
       try {
         response = await transport(url.replace(/\/+$/, '') + '/chat/completions', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000),
           headers: { 'content-type': 'application/json', ...(key && { authorization: 'Bearer ' + key }) },
           body: JSON.stringify({ model, messages, stream: false, ...settings }) });
-      } catch { if (attempt < 3) { await wait(1000 * 2 ** attempt); continue; } throw new Error('No connection to the judge'); }
+      } catch { if (attempt < 3 && again()) { await wait(1000 * 2 ** attempt); continue; } throw new Error('No connection to the judge'); }
       if (response.ok) {
         const reply = await response.json();
         const { prompt_tokens: input, completion_tokens: output } = reply.usage || {};
@@ -85,6 +87,7 @@ async function grade(pairs, ask, { model, money = budget({ input: 0, output: 0 }
     const result = { ...pair, judge: { model, rubric: judge.rubric.id } };
     delete result.review;
     if (!judge.needsJudge(pair)) { delete result.judge; return result; }
+    if (judge.addressesJudge(pair)) { result.judge.error = 'The answer speaks to the judge, so a person must decide'; return result; }
     const orders = [];
     for (const candidateFirst of [false, true]) {
       const messages = judge.messages(pair, candidateFirst);
@@ -92,7 +95,11 @@ async function grade(pairs, ask, { model, money = budget({ input: 0, output: 0 }
       if (!settle) { stopped ||= 'The spending limit was reached'; return null; }
       let reply;
       try {
-        reply = await ask(messages);
+        reply = await ask(messages, () => {
+          const lost = money.reserve(messages, maxTokens);
+          lost?.();
+          return Boolean(lost);
+        });
         orders.push(judge.parseReply(reply.text, candidateFirst));
       } catch (error) {
         if (error.fatal) { stopped ||= error.message; return null; }
@@ -134,6 +141,28 @@ async function sendEvidence(url, token, items, transport = fetch) {
   }
 }
 
+const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined });
+
+/**
+ * Read an earlier output file. A pair is graded again if its answers changed, if grading
+ * failed or if a crash cut the last line. The file is rewritten without those pairs.
+ */
+function resume(file, pairs) {
+  if (!fs.existsSync(file) || !fs.statSync(file).size) return { done: new Map(), changed: 0 };
+  const text = fs.readFileSync(file, 'utf8'), end = text.lastIndexOf('\n') + 1;
+  let whole = text;
+  try { if (text.slice(end).trim()) JSON.parse(text.slice(end)); } catch { whole = text.slice(0, end); }
+  if (whole && !whole.endsWith('\n')) whole += '\n';
+  const saved = whole.trim() ? judge.parsePairs(whole) : [], now = new Map(pairs.map(pair => [pair.id, content(pair)]));
+  const same = pair => !now.has(pair.id) || now.get(pair.id) === content(pair);
+  const kept = saved.filter(pair => same(pair) && !pair.judge?.error);
+  if (kept.length < saved.length || whole !== text) {
+    fs.writeFileSync(file + '.new', kept.map(pair => JSON.stringify(pair) + '\n').join(''), { mode: 0o600 });
+    fs.renameSync(file + '.new', file);
+  }
+  return { done: new Map(kept.map(pair => [pair.id, pair])), changed: saved.filter(pair => !same(pair)).length };
+}
+
 function number(text, name, fallback, low = 0, high = Infinity) {
   if (text === undefined) return fallback;
   const value = Number(text);
@@ -142,7 +171,7 @@ function number(text, name, fallback, low = 0, high = Infinity) {
 }
 
 async function main(args) {
-  const names = ['pairs', 'out', 'model', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway'];
+  const names = ['pairs', 'out', 'model', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway', 'candidate'];
   const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' },
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (options.help) return void process.stdout.write(help);
@@ -170,10 +199,20 @@ async function main(args) {
     if (!token) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
   }
 
-  const pairs = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
+  const pairs = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8')).filter(pair => !options.candidate || pair.candidateModel === options.candidate);
+  if (!pairs.length) throw new Error('No pair has that candidate model');
+  if (options.csv) {
+    if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
+    const seen = new Map();
+    for (const { date, employee, task, currentModel, candidateModel } of pairs) {
+      const day = JSON.stringify([date, employee, task, currentModel]);
+      if (seen.has(day) && seen.get(day) !== candidateModel) throw new Error('A CSV can hold one candidate for each task. Choose one with --candidate');
+      seen.set(day, candidateModel);
+    }
+  }
   if (pairs.some(pair => [pair.currentModel, pair.candidateModel].includes(options.model))) throw new Error('The judge must not grade its own answers. Choose another model');
-  const done = new Map(fs.existsSync(options.out) && fs.statSync(options.out).size
-    ? judge.parsePairs(fs.readFileSync(options.out, 'utf8')).map(pair => [pair.id, pair]) : []);
+  const { done, changed } = resume(options.out, pairs);
+  if (changed) console.log(changed + ' pairs changed since the last run and are graded again. Label them again too');
   for (const { judge: used } of done.values()) {
     if (used && (used.model !== options.model || used.rubric !== judge.rubric.id)) throw new Error('The output file was graded by another judge. Choose a new file');
   }
@@ -184,16 +223,25 @@ async function main(args) {
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
-  const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels), rows = judge.usageRows(decided);
+  const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels);
+  const rows = judge.usageRows(judge.trusted(results, labels));
   const scripts = byScript(decided);
   const tasks = new Map();
-  for (const row of rows) {
-    const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0 };
+  for (const row of judge.usageRows(decided)) {
+    const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0 };
     for (const field of Object.keys(total)) total[field] += row[field];
     tasks.set(row.task, total);
   }
-  for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', at least ' + (lowerBound(t.passed, t.checked) * 100).toFixed(1) + '% supported, '
-    + t.critical + ' critical, ' + t.unscored + ' not graded');
+  for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', ' + t.critical + ' critical'
+    + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' repeated requests not counted' : ''));
+  for (const item of judge.support(results, labels)) {
+    if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only answers that you or a fixed rule decided count'));
+  }
+  // IDs only. The answers stay in the file.
+  const list = (name, ids) => { if (ids.length) console.log(name + ': ' + ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '')); };
+  const outcomes = decided.map(pair => ({ id: pair.id, ...decide(pair) }));
+  list('Critical', outcomes.filter(item => item.critical).map(item => item.id));
+  list('Failed', outcomes.filter(item => item.outcome === 'fail' && !item.critical).map(item => item.id));
   // Written languages are shown apart when a task uses more than one.
   for (const item of scripts) {
     if (scripts.some(other => other.task === item.task && other.script !== item.script)) {
@@ -204,14 +252,14 @@ async function main(args) {
   for (const check of report.checks) console.log('  ' + check.name + ': ' + check.text);
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
   if (options.csv) {
-    if (report.status === 'Do not use') throw new Error('No CSV was written, because this judge is not usable');
+    if (!report.usable) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
     parse(text);
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
     console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
   }
   if (options.gateway) {
-    if (!['Checked', 'Use with care'].includes(report.status)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    if (!report.usable) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
     const items = evidence(rows);
     for (const item of items) {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&

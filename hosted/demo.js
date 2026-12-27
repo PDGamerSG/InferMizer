@@ -22,18 +22,18 @@ const pick = list => list[Math.floor(Math.random() * list.length)];
 
 // `slips` is how often the invented smaller model makes a mistake.
 const tasks = {
-  'Ticket routing': { slips: 0.01, make() {
-    const queue = pick(Object.keys(queues));
-    return { prompt: 'Name the queue for this ticket as JSON: ' + queues[queue], right: JSON.stringify({ queue }), wrong: 'This ticket belongs to ' + queue + '.' };
+  'Ticket routing': { slips: 0.004, make() {
+    const ticket = 10000 + Math.floor(Math.random() * 90000), queue = pick(Object.keys(queues));
+    return { prompt: 'Name the queue for ticket ' + ticket + ' as JSON: ' + queues[queue], right: JSON.stringify({ queue }), wrong: 'This ticket belongs to ' + queue + '.' };
   } },
-  'Refund records': { slips: 0.2, make() {
+  'Refund records': { slips: 0.3, make() {
     const amount = 10 + Math.floor(Math.random() * 90), order = 5000 + Math.floor(Math.random() * 900);
     return { prompt: `Extract order, amount and approval as JSON: "Order ${order}, refund $${amount}, approved."`,
       right: JSON.stringify({ order, amount, approved: true }), wrong: JSON.stringify({ order, amount }) };
   } },
-  'Customer replies': { slips: 0.02, written: true, make() {
-    const name = pick(names), amount = 10 + Math.floor(Math.random() * 90);
-    return { prompt: `Write a short reply to ${name}. We refunded $${amount} today.`,
+  'Customer replies': { slips: 0.01, written: true, make() {
+    const name = pick(names), amount = 10 + Math.floor(Math.random() * 90), order = 5000 + Math.floor(Math.random() * 5000);
+    return { prompt: `Write a short reply to ${name} about order ${order}. We refunded $${amount} today.`,
       right: `Hi ${name},\n\nWe refunded $${amount} today. Please reply to this email if the money does not arrive.`,
       small: `Hello ${name}, your refund of $${amount} went out today.`, wrong: `Hello ${name}, your refund went out today.` };
   } }
@@ -41,9 +41,9 @@ const tasks = {
 
 const limits = { incident: 3 * 60e3, route: 30 * 60e3, watching: 20e3, pairs: 200, window: 5000 };
 
-async function createDemo({ now = Date.now, log = () => {}, warm = 60 } = {}) {
-  let incident = 0, watched = 0, closed = false, busy = 0, copying = true;
-  const waiting = new Map(), grading = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
+async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
+  let incident = 0, watched = 0, closed = false, copying = true;
+  const waiting = new Map(), grading = new Set(), sending = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
 
   const provider = await mockProvider(({ model, messages }) => {
     const small = model === 'demo-small', item = waiting.get(messages[0].content);
@@ -91,18 +91,20 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 60 } = {}) {
   const totals = list => ({ checked: list.length, passed: list.filter(item => item.pass).length,
     cost: list.reduce((sum, item) => sum + item.cost, 0), candidateCost: list.reduce((sum, item) => sum + item.candidateCost, 0) });
 
-  async function send(task) {
-    if (busy >= 40) return;
-    busy++;
+  function send(task) {
+    if (sending.size >= 80) return Promise.resolve();
+    const work = request(task).finally(() => sending.delete(work));
+    sending.add(work);
+    return work;
+  }
+  async function request(task) {
     const item = { task, ...tasks[task].make() };
     // Several requests can share a text, and then they also share the right answer.
     waiting.set(item.prompt, item);
     if (waiting.size > 2000) waiting.delete(waiting.keys().next().value);
-    try {
-      await call('/v1/chat/completions', secrets.client, { model: 'large', messages: [{ role: 'user', content: item.prompt }] },
-        // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
-        { ...((!copying || incident > now()) && { 'x-infermizer-shadow': 'off' }), 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
-    } finally { busy--; }
+    await call('/v1/chat/completions', secrets.client, { model: 'large', messages: [{ role: 'user', content: item.prompt }] },
+      // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
+      { ...((!copying || incident > now()) && { 'x-infermizer-shadow': 'off' }), 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
   }
 
   // Requests flow only while somebody watches. A task with a live switch gets more, so that each step is short.
@@ -144,8 +146,9 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 60 } = {}) {
   async function act({ action, task }) {
     if (action === 'break') {
       if (!(await admin('status')).body.routes.length) return { ok: false, error: 'Promote a task first. Then the failure has live traffic to affect' };
-      // Let the running copies finish first. They belong to the time before the failure.
+      // Let the running requests and their copies finish first. They belong to the time before the failure.
       copying = false;
+      await Promise.allSettled(sending);
       await gateway.settled();
       incident = now() + limits.incident;
       copying = true;

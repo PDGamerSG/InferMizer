@@ -23,6 +23,10 @@ for (const [name, pair, outcome, basis] of [
   ['structure failure outranks a good review', text('{"a":1}', 'no', { current:5, candidate:10 }), 'fail', 'JSON structure'],
   ['reject a missing tool call', { current:call('send', {}), candidate:{ text:'Done' } }, 'fail', 'tool choice'],
   ['reject a different tool', { current:call('send', {}), candidate:call('delete', {}) }, 'fail', 'tool choice'],
+  ['keep the capitals of a code', text('aB9x', 'Ab9X'), 'unscored', 'no signal'],
+  ['keep the indentation of program text', text('if a:\n  b()\n  c()', 'if a:\n  b()\nc()'), 'unscored', 'no signal'],
+  ['leave reworded tool text to a judge', { current:call('send', { to:'a@b.c', body:'We sent it.' }), candidate:call('send', { to:'a@b.c', body:'It is on its way.' }) }, 'unscored', 'no signal'],
+  ['reject another recipient beside reworded text', { current:call('send', { to:'a@b.c', body:'We sent it.' }), candidate:call('send', { to:'x@b.c', body:'It is on its way.' }) }, 'fail', 'tool arguments'],
   ['reject different tool arguments', { current:call('send', '{"to":1}'), candidate:call('send', '{"to":2}') }, 'fail', 'tool arguments'],
   ['accept equal arguments in any key order', { current:call('send', '{"a":1,"b":2}'), candidate:call('send', { b:2, a:1 }) }, 'pass', 'exact match']
 ]) test(name, () => {
@@ -58,9 +62,14 @@ test('tally separates people, excludes unscored pairs and keeps no answer text',
   ]);
   assert.equal(rows.length, 2);
   assert.deepEqual(rows[0], { date:'2026-12-27', employee:'Ana', team:'Sales', task:'Email',
-    current:'Big', candidate:'Small', checked:2, passed:1, critical:0, unscored:1, reasons:{ 'JSON structure':1 } });
+    current:'Big', candidate:'Small', checked:2, passed:1, critical:0, unscored:1, repeated:0, reasons:{ 'JSON structure':1 } });
   assert.equal(rows[1].critical, 1);
   assert.ok(!/private|secret/.test(JSON.stringify(rows)));
+});
+test('a repeated request counts once, but its critical failure still counts', () => {
+  const ask = content => ({ ...info, messages:[{ role:'user', content }], ...text('ok', 'OK') });
+  const [row] = tally([ask('a'), ask('a'), ask('b'), { ...ask('a'), review:{ critical:true } }]);
+  assert.deepEqual([row.checked, row.passed, row.critical, row.repeated], [3, 2, 1, 1]);
 });
 test('counts feed the recommendation engine directly', () => {
   const [counts] = tally(Array.from({ length:40 }, () => ({ ...info, ...text('ok', 'OK') })));

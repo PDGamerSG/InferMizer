@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { detect, detectAll, difference, interval } = require('../src/drift');
-const { analyze, lowerBound } = require('../src/engine');
+const { analyze } = require('../src/engine');
 const { rows: sample } = require('../src/sample');
 
 const day = (n, checked, passed, critical = 0) => ({ date:'2026-12-' + String(n).padStart(2,'0'),
@@ -9,8 +9,8 @@ const day = (n, checked, passed, critical = 0) => ({ date:'2026-12-' + String(n)
   cost:500, candidateCost:100, checked, passed, critical });
 const days = (start, count, checked, passed) => Array.from({ length:count }, (_, i) => day(start + i, checked, passed));
 
-test('the interval agrees with the engine and stays within 0 and 1', () => {
-  assert.ok(Math.abs(interval(99,100).low - lowerBound(99,100)) < 1e-12);
+test('the interval matches a known value and stays within 0 and 1', () => {
+  assert.ok(Math.abs(interval(99,100).low - 0.9455125) < 1e-6);
   assert.ok(Math.abs(interval(20,20).high - 1) < 1e-12);
   assert.equal(interval(0,20).low, 0);
 });

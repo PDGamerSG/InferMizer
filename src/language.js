@@ -4,7 +4,6 @@ const InferLanguage = (() => {
   const inPage = typeof InferEngine !== 'undefined';
   const engine = inPage ? InferEngine : require('./engine');
   const compare = inPage ? InferCompare : require('./compare');
-  const { interval } = inPage ? InferDrift : require('./drift');
   const names = ['Latin', 'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Arabic', 'Cyrillic', 'Han', 'Hangul', 'Hiragana', 'Katakana', 'Thai'];
   const patterns = names.map(name => [name, new RegExp('\\p{Script=' + name + '}', 'gu')]);
 
@@ -43,7 +42,7 @@ const InferLanguage = (() => {
       if (critical) group.critical++;
     }
     return [...groups.values()].map(group => {
-      const { low, high } = interval(group.passed, group.checked);
+      const { low, high } = engine.sequence(group.passed, group.checked);
       const state = group.critical || high < limits.threshold ? 'failing'
         : group.checked >= limits.minimum && low >= limits.threshold ? 'supported' : 'unproven';
       return { ...group, bound: low, state };
