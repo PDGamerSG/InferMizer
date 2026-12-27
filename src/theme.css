@@ -30,6 +30,8 @@ p, dd, li { text-wrap: pretty; }
 .note { color: var(--quiet); max-width: 68ch; }
 .small { font-size: .875rem; }
 a { color: inherit; text-underline-offset: .2em; }
+/* Firefox takes a thick line from the font. Important, because the short form in other rules resets it. */
+a, a strong, .button, .who strong { text-decoration-thickness: 1px !important; }
 :focus-visible { outline: 2px solid var(--saved); outline-offset: 2px; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 1rem; top: 1rem; background: var(--sheet); padding: .5rem 1rem; z-index: 20; }
