@@ -16,4 +16,4 @@ services:
         value: 0.0.0.0
       # Sites that may send button presses through their own address, separated by commas.
       - key: PUBLIC_ORIGINS
-        value: https://infermizer.pallabdas.me
+        value: https://infermizer.pallabdas.me,https://infermizer.vercel.app
