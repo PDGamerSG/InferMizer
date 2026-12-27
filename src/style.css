@@ -1,6 +1,6 @@
 /* Workspace page (app.html). Shared rules are in theme.css. */
 h3 { font-size: 1rem; line-height: 1.4; font-weight: 600; }
-.count { color: var(--quiet); font-size: .875rem; font-weight: 500; }
+.count { margin-left: .4rem; color: var(--quiet); font-size: .875rem; font-weight: 500; }
 .view, .data, .filters, .work footer { overflow-wrap: anywhere; }
 h1:focus, #detailsTitle:focus { outline: none; }
 #detailsTitle { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.025em; }
@@ -12,11 +12,11 @@ h1:focus, #detailsTitle:focus { outline: none; }
 .source.sample strong { display: inline-block; padding: .1rem .5rem; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--sheet); font-size: .875rem; }
 .files { display: flex; flex-wrap: wrap; gap: .6rem; }
 .problem { flex: 1 0 100%; padding: .75rem 1rem; background: var(--stop-soft); border: 1.5px solid var(--stop); border-radius: var(--radius-small); }
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.25rem; margin-top: 1rem; padding-block: .75rem; border-block: 1px solid var(--line); scroll-margin-top: 4rem; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.25rem; margin-top: 1rem; padding-block: .75rem; border-block: 1px solid var(--line); scroll-margin-top: -1.5rem; }
 .filters label { display: flex; align-items: center; gap: .6rem; color: var(--quiet); font-size: .9375rem; }
 .filters select { max-width: 14rem; }
 .active-policy { margin-left: auto; color: var(--quiet); font-size: .9375rem; }
-.active-policy a { display: inline-block; padding-block: .6rem; color: var(--ink); font-weight: 600; }
+.active-policy a { display: inline-block; margin-block: -.6rem; padding-block: .6rem; color: var(--ink); font-weight: 600; }
 
 main { padding-top: clamp(1.75rem, 3.5vw, 3rem); }
 .intro { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; gap: 1rem 3rem; margin-bottom: 2rem; }
@@ -33,6 +33,7 @@ main { padding-top: clamp(1.75rem, 3.5vw, 3rem); }
 .cut .kept { background: var(--current); transition: flex-grow .45s var(--ease); }
 .cut .saved { background: var(--saved); transition: flex-grow .45s var(--ease); }
 .cut.whole .saved { display: none; }
+#savedText { margin-left: auto; }
 .cut-labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.5rem; margin-top: .6rem; font-weight: 600; }
 #summary .panel-body { padding-inline: 1.25rem; }
 #summary .stats { border-top: 1px solid var(--line); }
@@ -47,7 +48,8 @@ main { padding-top: clamp(1.75rem, 3.5vw, 3rem); }
 .steps span { color: var(--quiet); }
 .steps .note, .people .note, .ruled .note { padding: .85rem 0; }
 .ruled li { display: flex; justify-content: space-between; gap: 1rem; }
-.ruled a { padding: .65rem 0; font-weight: 600; text-decoration-color: var(--field); }
+.ruled p { padding: .65rem 0; color: var(--quiet); }
+.ruled a { margin-right: .4rem; color: var(--ink); font-weight: 600; text-decoration-color: var(--field); }
 .ruled span { padding: .65rem 0; color: var(--quiet); white-space: nowrap; }
 .key { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: .75rem; color: var(--quiet); font-size: .9375rem; }
 .key span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .5rem; border-radius: 3px; background: var(--current); }
@@ -114,6 +116,7 @@ tbody tr.selected { background: var(--current-soft); }
 .details { width: min(38rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .details::backdrop { background: rgb(15 47 41 / .55); }
 .details .panel-head { position: sticky; top: 0; z-index: 1; flex-wrap: nowrap; align-items: start; }
+.details .close { flex: none; }
 .details .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line); }
 .details .stats > * { padding: .75rem 1rem; }
 .details .stats .figure { font-size: 1.25rem; letter-spacing: -.02em; }
@@ -166,6 +169,7 @@ footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--l
   .active-policy { margin-left: 0; }
 }
 @media (max-width: 40rem) {
+  .data .button { padding-inline: .7rem; font-size: .9375rem; }
   .filters label { flex: 1 1 8rem; flex-direction: column; align-items: stretch; gap: .25rem; }
   .filters select { width: 100%; max-width: none; }
   .key-track { grid-template-columns: minmax(0, 1fr); }

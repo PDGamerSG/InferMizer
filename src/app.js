@@ -164,7 +164,7 @@
 
     const byKey = new Map(entries.map(e => [e.item.key, e]));
     const list = (title, items, none, amount) => make('div', {}, make('h3', {}, title + ' (' + items.length + ')'),
-      items.length ? make('ul', { class: 'ruled' }, ...items.slice(0, 8).map(item => make('li', {}, link(byKey.get(item.key)), make('span', {}, amount(item)))),
+      items.length ? make('ul', { class: 'ruled' }, ...items.slice(0, 8).map(item => make('li', {}, make('p', {}, link(byKey.get(item.key)), ' ' + item.employee), make('span', {}, amount(item)))),
         ...(items.length > 8 ? [make('li', { class: 'note' }, 'and ' + (items.length - 8).toLocaleString('en-US') + ' more')] : []))
         : make('p', { class: 'note' }, none));
     $('changes').replaceChildren(
