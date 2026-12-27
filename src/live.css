@@ -20,7 +20,7 @@
 .key .is-bound::before { border-top: 3px solid var(--saved); }
 .key .is-target::before { border-top: 2px dashed var(--ink); }
 
-/* Traffic: purple is the current model, green is the smaller model. */
+/* Traffic: mulberry is the current model, blue is the smaller model. */
 .split { height: 1.5rem; border-radius: 4px; background: var(--current); overflow: hidden; }
 .split span { display: block; width: 0; height: 100%; background: var(--saved); transition: width .5s var(--ease); }
 .share { font-weight: 600; font-size: .9375rem; }
@@ -56,7 +56,7 @@
 }
 
 .confirm { margin: auto; width: min(38rem, calc(100vw - 2rem)); padding: 0; color: var(--ink); }
-.confirm::backdrop { background: rgb(6 28 24 / .55); }
+.confirm::backdrop { background: var(--veil); }
 .confirm dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .75rem 1rem; }
 .confirm dt { font-weight: 600; }
 .confirm-foot { display: flex; flex-wrap: wrap; justify-content: end; gap: .75rem; margin-top: 1.5rem; }

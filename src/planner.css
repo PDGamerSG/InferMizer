@@ -1,6 +1,6 @@
 /* Styles for src/planner.js. Shared rules are in theme.css. */
 .plan-body { display: grid; gap: 1.5rem; padding: clamp(1.25rem, 2.5vw, 2rem); }
-.plan-verdict { font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: -.025em; color: var(--ready); text-wrap: balance; }
+.plan-verdict { font-size: 1.5rem; line-height: 1.25; font-weight: 600; letter-spacing: -.025em; color: var(--ready); text-wrap: balance; }
 .plan-chart { display: grid; gap: .5rem; }
 .plan-row { display: grid; grid-template-columns: 8rem 1fr minmax(6.5rem, auto); gap: 1rem; align-items: center; }
 .plan-value { text-align: right; font-weight: 600; }
@@ -13,8 +13,8 @@
 .plan-loss .plan-verdict, .plan-loss .plan-row:last-child .plan-value, .plan-problem { color: var(--stop); }
 .plan-current { background: var(--current); }
 .plan-candidate { background: var(--ready); }
-/* Retries are extra calls to the current model, so they use a lighter purple. */
-.plan-retry { background: #ab9ad8; }
+/* Retries are extra calls to the current model, so they use a lighter mulberry. */
+.plan-retry { background: var(--current-mid); }
 .plan-overhead { background: var(--ink); }
 .plan-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem 1.5rem; }
 .plan-parts dt { display: flex; align-items: center; gap: .5rem; color: var(--quiet); }
