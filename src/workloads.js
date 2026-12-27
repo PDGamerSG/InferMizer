@@ -1,0 +1,103 @@
+// What the workspace says about workloads: which to show, what each result means and what
+// to do next. No page access here, so Node can test it. The engine makes every decision.
+const InferWorkloads = (() => {
+  const inPage = typeof InferEngine !== 'undefined';
+  const policy = inPage ? InferPolicy : require('./policy');
+  const { usd, percent, plural, day } = inPage ? InferUI : require('./ui');
+
+  const views = ['overview', 'workloads', 'target', 'people'];
+  const stages = ['Ready', 'Promising', 'Not ready', 'Not tested'];
+
+  // "#workloads/3" opens the third workload of the file. Returns null for any other hash.
+  function route(hash) {
+    const [, view, number] = /^#([a-z]+)(?:\/(\d{1,6}))?$/.exec(hash || '#overview') || [];
+    if (!views.includes(view)) return null;
+    return { view, number: view === 'workloads' && number ? Number(number) : 0 };
+  }
+
+  // One entry per workload. `drift` holds every workload of the file in file order, so the
+  // position is a stable number that filters do not change.
+  function list(result, limits, drift) {
+    const numbers = new Map([...drift.keys()].map((key, i) => [key, i + 1]));
+    return result.workloads.map(item => {
+      const change = drift.get(item.key);
+      return { item, change, number: numbers.get(item.key), proof: policy.evidence(item, limits), falling: change.status === 'Worse' };
+    });
+  }
+
+  function search(entries, query) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return entries.filter(({ item }) => {
+      const text = [item.task, item.employee, item.team, item.current, item.candidate].join(' ').toLowerCase();
+      return words.every(word => text.includes(word));
+    });
+  }
+
+  const values = { spend: entry => entry.item.cost, saving: entry => entry.item.savings, stage: entry => stages.indexOf(entry.proof.stage) };
+  // Equal values keep the engine's order: largest saving first, then largest spend.
+  const sort = (entries, column, descending) =>
+    [...entries].sort((a, b) => (values[column](a) - values[column](b)) * (descending ? -1 : 1));
+
+  /**
+   * One row per workload instead of one per day. A verdict depends only on the totals, so
+   * the policy functions give the same answer from these rows many times faster.
+   */
+  const totals = result => result.workloads.map(({ savings, ...item }) => ({ ...item, date: result.end }));
+
+  function verdict({ item, proof, falling }) {
+    if (proof.stage === 'Ready') return falling ? 'Wait. Recent quality has fallen.' : 'Ready to move to ' + item.candidate + '.';
+    if (proof.stage === 'Promising') return 'Keep checking. The evidence is still thin.';
+    if (proof.stage === 'Not tested') return 'Check some answers first.';
+    return 'Keep ' + item.current + '.';
+  }
+
+  // Two parts: what the evidence shows, and what to do about it.
+  function explain({ item, proof, falling }, limits) {
+    const target = percent(limits.threshold);
+    if (item.critical) return [plural(item.critical, 'critical failure') + ' in ' + plural(item.checked, 'check') + '. This blocks a switch at any quality target.',
+      'Review the failed answer first, and keep the current model until you know the cause.'];
+    if (item.candidateCost >= item.cost) return ['The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save.',
+      'Keep the current model or compare a cheaper candidate.'];
+    if (!item.checked) return ['No answers from the candidate have been checked yet.', 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.'];
+    const measured = item.passed.toLocaleString('en-US') + ' of ' + plural(item.checked, 'check') + ' passed (' + percent(proof.rate, 1) + '). ';
+    if (proof.stage === 'Ready') return [measured + 'The evidence supports a rate of at least ' + percent(proof.bound, 1) + ', above the ' + target + ' target.',
+      falling ? 'Find the cause of the recent drop before you move any requests.' : 'Move a small share of requests first and keep checking answers.'];
+    if (proof.stage === 'Promising') return [measured + 'The rate is above ' + target + ', but there are too few checks to rely on it.',
+      'Check about ' + plural(proof.needed, 'more answer') + '. That is enough if the pass rate stays the same.'];
+    return [measured + 'That is too low for the ' + target + ' target.', 'Keep the current model. More checks at this rate would not change the result.'];
+  }
+
+  const rate = part => percent(part.passed / part.checked, 1);
+
+  function explainDrift({ status, recent, before }) {
+    if (status === 'Too few checks') return 'There are too few checks to tell whether quality has changed over time.';
+    const figures = 'The latest ' + recent.checked + ' checks passed ' + rate(recent) + ' (since ' + day(recent.from) + '), against '
+      + rate(before) + ' of the ' + before.checked + ' before them.';
+    return { Worse: 'Quality has fallen. ', Better: 'Quality has improved. ', Steady: 'No clear change over time. ' }[status] + figures;
+  }
+
+  // The few things worth doing now, most useful first. Each one names a real workload.
+  function actions(entries) {
+    const best = (test, value) => entries.filter(test).reduce((a, b) => !a || value(b) > value(a) ? b : a, undefined);
+    const ready = best(e => e.proof.stage === 'Ready' && !e.falling, e => e.item.savings);
+    const falling = best(e => e.proof.stage === 'Ready' && e.falling, e => e.item.savings);
+    const promising = best(e => e.proof.stage === 'Promising', e => -e.proof.needed);
+    const critical = best(e => e.item.critical > 0, e => e.item.cost);
+    const untested = best(e => e.proof.stage === 'Not tested', e => e.item.cost);
+    return [
+      ready && { entry: ready, title: 'Start with ' + ready.item.task,
+        reason: 'The largest ready saving: ' + usd(ready.item.savings) + ' of ' + usd(ready.item.cost) + '.' },
+      falling && { entry: falling, title: 'Hold ' + falling.item.task,
+        reason: 'It meets the target overall, but the pass rate fell from ' + rate(falling.change.before) + ' to ' + rate(falling.change.recent) + '.' },
+      promising && { entry: promising, title: 'Finish checking ' + promising.item.task,
+        reason: 'About ' + plural(promising.proof.needed, 'more check') + ' at the same pass rate would be enough.' },
+      critical && { entry: critical, title: 'Review the failure in ' + critical.item.task,
+        reason: plural(critical.item.critical, 'critical failure') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' },
+      untested && { entry: untested, title: 'Start checking ' + untested.item.task,
+        reason: 'No answers checked yet for ' + usd(untested.item.cost) + ' of spend.' }
+    ].filter(Boolean).slice(0, 4);
+  }
+
+  return { route, list, search, sort, totals, verdict, explain, explainDrift, actions, views, stages };
+})();
+if (typeof module !== 'undefined') module.exports = InferWorkloads;

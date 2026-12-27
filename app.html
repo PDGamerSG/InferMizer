@@ -13,88 +13,167 @@
   <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
-  <a class="skip" href="#workloads">Skip to workloads</a>
+  <a class="skip" id="skip" href="#main">Skip to content</a>
   <div class="shell">
   <header class="side">
     <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
-    <nav aria-label="Workspace">
-      <a href="app.html" aria-current="page">Recommendations</a>
+    <nav aria-label="Workspace" id="views">
+      <a href="#overview" aria-current="page">Overview</a>
+      <a href="#workloads">Workloads <span class="count" id="count"></span></a>
+      <a href="#target">Quality target</a>
+      <a href="#people">People</a>
       <a href="compare.html">Compare answers</a>
     </nav>
     <p class="side-foot">Everything runs in this page. No data is sent anywhere.</p>
   </header>
   <div class="work">
-  <div class="top">
-    <div class="files">
+    <section class="data" aria-label="Usage data">
       <p class="source" id="source" role="status"></p>
-      <label class="button primary">Open usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
-      <button class="button" type="button" id="template">Download template</button>
-      <button class="button" type="button" id="export">Download decisions</button>
-      <button class="button" type="button" id="sample" hidden>Use sample data</button>
-    </div>
-  </div>
-  <main>
-    <p class="problem" id="problem" role="alert" hidden></p>
-    <section class="summary" aria-live="polite">
-      <h1 id="headline">Loading usage</h1>
-      <p id="subline"></p>
-      <div class="scale" id="scale" aria-hidden="true"><span class="kept" id="kept"></span><span class="saved" id="saved"></span></div>
-      <p class="legend" id="legend"></p>
+      <div class="files">
+        <label class="button primary">Open usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
+        <button class="button" type="button" id="template">Download template</button>
+        <button class="button" type="button" id="sample" hidden>Use sample data</button>
+      </div>
+      <p class="problem" id="problem" role="alert" hidden></p>
     </section>
 
-    <form class="controls" id="controls">
+    <form class="filters" id="filters" aria-label="Filters for every view">
       <label>Period
         <select id="days"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="0" selected>All days</option></select>
       </label>
       <label>Person <select id="person"><option value="">Everyone</option></select></label>
-      <label class="target">Quality target <output id="targetValue" for="target">90%</output>
-        <input type="range" id="target" min="80" max="99" step="1" value="90">
-      </label>
-      <label>Minimum checks <input type="number" id="minimum" min="1" max="1000" step="1" value="40" inputmode="numeric"></label>
-      <button class="button" type="reset">Reset</button>
-      <p class="effect" id="effect" role="status"></p>
+      <button class="button plain" type="reset" id="clear" hidden>Clear filters</button>
+      <p class="active-policy" id="activePolicy"><span id="policyText"></span> <a href="#target">Change</a></p>
     </form>
 
-    <section id="workloads" tabindex="-1">
-      <h2>Workloads</h2>
-      <p class="note">Each bar runs from the lowest pass rate the evidence supports up to the measured rate. A workload is ready only when the whole bar is past the target line.</p>
-      <table>
-        <thead><tr><th scope="col">Person and task</th><th scope="col">Models</th><th scope="col">Quality evidence</th><th scope="col" class="number">Spend</th><th scope="col" class="number">Saving</th><th scope="col">Stage</th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
-    </section>
-
-    <div class="pair">
-      <section>
-        <h2>Savings at each quality target</h2>
-        <p class="note">A stricter target needs stronger evidence, so fewer workloads qualify.</p>
-        <div id="sweep"></div>
+    <main id="main">
+      <section class="view" data-view="overview">
+        <div class="intro">
+          <h1 class="title" id="headline" tabindex="-1">Loading usage</h1>
+          <p class="lead" id="subline"></p>
+        </div>
+        <div class="panel raised" id="summary">
+          <div class="panel-body">
+            <div class="cut" id="spendBar" aria-hidden="true"><i class="kept"></i><i class="saved"></i></div>
+            <p class="cut-labels"><span id="keptText"></span><span id="savedText"></span></p>
+          </div>
+          <dl class="stats" id="stats"></dl>
+        </div>
+        <div class="pair">
+          <section>
+            <h2 class="heading">What to do next</h2>
+            <ul class="steps" id="steps"></ul>
+          </section>
+          <section id="dailySection">
+            <h2 class="heading">Daily spend</h2>
+            <p class="key"><span class="kept">Still needed</span><span class="saved">Could be saved</span></p>
+            <div id="daily"></div>
+          </section>
+        </div>
       </section>
-      <section>
-        <h2>Daily spend</h2>
-        <p class="note">The lighter part is what the ready workloads would have saved.</p>
-        <div id="daily"></div>
-      </section>
-    </div>
 
-    <section>
-      <h2>People</h2>
-      <ul class="people" id="people"></ul>
-    </section>
-  </main>
-  <footer>
-    <p>Recommendations use a 95% Wilson interval on the pass rate. A critical failure blocks a recommendation at any target. All calculations run in this page and no data is sent anywhere.</p>
-  </footer>
+      <section class="view" data-view="workloads" hidden>
+        <div class="view-head">
+          <h1 class="title" tabindex="-1">Workloads</h1>
+          <button class="button" type="button" id="export">Download decisions</button>
+        </div>
+        <div class="key-track">
+          <div id="keyTrack" aria-hidden="true"></div>
+          <p class="note">The bar runs from the lowest pass rate the evidence supports up to the measured rate. The upright line is your <span id="keyTarget"></span> target. A workload is ready when the whole bar is past the line.</p>
+        </div>
+        <div class="tools">
+          <div class="segments" id="stages" role="group" aria-label="Stage"></div>
+          <label class="search">Search <input type="search" id="query" autocomplete="off" placeholder="Task, person or model"></label>
+        </div>
+        <div class="split" id="split">
+          <div class="list">
+            <table role="table" aria-labelledby="tableStatus">
+              <thead role="rowgroup"><tr role="row">
+                <th role="columnheader" scope="col">Task</th>
+                <th role="columnheader" scope="col" class="models">Models</th>
+                <th role="columnheader" scope="col">Quality evidence</th>
+                <th role="columnheader" scope="col" class="number" data-sort="spend"><button type="button">Spend</button></th>
+                <th role="columnheader" scope="col" class="number" data-sort="saving"><button type="button">Saving</button></th>
+                <th role="columnheader" scope="col" data-sort="stage"><button type="button">Stage</button></th>
+              </tr></thead>
+              <tbody role="rowgroup" id="rows"></tbody>
+            </table>
+            <div class="empty" id="empty" hidden>
+              <p id="emptyText"></p>
+              <button class="button" type="button" id="showAll">Show all workloads</button>
+            </div>
+            <div class="more">
+              <p class="note" id="tableStatus" role="status"></p>
+              <button class="button" type="button" id="more" hidden>Show more</button>
+            </div>
+          </div>
+          <dialog class="details panel" id="details" aria-labelledby="detailsTitle"></dialog>
+        </div>
+      </section>
+
+      <section class="view" data-view="target" hidden>
+        <div class="intro">
+          <h1 class="title" tabindex="-1">Quality target</h1>
+          <p class="lead">Choose how often a smaller model must pass your checks, and how many checks you need before you trust the result.</p>
+        </div>
+        <div class="panel raised policy">
+          <form id="policy">
+            <label for="threshold">Quality target</label>
+            <output class="figure" id="targetValue" for="threshold" aria-live="off">90%</output>
+            <input type="range" id="threshold" min="80" max="99" step="1" value="90">
+            <p class="ends" aria-hidden="true"><span>80%</span><span>99%</span></p>
+            <label for="minimum">Minimum checks</label>
+            <input type="number" id="minimum" min="1" max="1000" step="1" value="40" inputmode="numeric" aria-describedby="minimumNote">
+            <p class="note small" id="minimumNote"></p>
+            <button class="button" type="reset">Use standard policy</button>
+          </form>
+          <div class="outcome dark">
+            <p>Possible saving with this policy</p>
+            <p class="big" id="outcome"></p>
+            <p class="note" id="outcomeNote"></p>
+            <p id="effect" role="status"></p>
+          </div>
+        </div>
+        <div class="pair">
+        <section>
+          <h2 class="heading">Savings at each quality target</h2>
+          <p class="note">A stricter target needs stronger evidence, so fewer workloads qualify.</p>
+          <div id="sweep"></div>
+        </section>
+        <section>
+          <h2 class="heading">Changes from the standard policy</h2>
+          <div id="changes"></div>
+        </section>
+        </div>
+      </section>
+
+      <section class="view" data-view="people" hidden>
+        <div class="intro">
+          <h1 class="title" tabindex="-1">People</h1>
+          <p class="lead">Choose a person to see their workloads. Longer bars mean more spend, and the piece at the end is what they could save.</p>
+        </div>
+        <ul class="people" id="peopleList"></ul>
+        <button class="button" type="button" id="morePeople" hidden>Show more</button>
+      </section>
+    </main>
+    <footer>
+      <p>Recommendations use a 95% Wilson interval on the pass rate. A critical failure blocks a recommendation at any target.</p>
+    </footer>
   </div>
   </div>
+  <div class="drop" id="drop" hidden><p class="title">Drop the CSV file to open it</p></div>
   <noscript>This page needs JavaScript to calculate recommendations.</noscript>
   <script src="src/engine.js"></script>
   <script src="src/policy.js"></script>
   <script src="src/drift.js"></script>
+  <script src="src/rollout.js"></script>
+  <script src="src/report.js"></script>
   <script src="src/usage.js"></script>
   <script src="src/sample.js"></script>
   <script src="src/ui.js"></script>
   <script src="src/charts.js"></script>
+  <script src="src/workloads.js"></script>
+  <script src="src/details.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>
