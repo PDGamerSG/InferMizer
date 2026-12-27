@@ -1,0 +1,12 @@
+{
+  "name": "infermizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Usage-based model recommendations for teams",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
