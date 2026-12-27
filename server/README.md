@@ -49,6 +49,21 @@ node cli.js retain --days 180
 - A move needs evidence that passes the default rule. Otherwise give `--reason`, which is stored with the decision. Each decision keeps a copy of its evidence.
 - Run `retain` on a schedule. Nothing is deleted automatically.
 
+## Save gateway results
+
+```sh
+node cli.js gateway ../local-data/gateway
+node cli.js switches --days 30
+node cli.js savings --days 30
+```
+
+The [gateway](../gateway/README.md) keeps 30 days of counts and forgets the results of a model when its name points to another one. Save them here to keep the proof for every switch.
+
+- `gateway` reads the data folder of a gateway, also while it runs. Run it at least once a day. Sending the same files again changes nothing. Use `--source` to tell several gateways apart.
+- `switches` shows who or what moved traffic, when, and why. The app role cannot change or delete these entries.
+- `savings` uses the gateway's own estimate: the average price of the old model's answers, minus the real cost. It needs 20 priced answers from both models.
+- Results of two models behind the same name stay separate.
+
 ## Add the graph
 
 Postgres is always the source of truth. The graph is a copy that you can delete and rebuild. Everything above works without it. Its answers help you decide what to look at first. They never count as evidence for a switch.
@@ -76,12 +91,12 @@ Changes wait in Postgres until Neo4j has saved them. If Neo4j is not available, 
 
 ## Privacy
 
-- Stored: pseudonyms, team, task and model names, daily totals, decisions and an audit log. Not stored: employee labels, prompts and answers. Do not put personal details into team or task names or into reasons.
+- Stored: pseudonyms, team, task and model names, daily totals, decisions, gateway results and an audit log. Gateway results hold no people, not even a pseudonym. Not stored: employee labels, prompts and answers. Do not put personal details into team or task names or into reasons.
 - A pseudonym is still personal data, because someone with the key can link it to a person.
 - The graph holds no employee, not even a pseudonym.
 - `erase` deletes a person's workloads, usage and decisions, and removes them from the graph. Their pseudonym stays on a block list, so that an old file cannot bring them back.
 - Old copies can remain in database history and backups. After you restore one, run `erase` again for everyone erased since then. Keep that list outside the database.
-- `retain` also deletes people without recent usage, together with their decisions.
+- `retain` also deletes people without recent usage, together with their decisions, and older gateway counts. The log of switches stays.
 - The app role can add to the audit log but cannot change or delete entries. The database owner can. Export the log if you need stronger proof.
 
 Employee usage data can fall under labour and data protection law. Get legal advice before you use it for staff.

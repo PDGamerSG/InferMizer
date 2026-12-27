@@ -2,6 +2,12 @@
 
 const keep = 30, most = 2000; // Days of history, and the largest number of rows.
 
+/**
+ * The estimated saving in USD micros: the average price of the old model's answers, minus the
+ * real cost. It is unknown until both models have 20 answers with a price.
+ */
+const saving = (own, old) => own.priced >= 20 && old?.priced >= 20 ? Math.round(old.costMicros / old.priced * own.priced - own.costMicros) : null;
+
 /** What live answers really cost, for each task, requested model and model that answered. */
 function costs(saved = [], targets) {
   const name = row => JSON.stringify([row.task, row.asked, row.served]);
@@ -22,16 +28,14 @@ function costs(saved = [], targets) {
   const total = row => Object.values(row?.days ?? {}).reduce((sum, day) =>
     ({ requests: sum.requests + day.requests, priced: sum.priced + day.priced, costMicros: sum.costMicros + day.costMicros }), { requests: 0, priced: 0, costMicros: 0 });
 
-  // The saving compares the average price of one answer. It is unknown until both models have answered 20 times.
   function list() {
     return [...rows.values()].map(row => {
       const own = total(row), old = total(rows.get(name({ ...row, served: row.asked })));
-      const known = row.served !== row.asked && own.priced >= 20 && old.priced >= 20;
       return { task: row.task, asked: row.asked, served: row.served, ...own,
-        ...(row.served !== row.asked && { savingMicros: known ? Math.round(old.costMicros / old.priced * own.priced - own.costMicros) : null }) };
+        ...(row.served !== row.asked && { savingMicros: saving(own, old) }) };
     });
   }
   return { add, list, save: () => [...rows.values()] };
 }
 
-module.exports = { costs };
+module.exports = { costs, saving };
