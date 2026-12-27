@@ -34,9 +34,11 @@ async function readJSON(req, limit) {
   // Keep the connection open on an early exit, so that the error reply can be sent.
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length;
-    if (size > limit) throw new Refused('Request too large', 413);
-    parts.push(chunk);
+    if (size <= limit) parts.push(chunk);
+    // Read a somewhat too large request to its end, or the client may lose the reply. Never read without a limit.
+    else if (size > limit * 8) break;
   }
+  if (size > limit) throw new Refused('Request too large', 413);
   let value;
   try { value = JSON.parse(Buffer.concat(parts)); } catch { throw new Refused('Invalid JSON', 400); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Refused('Expected a JSON object', 400);
