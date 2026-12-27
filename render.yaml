@@ -14,6 +14,9 @@ services:
         value: "22"
       - key: HOST
         value: 0.0.0.0
+      # Render is behind Cloudflare, which puts the visitor's real address here.
+      - key: ADDRESS_HEADER
+        value: cf-connecting-ip
       # Sites that may send button presses through their own address, separated by commas.
       - key: PUBLIC_ORIGINS
         value: https://infermizer.pallabdas.me,https://infermizer.vercel.app

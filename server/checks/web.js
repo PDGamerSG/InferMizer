@@ -11,6 +11,10 @@ const { device } = require('./passkey');
 const { migrate, createTenant, setMember, inviteMember } = require('../migrate');
 const { connect } = require('../database');
 const { createServer, siteAddress } = require('../web');
+const { main: setup, addresses } = require('../setup');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { header } = require('../../src/usage');
 
 const password = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex');
@@ -19,6 +23,14 @@ const csv = (checked = 100) => header + '\n2026-12-01,Asha Rao,Support,Reply,Lar
 test('only a safe site address is accepted', () => {
   assert.equal(siteAddress('https://team.example.com/'), 'https://team.example.com');
   for (const bad of ['', 'team.example.com', 'http://team.example.com', 'https://team.example.com/x', 'https://a:b@team.example.com', 'ftp://localhost']) assert.throws(() => siteAddress(bad), /INFERMIZER_WEB_ORIGIN/);
+});
+
+test('the setup makes a direct and a pooled address from either one', () => {
+  const direct = 'postgresql://owner:s%40cret@ep-cool-sky-12345.ap-southeast-1.aws.neon.tech/neondb';
+  for (const given of [direct + '?sslmode=require&channel_binding=require', direct.replace('12345.', '12345-pooler.')]) {
+    assert.deepEqual(addresses(given, 'pw'), { admin: direct + '?sslmode=verify-full', app: 'postgresql://infermizer_app:pw@ep-cool-sky-12345-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=verify-full' });
+  }
+  for (const bad of ['', 'psql postgresql://a:b@c/d', 'https://a:b@c/d', 'postgresql://c/d', 'postgresql://a:b@c', 'postgresql://infermizer_app:b@c/d']) assert.throws(() => addresses(bad, 'pw'), error => !/a:b/.test(error.message));
 });
 
 test('team web server', { skip: missing, timeout: 180000 }, async t => {
@@ -63,7 +75,7 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
     database = await connect(appUrl, { max: 4 });
     origin = 'http://localhost:8795';
     const faults = [];
-    app = createServer(database, { origin, key, proxy: true, log: text => faults.push(text) });
+    app = createServer(database, { origin, key, addressHeader: 'x-forwarded-for', log: text => faults.push(text) });
     port = await app.listen();
     const alpha = await company('Alpha', 'mira');
 
@@ -275,6 +287,36 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
         assert.match(answer.headers['set-cookie'][0], /^__Host-challenge=.*; Secure$/);
         assert.match(answer.headers['strict-transport-security'], /max-age/);
       } finally { safe.close(); }
+    });
+
+    await t.test('the guided setup prepares an empty database and shows no secret', async () => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-setup-')), file = path.join(folder, 'team.env'), lines = [], copied = [];
+      const client = new Client({ connectionString: superUrl });
+      await client.connect();
+      await client.query('CREATE DATABASE fresh OWNER platform_owner');
+      await client.end();
+      const args = ['--company', "Asha's shop", '--owner', 'asha', '--origin', origin, '--out', file], tools = { ask: async () => adminUrl.replace(/team$/, 'fresh'), print: line => lines.push(line), clip: text => { copied.push(text); return true; }, wait: async text => { lines.push(text); } };
+      try {
+        // A first try that stops after the tables can be repeated.
+        await migrate(adminUrl.replace(/team$/, 'fresh'), appUrl.replace(/team$/, 'fresh'));
+        await setup(args, tools);
+        const [address, pseudonyms, link, cleared] = copied;
+        assert.equal(cleared, '');
+        assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+        const shown = lines.join('\n');
+        for (const secret of [address, pseudonyms, link, new URL(address).password, password]) assert.ok(!shown.includes(secret));
+        assert.ok(!fs.readFileSync(file, 'utf8').includes(password), 'the owner address is not saved');
+        const second = await connect(address), other = createServer(second, { origin, key: pseudonyms }), before = port;
+        try {
+          port = await other.listen();
+          const person = browser();
+          assert.equal((await person.join(link.split('#')[1])).status, 200);
+          assert.deepEqual((await person.get('me')).body, { user: 'asha', role: 'owner', company: "Asha's shop" });
+        } finally { port = before; other.close(); await second.close(); }
+        await assert.rejects(setup(args, tools), /exists already/);
+        fs.rmSync(file);
+        await assert.rejects(setup(args, tools), /set up already/);
+      } finally { fs.rmSync(folder, { recursive: true }); }
     });
   } finally {
     app?.close();

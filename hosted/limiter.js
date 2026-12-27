@@ -9,6 +9,15 @@ function network(address = '') {
   return [...first, ...Array(Math.max(0, zeros)).fill('0'), ...(tail ? tail.split(':') : [])].slice(0, 4).map(part => part.replace(/^0+(?=.)/, '')).join(':');
 }
 
+const headers = ['x-forwarded-for', 'cf-connecting-ip'];
+
+/**
+ * The visitor's address. `header` is the one that the proxy in front sets itself: the last entry of
+ * x-forwarded-for behind one proxy, or cf-connecting-ip behind Cloudflare. Without a proxy it must
+ * stay empty, because a visitor can send any header.
+ */
+const visitor = (req, header) => (header && req.headers[header]?.split(',').at(-1).trim()) || req.socket.remoteAddress;
+
 /** Count requests per network and in total. Both counts start again every minute. */
 function limiter(most, perAddress, now = Date.now) {
   let minute = 0, total = 0, seen = new Map();
@@ -24,4 +33,4 @@ function limiter(most, perAddress, now = Date.now) {
   };
 }
 
-module.exports = { limiter, network };
+module.exports = { limiter, network, visitor, headers };
