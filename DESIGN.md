@@ -22,7 +22,7 @@ Shared rules live in `src/theme.css`. Page rules live in a stylesheet per page. 
 
 ## The one memorable element
 
-Spend is drawn as a solid bar with the saving cut away on a slant. The cut appears in the logo, the main button, the landing page and the workspace. In the hero and at the end of the landing page it is a cut in fluted glass that lets light through (`src/glass.js`). The light follows the evidence: it opens only for a task that is ready.
+Spend is drawn as a solid bar with the saving cut away on a slant. The cut appears in the logo (`assets/icon.svg`, or `assets/mark.svg` on a dark surface), the main button, the landing page and the workspace. In the hero and at the end of the landing page it is a cut in fluted glass that lets light through (`src/glass.js`). The light follows the evidence: it opens only for a task that is ready.
 
 ## Type and shape
 
@@ -35,6 +35,7 @@ Spend is drawn as a solid bar with the saving cut away on a slant. The cut appea
 
 ## Motion
 
+- The bar on the landing page holds only the name and one button. It starts inside the hero and shrinks to a capsule after the first scroll.
 - The landing page uses GSAP with ScrollTrigger, and Lenis for smooth scrolling. Both are files in `assets/`, with their licences in `assets/LICENSES.txt`. Workspace pages do not load them.
 - `src/scene.js` draws one scene for the four steps: the same 240 requests become a task, a checked sample, the evidence curve and the spend bar. Its numbers come from the engine.
 - Motion must explain something or answer a person. No fade on every section.
