@@ -28,4 +28,4 @@ When no server answers, the page shows a recorded run. Run `node hosted/record.j
 
 ## Deploy
 
-[render.yaml](../render.yaml) describes the service for Render. `HOST=0.0.0.0` makes it public. If another site forwards `/api/live/` to this server, list that site in `PUBLIC_ORIGINS`.
+[render.yaml](../render.yaml) describes the service for Render. `HOST=0.0.0.0` makes it public. If another site forwards `/api/live/` to this server, list that site in `PUBLIC_ORIGINS`. The public site does this with the rewrite in [vercel.json](../vercel.json).

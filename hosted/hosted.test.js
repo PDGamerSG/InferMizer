@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const { createServer, limiter } = require('./index');
 
 const later = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
@@ -38,6 +39,24 @@ test('the limits apply per address and in total, and end after a minute', () => 
   assert.deepEqual(['a', 'a', 'a', 'b', 'c'].map(allow), [true, true, false, true, false]);
   time = 60000;
   assert.equal(allow('a'), true);
+});
+
+test('requests that no program expects do not stop the demo', { timeout: 20000 }, async () => {
+  const app = await createServer(), port = await app.listen();
+  try {
+    // A host probes every open port, also the ones that only the demo uses itself.
+    for (const target of [app.demo.ports.provider, app.demo.ports.gateway, port]) {
+      for (const options of [{ method: 'HEAD' }, {}, { method: 'POST', body: '' }, { method: 'POST', body: '{}' }, { method: 'POST', body: 'null' }]) {
+        assert.ok((await fetch('http://127.0.0.1:' + target + '/', options)).status >= 200);
+      }
+      const socket = net.connect(target, '127.0.0.1');
+      socket.on('error', () => {}).resume(); // An unread reply would keep it open.
+      socket.end('no http\r\n\r\n');
+      await new Promise(resolve => socket.once('close', resolve));
+    }
+    assert.equal((await fetch('http://127.0.0.1:' + port + '/healthz')).status, 200);
+    assert.equal((await app.demo.state()).tasks.length, 3);
+  } finally { await app.close(); }
 });
 
 test('a visitor sees a refusal, a switch and an automatic rollback', { timeout: 60000 }, async () => {

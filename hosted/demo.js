@@ -67,7 +67,7 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
     // Enough workers for the first batches, or a slow computer would drop copies.
     shadow: { sample: 1, candidates: { large: ['small'] }, workers: 24, dailyCapUsd: 1000 },
     rollout: { requests: 25, stepSeconds: 5, latencyRatio: 1.5, split: 'random' } }), secrets, { onPair: pair => { const work = receive(pair).catch(error => log(error.message)).finally(() => grading.delete(work)); grading.add(work); } });
-  const base = 'http://127.0.0.1:' + await gateway.listen();
+  const port = await gateway.listen(), base = 'http://127.0.0.1:' + port;
 
   async function call(url, token, body, headers = {}) {
     const response = await fetch(base + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
@@ -168,7 +168,7 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   await gateway.settled();
   await Promise.all(grading);
 
-  return { state, act, tick, pairs: () => recent, async close() {
+  return { ports: { gateway: port, provider: Number(new URL(provider.url).port) }, state, act, tick, pairs: () => recent, async close() {
     closed = true;
     clearInterval(timer);
     await gateway.close();
