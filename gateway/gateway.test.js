@@ -9,9 +9,10 @@ const path = require('node:path');
 const { configure, tokens } = require('./config');
 const { createGateway } = require('./index');
 const { mockProvider } = require('./mock');
-const { budget } = require('./budget');
+const { budget, journal, forget } = require('./budget');
 const { scorecards } = require('./scorecards');
-const { cost, events } = require('./upstream');
+const { cost, events, start } = require('./upstream');
+const { main } = require('./ctl');
 
 const secrets = { client: 'c'.repeat(32), admin: 'a'.repeat(32) };
 const env = { TEST_KEY: 'provider-secret-value' };
@@ -25,6 +26,8 @@ function settings(url, dataDir, changes = {}) {
     ...changes, shadow: { sample: 1, candidates: { large: ['small'] }, storeAnswers: true, ...changes.shadow },
     rollout: { requests: 5, stepSeconds: 0, latencyRatio: 0, split: 'random', ...changes.rollout } };
 }
+
+const priced = attachment => ({ large: { provider: 'mock', model: 'big-1', price: { input: 3, output: 15 } }, small: { provider: 'mock', price: { input: 0.2, output: 1, attachment } } });
 
 async function setup(t, reply = () => ({ text: 'Hello' }), changes, options) {
   const provider = await mockProvider(reply);
@@ -68,10 +71,10 @@ test('forward an answer and record one pair', async t => {
 });
 
 test('the user does not wait for the copy', async t => {
-  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? 400 : 0 }));
-  const began = performance.now();
+  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? 1000 : 0 }));
   await (await g.chat()).json();
-  assert.ok(performance.now() - began < 300);
+  // Checked by order, not by the clock, so a busy computer cannot fail it.
+  assert.equal(g.pairs().length, 0);
   await g.settled();
   assert.equal(g.pairs().length, 1);
 });
@@ -91,7 +94,7 @@ test('stream an answer unchanged and hide the extra token count event', async t 
 });
 
 test('record tool calls and earlier tool messages', async t => {
-  const g = await setup(t, () => ({ tools: [{ name: 'find', arguments: '{"id":1}' }] }));
+  const g = await setup(t, () => ({ tools: [{ name: 'find', arguments: '{"id":1}' }] }), { models: priced(0.01) });
   await (await g.chat({ messages: [{ role: 'user', content: [{ type: 'text', text: 'Look' }, { type: 'image_url' }] },
     { role: 'assistant', content: null, tool_calls: [{ function: { name: 'find', arguments: '{}' } }] }] })).json();
   await g.settled();
@@ -171,7 +174,9 @@ for (const [status, expected] of [[400, 400], [429, 429], [401, 502], [500, 500]
     const g = await setup(t, () => ({ status, error: 'key provider-secret-value was rejected' }));
     const response = await g.chat();
     assert.equal(response.status, expected);
-    assert.equal((await response.text()).includes('provider-secret-value'), [400, 429].includes(status));
+    const text = await response.text();
+    assert.ok(!text.includes('provider-secret-value'));
+    assert.equal(text.includes('was rejected'), [400, 429].includes(status));
     if (status === 429) assert.equal(response.headers.get('retry-after'), '7');
     await g.settled();
     assert.equal(g.provider.seen.length, 1);
@@ -373,4 +378,382 @@ test('config: reject unsafe or misspelled settings, and never print a key', () =
   ]) assert.throws(() => configure({ ...base, ...change }, env), /Gateway config/);
   assert.throws(() => configure(base, {}), /TEST_KEY/);
   assert.throws(() => tokens({ INFERMIZER_GATEWAY_TOKEN: secrets.client, INFERMIZER_ADMIN_TOKEN: secrets.client }));
+});
+
+const failures = { ...good, passed: 99, critical: 1 };
+const always = { random: () => 0 };
+const active = async g => (await g.admin('status')).body.routes[0];
+const lastEntry = async g => (await g.admin('rollouts')).body.rollouts.at(-1);
+const block = (g, name) => { fs.mkdirSync(path.join(g.dataDir, name)); return () => fs.rmdirSync(path.join(g.dataDir, name)); };
+
+test('a promotion that cannot be saved is not live', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } }, always);
+  const free = block(g, 'routes.json.tmp');
+  assert.equal((await g.admin('promote', { ...route, override: 'Pilot' })).status, 500);
+  assert.equal((await g.chat()).headers.get('x-infermizer-model'), 'large');
+  free();
+  assert.equal((await g.admin('promote', { ...route, override: 'Pilot' })).status, 200);
+});
+
+for (const restartWith of ['a full disk', 'the disk repaired']) test('a rollback on a full disk stays rolled back after a restart with ' + restartWith, async t => {
+  const g = await setup(t, ({ model }) => model === 'small' ? { status: 500 } : { text: 'x' }, { shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  const saved = fs.readFileSync(path.join(g.dataDir, 'routes.json'));
+  const free = block(g, 'routes.json.tmp');
+  for (let i = 0; i < 8; i++) await (await g.chat()).text();
+  assert.equal(await active(g), undefined);
+  assert.equal((await lastEntry(g)).action, 'roll back');
+  assert.ok((await g.admin('status')).body.writeErrors > 0);
+  free();
+  if (restartWith === 'a full disk') { await g.restart(); fs.writeFileSync(path.join(g.dataDir, 'routes.json'), saved); }
+  await g.restart();
+  assert.equal(await active(g), undefined);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(g.dataDir, 'routes.json'))).routes.length, 0);
+});
+
+test('a log entry that cannot be written is shown, and written later', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, override: 'Pilot' });
+  const log = path.join(g.dataDir, 'rollouts.jsonl');
+  fs.renameSync(log, log + '.saved');
+  fs.mkdirSync(log);
+  assert.equal((await g.admin('rollback', { task: 'Triage', current: 'large' })).status, 200);
+  assert.equal((await lastEntry(g)).action, 'roll back');
+  fs.rmdirSync(log);
+  fs.renameSync(log + '.saved', log);
+  await g.restart();
+  assert.equal((await lastEntry(g)).action, 'roll back');
+});
+
+test('a half-written line is removed before the next entry', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } });
+  await g.admin('promote', { ...route, override: 'First' });
+  const log = path.join(g.dataDir, 'rollouts.jsonl');
+  await g.admin('rollback', { task: 'Triage', current: 'large' });
+  fs.appendFileSync(log, '{"at":"2026');
+  await g.restart();
+  await g.admin('promote', { ...route, override: 'Second' });
+  await g.restart();
+  assert.deepEqual((await g.admin('rollouts')).body.rollouts.map(entry => entry.action), ['promote', 'roll back', 'promote']);
+  assert.ok(await active(g));
+  const file = path.join(g.dataDir, 'cut.jsonl');
+  fs.writeFileSync(file, '{"a":1}\n' + 'x'.repeat(200000));
+  journal(file)({ a: 2 });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"a":1}\n{"a":2}\n');
+});
+
+// A provider that sends `parts` on a stream, with `pings` comments before them.
+async function streaming(t, handler) {
+  const server = http.createServer(async (req, res) => {
+    const parts = [];
+    for await (const chunk of req) parts.push(chunk);
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    handler(res, JSON.parse(Buffer.concat(parts)));
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  return 'http://127.0.0.1:' + server.address().port;
+}
+const delta = (content, finish = null) => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: finish }] }) + '\n\n';
+const ping = res => { const timer = setInterval(() => res.write(': ping\n\n'), 20); res.on('close', () => clearInterval(timer)); };
+
+test('comments that keep a connection open do not extend the time limit', async t => {
+  let first = false;
+  const url = await streaming(t, (res, body) => {
+    if (body.model !== 'small') return res.end(delta('Safe', 'stop') + 'data: [DONE]\n\n');
+    if (first) res.write(delta('Half'));
+    ping(res);
+  });
+  const g = await setup(t, undefined, { timeoutSeconds: 0.2, providers: { mock: { url } }, shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  const response = await g.chat({ stream: true }, tags, { signal: AbortSignal.timeout(3000) });
+  assert.equal(response.headers.get('x-infermizer-model'), 'large');
+  await response.text();
+  assert.equal((await active(g)).live.candidate.errors, 1);
+  first = true;
+  await assert.rejects(g.chat({ stream: true }, tags, { signal: AbortSignal.timeout(3000) }).then(reply => reply.text()), error => error.name !== 'TimeoutError');
+  assert.equal((await active(g)).live.candidate.errors, 2);
+});
+
+test('users who give up on a slow candidate count against it', async t => {
+  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? 600 : 0 }), { shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  await Promise.all(Array.from({ length: 6 }, () => g.chat({}, tags, { signal: AbortSignal.timeout(150) }).catch(() => {})));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal((await lastEntry(g)).action, 'roll back');
+  assert.equal((await g.admin('status')).body.failed, 0);
+});
+
+test('stopping the gateway is not blamed on the candidate', async t => {
+  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? 600 : 0 }), { shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  const open = Array.from({ length: 8 }, () => g.chat().catch(() => {}));
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await g.restart();
+  await Promise.all(open);
+  assert.ok(await active(g));
+});
+
+test('a candidate that becomes slow at 100% is compared with the last measured speed', async t => {
+  let delay = 5, share = 1;
+  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? delay : 5 }),
+    { shadow: { sample: 0 }, rollout: { steps: [0.5, 1], latencyRatio: 1.5 } }, { random: () => share });
+  await g.admin('promote', { ...route, evidence: good });
+  for (let i = 0; i < 6; i++) await (await g.chat()).text();
+  share = 0;
+  delay = 1;
+  for (let i = 0; i < 12; i++) await (await g.chat()).text();
+  assert.equal((await active(g)).state, 'complete');
+  delay = 200;
+  await Promise.all(Array.from({ length: 12 }, () => g.chat().then(response => response.text())));
+  assert.match((await lastEntry(g)).reason, /Slow responses/);
+});
+
+test('results do not carry over to another model behind the same name', async t => {
+  const changes = { models: priced(0) };
+  const g = await setup(t, undefined, changes, always);
+  await g.chat({ messages: [{ role: 'user', content: 'Before' }] }, tags);
+  await g.settled();
+  await g.admin('evidence', { ...route, ...good });
+  assert.equal((await g.admin('promote', route)).status, 200);
+  await g.restart();
+  assert.ok(await active(g), 'nothing changed');
+  changes.models.small.model = 'never-tested';
+  await g.restart();
+  assert.equal(await active(g), undefined);
+  assert.equal((await lastEntry(g)).reason, 'A model name now points to another model');
+  assert.deepEqual((await g.admin('scorecards')).body.scorecards, []);
+  assert.equal((await g.admin('promote', route)).status, 409);
+});
+
+test('one question asked many times is one check', async t => {
+  const g = await setup(t);
+  for (let i = 0; i < 45; i++) await (await g.chat({ temperature: i / 100, messages: [{ role: 'user', content: i % 2 ? 'Reply OK' : ' reply  ok' }] })).text();
+  await g.settled();
+  const [card] = (await g.admin('scorecards')).body.scorecards;
+  assert.deepEqual([card.pairs, card.repeated], [2, 43]);
+  assert.equal((await g.admin('promote', route)).status, 409);
+  await g.restart();
+  await (await g.chat({ messages: [{ role: 'user', content: 'Reply OK' }] })).text();
+  await g.settled();
+  assert.equal((await g.admin('scorecards')).body.scorecards[0].pairs, 2);
+});
+
+test('evidence expires', async t => {
+  let time = Date.parse('2026-12-01T00:00:00Z');
+  const g = await setup(t, undefined, { shadow: { sample: 0 } }, { now: () => time });
+  await g.admin('evidence', { ...route, ...good });
+  time += 31 * 86400000;
+  assert.equal((await g.admin('promote', route)).status, 409);
+  await g.admin('evidence', { ...route, ...good });
+  assert.equal((await g.admin('promote', route)).status, 200);
+});
+
+test('only an operator can clear a critical failure', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } });
+  await g.admin('evidence', { ...route, ...failures });
+  assert.equal((await g.admin('evidence', { ...route, ...good })).body.status, 'Critical failure');
+  assert.equal((await g.admin('promote', route)).status, 409);
+  await g.restart();
+  assert.equal((await g.admin('promote', route)).status, 409);
+  assert.equal((await g.admin('clear', route)).status, 400);
+  assert.equal((await g.admin('clear', { ...route, reason: 'Prompt fixed' })).body.status, 'More samples needed');
+  assert.equal((await g.admin('clear', { ...route, reason: 'Again' })).status, 404);
+  assert.equal((await g.admin('promote', { ...route, evidence: good })).status, 200);
+});
+
+test('a critical failure ends an override even when the clock stands still or moves back', async t => {
+  let time = Date.parse('2026-12-01T00:00:00Z');
+  const g = await setup(t, undefined, { shadow: { sample: 0 } }, { now: () => time });
+  await g.admin('evidence', { ...route, ...failures });
+  await g.admin('promote', { ...route, override: 'Known and accepted' });
+  assert.ok(await active(g));
+  time -= 1000;
+  await g.admin('evidence', { ...route, ...failures });
+  assert.equal(await active(g), undefined);
+});
+
+test('a wrong key for the candidate is a setup problem and not a quality result', async t => {
+  let status = 401;
+  const g = await setup(t, ({ model }) => model === 'small' && status !== 200 ? { status } : { text: 'x' });
+  for (status of [401, 403, 404]) { await (await g.chat()).text(); await g.settled(); }
+  const { shadow, budget: spend } = (await g.admin('status')).body;
+  assert.deepEqual([shadow.setupErrors, shadow.problem, shadow.completed, spend.spentMicros, spend.reservedMicros], [3, 'small: Status 404', 0, 0, 0]);
+  assert.deepEqual((await g.admin('scorecards')).body.scorecards, []);
+  status = 200;
+  await (await g.chat()).text();
+  await g.settled();
+  assert.equal((await g.admin('scorecards')).body.scorecards[0].passed, 1);
+});
+
+test('both token limits and attachments are reserved before a copy', async t => {
+  const image = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'https://example.com/a.png' } }] }];
+  const g = await setup(t, undefined, { shadow: { dailyCapUsd: 0.001 } });
+  await (await g.chat({ max_completion_tokens: 1, max_tokens: 50000 })).text();
+  await (await g.chat({ messages: image, max_tokens: 5 })).text();
+  await g.settled();
+  const { shadow } = (await g.admin('status')).body;
+  assert.deepEqual([shadow.overBudget, shadow.unpriced, g.provider.seen.length], [1, 1, 2]);
+  const costly = await setup(t, undefined, { models: priced(0.01), shadow: { dailyCapUsd: 0.001 } });
+  await (await costly.chat({ messages: image, max_tokens: 5 })).text();
+  await costly.settled();
+  assert.equal((await costly.admin('status')).body.shadow.overBudget, 1);
+});
+
+test('a clock that moves back does not start a second budget', t => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-budget-')), 'budget.json');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  let day = new Date('2026-12-02T00:00:01Z');
+  const spend = budget(file, 100, () => day);
+  spend.settle(spend.reserve(80), 80);
+  day = new Date('2026-12-01T23:59:59Z');
+  assert.equal(spend.reserve(80), null);
+  day = new Date('2026-12-02T00:00:02Z');
+  assert.equal(spend.reserve(80), null);
+});
+
+test('a request that only the candidate refuses is answered and does not count', async t => {
+  let status;
+  const g = await setup(t, ({ model }) => model === 'small' ? { status } : { text: 'Safe' }, { shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  for (status of [400, 413, 422, 400, 413, 422]) assert.equal((await g.chat()).headers.get('x-infermizer-model'), 'large');
+  const live = await active(g);
+  assert.deepEqual([live.live.candidate.requests, live.share], [0, 0.1]);
+});
+
+for (const stream of [false, true]) test('an empty answer is an error' + (stream ? ' on a stream' : ''), async t => {
+  let large = 'Answer';
+  const g = await setup(t, ({ model }) => ({ text: model === 'small' ? '' : large }), { shadow: { sample: 0 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  if (!stream) {
+    large = '';
+    for (let i = 0; i < 6; i++) assert.equal((await g.chat()).status, 200);
+    assert.equal((await active(g)).live.candidate.requests, 0, 'both models have nothing to say');
+    large = 'Answer';
+  }
+  for (let i = 0; i < 6; i++) {
+    const text = await (await g.chat({ stream })).text();
+    if (!stream) assert.match(text, /Answer/);
+  }
+  assert.equal((await lastEntry(g)).action, 'roll back');
+});
+
+test('an empty copy counts as a failed call', async t => {
+  const g = await setup(t, ({ model }) => ({ text: model === 'small' ? '' : 'Answer' }));
+  await (await g.chat()).text();
+  await g.settled();
+  assert.equal(g.pairs()[0].candidate.error, 'Empty answer');
+  assert.equal((await g.admin('scorecards')).body.scorecards[0].failed, 1);
+});
+
+test('a very long stream passes through but is not collected to its end', async t => {
+  const url = await streaming(t, async res => {
+    for (let i = 0; i < 30; i++) if (!res.write(delta('x'.repeat(200000)))) await new Promise(resolve => res.once('drain', resolve));
+    res.end(delta('', 'stop') + 'data: [DONE]\n\n');
+  });
+  const model = configure(settings(url, 'x'), env).models.get('large');
+  const reply = await start(model, { stream: true }, { signal: new AbortController().signal, timeout: 5000 });
+  let size = 0;
+  for await (const piece of reply.output()) size += piece.length;
+  assert.ok(size > 6e6);
+  assert.ok(reply.result().text.length < 1.5e6);
+});
+
+test('after a complete switch, bad answers cause a rollback', async t => {
+  let bad = false;
+  const g = await setup(t, ({ model }) => ({ text: bad && model === 'small' ? 'I am not sure' : '{"queue":"billing"}' }),
+    { shadow: { sample: 0 }, rollout: { recheck: 1 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  for (let i = 0; i < 24; i++) await (await g.chat()).text();
+  await g.settled();
+  assert.equal((await active(g)).state, 'complete');
+  const { checks } = await active(g);
+  assert.ok(checks.pairs > 0 && checks.failed === 0);
+  const [pair] = g.pairs();
+  assert.deepEqual([pair.currentModel, pair.candidateModel, pair.current.costMicros, pair.candidate.costMicros], ['large', 'small', 600, 40]);
+  const before = g.provider.seen.length;
+  await (await g.chat({}, { ...tags, 'x-infermizer-shadow': 'off' })).text();
+  await g.settled();
+  assert.equal(g.provider.seen.length, before + 1);
+  bad = true;
+  for (let i = 0; i < 40 && await active(g); i++) { await (await g.chat()).text(); await g.settled(); }
+  assert.match((await lastEntry(g)).reason, /Answers got worse after the switch/);
+});
+
+test('a failure of the old model after the switch says nothing about the new one', async t => {
+  let down = false;
+  const g = await setup(t, ({ model }) => down && model === 'big-1' ? { status: 500 } : { text: 'x' }, { shadow: { sample: 0 }, rollout: { recheck: 1 } }, always);
+  await g.admin('promote', { ...route, evidence: good });
+  for (let i = 0; i < 24; i++) await (await g.chat()).text();
+  await g.settled();
+  const { pairs } = (await active(g)).checks;
+  assert.ok(pairs > 0);
+  down = true;
+  for (let i = 0; i < 30; i++) await (await g.chat()).text();
+  await g.settled();
+  assert.equal((await active(g)).checks.pairs, pairs);
+});
+
+test('the status shows what a switch really saved', async t => {
+  let share = 1;
+  const g = await setup(t, undefined, { shadow: { sample: 0 }, rollout: { recheck: 0 } }, { random: () => share });
+  await g.admin('promote', { ...route, evidence: good });
+  for (let i = 0; i < 20; i++) await (await g.chat({ stream: i % 2 === 0 })).text();
+  share = 0;
+  await (await g.chat()).text();
+  const find = async () => (await g.admin('status')).body.costs.find(row => row.served === 'small');
+  assert.equal((await find()).savingMicros, null, 'too few answers');
+  for (let i = 0; i < 19; i++) await (await g.chat({ stream: i % 2 === 0 })).text();
+  assert.deepEqual(await find(), { task: 'Triage', asked: 'large', served: 'small', requests: 20, priced: 20, costMicros: 800, savingMicros: 20 * 560 });
+  await g.restart();
+  assert.equal((await find()).savingMicros, 11200);
+});
+
+test('list the configured models', async t => {
+  const g = await setup(t);
+  const list = token => fetch(g.base + '/v1/models', { headers: { authorization: 'Bearer ' + token } });
+  assert.deepEqual((await (await list(secrets.client)).json()).data.map(model => model.id), ['large', 'small']);
+  assert.equal((await list(secrets.admin)).status, 401);
+});
+
+test('control the gateway from the command line', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } });
+  const file = path.join(g.dataDir, 'evidence.json'), names = ['--task', 'Triage', '--current', 'large', '--candidate', 'small'];
+  const run = async (...args) => {
+    let text = '';
+    await main([...args, '--port', new URL(g.base).port], { env: { INFERMIZER_ADMIN_TOKEN: secrets.admin }, print: line => { text += line + '\n'; } });
+    return text;
+  };
+  await assert.rejects(run('promote', ...names), /Not enough evidence/);
+  fs.writeFileSync(file, JSON.stringify({ ...route, ...failures }));
+  assert.match(await run('evidence', '--file', file), /Critical failure/);
+  assert.match(await run('clear', ...names, '--reason', 'Prompt fixed'), /More samples needed/);
+  fs.writeFileSync(file, JSON.stringify(good));
+  assert.match(await run('evidence', '--file', file, ...names), /Recommend/);
+  assert.match(await run('promote', ...names), /Started at 10%/);
+  assert.match(await run('status'), /Triage: 10% on small instead of large, ramping/);
+  assert.match(await run('rollback', ...names.slice(0, 4), '--reason', 'Test over'), /Rolled back/);
+  assert.match(await run('log'), /roll back 0% {2}Triage {2}Test over/);
+  assert.equal(JSON.parse(await run('status', '--json')).routes.length, 0);
+  await assert.rejects(run('erase'), /Unknown command/);
+  await assert.rejects(main(['status'], { env: {} }), /INFERMIZER_ADMIN_TOKEN/);
+});
+
+test('stored pairs are removed after their retention time', async t => {
+  let time = Date.parse('2026-12-01T12:00:00Z');
+  const g = await setup(t, undefined, { shadow: { retentionDays: 2 } }, { now: () => time });
+  for (let day = 0; day < 4; day++, time += 86400000) { await (await g.chat()).text(); await g.settled(); }
+  time -= 86400000;
+  await g.restart();
+  assert.deepEqual(g.pairs().map(pair => pair.date), ['2026-12-02', '2026-12-03', '2026-12-04']);
+  await (await g.chat()).text();
+  await g.settled();
+  assert.equal(g.pairs().length, 4);
+  const file = path.join(g.dataDir, 'big.jsonl'), row = date => JSON.stringify({ date, text: 'x'.repeat(700000) }) + '\n';
+  fs.writeFileSync(file, row('2026-12-01') + 'damaged\n' + row('2026-12-02') + row('2026-12-03') + row('2026-12-04'));
+  assert.equal(forget(file, '2026-12-03'), true);
+  assert.equal(fs.readFileSync(file, 'utf8'), row('2026-12-03') + row('2026-12-04'));
+  assert.equal(forget(file, '2026-12-03'), false);
+  assert.equal(forget(file, '2027-01-01'), true);
+  assert.equal(fs.statSync(file).size, 0);
 });

@@ -5,9 +5,9 @@ const path = require('node:path');
 
 const defaults = {
   port: 8788, dataDir: 'local-data/gateway', timeoutSeconds: 120,
-  shadow: { sample: 0.1, candidates: {}, workers: 4, queue: 200, dailyCapUsd: 5, storeAnswers: false },
-  rollout: { steps: [0.1, 0.25, 0.5, 1], requests: 50, errorRate: 0.05, latencyRatio: 1.5, stepSeconds: 60, split: 'sticky' },
-  policy: { minimum: 40, threshold: 0.9 }
+  shadow: { sample: 0.1, candidates: {}, workers: 4, queue: 200, dailyCapUsd: 5, storeAnswers: false, retentionDays: 0 },
+  rollout: { steps: [0.1, 0.25, 0.5, 1], requests: 50, errorRate: 0.05, latencyRatio: 1.5, stepSeconds: 60, split: 'sticky', recheck: 0.02 },
+  policy: { minimum: 40, threshold: 0.9, evidenceDays: 30 }
 };
 
 function need(ok, message) {
@@ -78,12 +78,15 @@ function configure(input, env = process.env) {
     need(label(name), 'model names need 1 to 80 plain characters');
     need(providers.has(model.provider), 'models.' + name + '.provider is not in providers');
     need(model.model === undefined || (typeof model.model === 'string' && model.model), 'models.' + name + '.model must be text');
-    const listed = object(model.price, 'models.' + name + '.price', ['input', 'output', 'cachedInput', 'currency', 'usdPerUnit', 'until']);
+    const listed = object(model.price, 'models.' + name + '.price', ['input', 'output', 'cachedInput', 'attachment', 'currency', 'usdPerUnit', 'until']);
     const price = usdPrice(listed, 'models.' + name + '.price');
     const settings = object(model.settings ?? {}, 'models.' + name + '.settings', ['reasoning_effort', 'max_tokens', 'temperature']);
     for (const field of ['input', 'output']) need(between(price[field], 0, 1e6), 'models.' + name + '.price.' + field + ' must be a price per million tokens');
     need(price.cachedInput === undefined || between(price.cachedInput, 0, 1e6), 'models.' + name + '.price.cachedInput must be a price per million tokens');
-    models.set(name, { name, upstream: model.model ?? name, provider: providers.get(model.provider), price, settings });
+    need(price.attachment === undefined || between(price.attachment, 0, 1e3), 'models.' + name + '.price.attachment must be the highest cost of one image, audio clip or file');
+    const provider = providers.get(model.provider), upstream = model.model ?? name;
+    // Results belong to the model that really answered. A name alone can later point to another one.
+    models.set(name, { name, upstream, target: provider.url + ' ' + upstream, provider, price, settings });
   }
   need(models.size, 'add at least one model');
 
@@ -92,6 +95,7 @@ function configure(input, env = process.env) {
   need(whole(shadow.workers, 1, 64) && whole(shadow.queue, 1, 1000), 'shadow.workers must be 1 to 64 and shadow.queue 1 to 1000');
   need(between(shadow.dailyCapUsd, 0, 1e6), 'shadow.dailyCapUsd must be 0 or more');
   need(typeof shadow.storeAnswers === 'boolean', 'shadow.storeAnswers must be true or false');
+  need(whole(shadow.retentionDays, 0, 3650), 'shadow.retentionDays must be 0 (keep) to 3650');
   for (const [current, list] of Object.entries(object(shadow.candidates, 'shadow.candidates'))) {
     need(models.has(current) && Array.isArray(list) && new Set(list).size === list.length &&
       list.every(name => models.has(name) && name !== current), 'shadow.candidates.' + current + ' must list other configured models');
@@ -102,8 +106,10 @@ function configure(input, env = process.env) {
   need(between(rollout.errorRate, 0, 0.99), 'rollout.errorRate must be from 0 to 0.99');
   need(rollout.latencyRatio === 0 || between(rollout.latencyRatio, 1, 100), 'rollout.latencyRatio must be 0 (off) or at least 1');
   need(between(rollout.stepSeconds, 0, 604800), 'rollout.stepSeconds must be at most 7 days');
+  need(between(rollout.recheck, 0, 1), 'rollout.recheck must be from 0 to 1');
   need(['sticky', 'random'].includes(rollout.split), 'rollout.split must be sticky or random');
   need(whole(policy.minimum, 1, 100000) && between(policy.threshold, 0.5, 0.999), 'policy needs a minimum of 1 or more and a threshold from 0.5 to 0.999');
+  need(whole(policy.evidenceDays, 1, 3650), 'policy.evidenceDays must be 1 to 3650');
   return { ...result, providers, models };
 }
 

@@ -2,7 +2,8 @@
 
 // Calls one model and reads its reply. The bytes for the user pass through unchanged,
 // while a copy is parsed for the answer text, tool calls and token counts.
-const limits = { reply: 16 * 1024 * 1024, frame: 4 * 1024 * 1024 };
+// Only short answers are compared, so a long one is passed on but not collected to its end.
+const limits = { reply: 16 * 1024 * 1024, frame: 4 * 1024 * 1024, collected: 1024 * 1024 };
 
 // `reason` is always our own wording. Provider text can hold private data, so it is only
 // kept in `body`, for the user who made the request.
@@ -23,7 +24,7 @@ function flatten(content) {
 
 // Collects one answer from a whole reply or from the parts of a stream.
 function collector() {
-  let text = '', usage, finished = false;
+  let text = '', usage, finished = false, size = 0;
   const tools = new Map();
   return {
     add(data) {
@@ -32,12 +33,17 @@ function collector() {
       if (!choice) return;
       if (choice.finish_reason) finished = true;
       const part = choice.message ?? choice.delta ?? {};
-      text += flatten(part.content) || (typeof part.refusal === 'string' ? part.refusal : '');
-      for (const [i, call] of (Array.isArray(part.tool_calls) ? part.tool_calls : []).entries()) {
+      if (size > limits.collected) return;
+      const added = flatten(part.content) || (typeof part.refusal === 'string' ? part.refusal : '');
+      text += added;
+      size += added.length;
+      const calls = Array.isArray(part.tool_calls) ? part.tool_calls : part.function_call ? [{ function: part.function_call }] : [];
+      for (const [i, call] of calls.entries()) {
         const key = call?.index ?? i;
         const tool = tools.get(key) ?? { name: '', arguments: '' };
         tool.name += call?.function?.name ?? '';
         tool.arguments += call?.function?.arguments ?? '';
+        size += call?.function?.arguments?.length ?? 0;
         tools.set(key, tool);
       }
     },
@@ -50,6 +56,8 @@ function collector() {
     }
   };
 }
+
+const empty = ({ text, tools }) => !text.trim() && !tools?.length;
 
 /** USD micros. A price in USD per million tokens is also micros per token. */
 function cost({ input, output, cached = 0 }, price, today = new Date().toISOString().slice(0, 10)) {
@@ -90,13 +98,15 @@ function eventData(frame) {
  * Start one call. It resolves only when the reply is known to be usable: a whole JSON
  * reply, or the first real event of a stream. Until then the caller can try another model.
  * `hideUsage` drops the extra token count event that the gateway asked for itself.
+ * `needed` treats a whole reply without an answer as a failure.
  */
-async function start(model, body, { signal, timeout, hideUsage = false }) {
+async function start(model, body, { signal, timeout, hideUsage = false, needed = false }) {
   const idle = new AbortController();
-  let timer;
-  // The clock runs only while the provider is silent, not while a slow reader takes the reply.
-  const pause = () => clearTimeout(timer);
-  const wait = () => { pause(); timer = setTimeout(() => idle.abort(), timeout); };
+  let timer, left = timeout, since;
+  // The clock runs only while the provider owes data, not while a slow reader takes the reply.
+  // A comment that keeps the connection open is not data, so it gives no extra time.
+  const pause = () => { clearTimeout(timer); left -= performance.now() - since; };
+  const wait = (time = left) => { left = time; since = performance.now(); timer = setTimeout(() => idle.abort(), Math.max(0, left)); };
   wait();
   const combined = AbortSignal.any([signal, idle.signal]);
   const began = performance.now();
@@ -108,13 +118,10 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
     : new Failure(signal.aborted ? 'Stopped' : idle.signal.aborted ? 'Timed out' : 'Provider unavailable',
       { status: idle.signal.aborted && !signal.aborted ? 504 : 502 });
 
-  async function* chunks() {
-    for await (const chunk of response.body) { wait(); yield chunk; }
-  }
   async function whole(limit) {
     const parts = [];
     let size = 0;
-    for await (const chunk of chunks()) {
+    for await (const chunk of response.body) {
       size += chunk.length;
       if (size > limit) throw new Failure('Reply too large');
       parts.push(chunk);
@@ -131,7 +138,9 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
       // The user's own mistakes come back with the provider's explanation. A rejected key is
       // the gateway's problem, and that message can contain part of the key.
       const explain = [400, 404, 408, 413, 422, 429].includes(status);
-      const text = explain ? await whole(65536).catch(() => undefined) : undefined;
+      let text = explain ? await whole(65536).catch(() => undefined) : undefined;
+      const { key } = model.provider;
+      if (key && text?.includes(key)) text = Buffer.from(text.toString().replaceAll(key, '[key removed]'));
       throw new Failure('Status ' + status, { status: explain || status >= 500 ? status : 502, body: text,
         retryAfter: response.headers.get('retry-after') });
     }
@@ -143,10 +152,11 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
       try { reply = JSON.parse(bytes); } catch { throw new Failure('Invalid reply'); }
       if (!Array.isArray(reply?.choices) || !reply.choices.length) throw new Failure('Invalid reply');
       answer.add(reply);
+      if (needed && empty(answer.answer())) throw new Failure('Empty answer');
       answer.finish();
       first = [bytes];
     } else if (type === 'text/event-stream' && response.body) {
-      rest = events(chunks());
+      rest = events(response.body);
       for (;;) {
         const { value, done } = await rest.next();
         if (done) throw new Failure('Empty reply');
@@ -158,8 +168,7 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
       }
     } else throw new Failure('Unsupported reply');
 
-    const read = frame => {
-      const data = eventData(frame);
+    const read = data => {
       if (data?.error) throw new Failure('Provider reported an error');
       if (data?.done) answer.finish();
       else if (data) answer.add(data);
@@ -167,8 +176,13 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
     };
     async function* output() {
       try {
-        for (const piece of first) if (!rest || !read(piece)) { pause(); yield piece; wait(); }
-        if (rest) for await (const piece of rest) if (!read(piece)) { pause(); yield piece; wait(); }
+        for (const piece of first) if (!rest || !read(eventData(piece))) { pause(); yield piece; wait(timeout); }
+        if (rest) for await (const piece of rest) {
+          const data = eventData(piece), hidden = read(data);
+          pause();
+          if (!hidden) yield piece;
+          wait(data ? timeout : left);
+        }
         if (!answer.finished) throw new Failure('Reply ended early');
         milliseconds = Math.round(performance.now() - began);
       } catch (error) { throw translate(error); } finally { close(); }
@@ -183,4 +197,4 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
   }
 }
 
-module.exports = { start, Failure, cost, flatten, events };
+module.exports = { start, Failure, cost, flatten, events, empty };
