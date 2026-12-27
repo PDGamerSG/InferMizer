@@ -24,7 +24,7 @@ const InferCharts = (() => {
     let digits = 0;
     while (digits < 6 && Math.abs(unit * 10 ** digits - Math.round(unit * 10 ** digits)) > 1e-6) digits++;
     if (digits === 1) digits = 2;
-    const style = compact ? { notation: 'compact', maximumFractionDigits: 1 } : { minimumFractionDigits: digits, maximumFractionDigits: digits };
+    const style = compact ? { notation: 'compact', minimumFractionDigits: 0, maximumFractionDigits: 1 } : { minimumFractionDigits: digits, maximumFractionDigits: digits };
     return values.map(value => (value / 1e6).toLocaleString('en-US', { style: 'currency', currency: 'USD', ...style }));
   }
 

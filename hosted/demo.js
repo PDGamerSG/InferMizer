@@ -42,8 +42,8 @@ const tasks = {
 const limits = { incident: 3 * 60e3, route: 30 * 60e3, watching: 20e3, pairs: 200, window: 5000 };
 
 async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
-  let incident = 0, watched = 0, closed = false, busy = 0, copying = true;
-  const waiting = new Map(), grading = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
+  let incident = 0, watched = 0, closed = false, copying = true;
+  const waiting = new Map(), grading = new Set(), sending = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
 
   const provider = await mockProvider(({ model, messages }) => {
     const small = model === 'demo-small', item = waiting.get(messages[0].content);
@@ -91,18 +91,20 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   const totals = list => ({ checked: list.length, passed: list.filter(item => item.pass).length,
     cost: list.reduce((sum, item) => sum + item.cost, 0), candidateCost: list.reduce((sum, item) => sum + item.candidateCost, 0) });
 
-  async function send(task) {
-    if (busy >= 80) return;
-    busy++;
+  function send(task) {
+    if (sending.size >= 80) return Promise.resolve();
+    const work = request(task).finally(() => sending.delete(work));
+    sending.add(work);
+    return work;
+  }
+  async function request(task) {
     const item = { task, ...tasks[task].make() };
     // Several requests can share a text, and then they also share the right answer.
     waiting.set(item.prompt, item);
     if (waiting.size > 2000) waiting.delete(waiting.keys().next().value);
-    try {
-      await call('/v1/chat/completions', secrets.client, { model: 'large', messages: [{ role: 'user', content: item.prompt }] },
-        // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
-        { ...((!copying || incident > now()) && { 'x-infermizer-shadow': 'off' }), 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
-    } finally { busy--; }
+    await call('/v1/chat/completions', secrets.client, { model: 'large', messages: [{ role: 'user', content: item.prompt }] },
+      // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
+      { ...((!copying || incident > now()) && { 'x-infermizer-shadow': 'off' }), 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
   }
 
   // Requests flow only while somebody watches. A task with a live switch gets more, so that each step is short.
@@ -144,8 +146,9 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   async function act({ action, task }) {
     if (action === 'break') {
       if (!(await admin('status')).body.routes.length) return { ok: false, error: 'Promote a task first. Then the failure has live traffic to affect' };
-      // Let the running copies finish first. They belong to the time before the failure.
+      // Let the running requests and their copies finish first. They belong to the time before the failure.
       copying = false;
+      await Promise.allSettled(sending);
       await gateway.settled();
       incident = now() + limits.incident;
       copying = true;
