@@ -1,0 +1,117 @@
+const InferUsage = (() => {
+  const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
+  const limit = 8 * 1024 * 1024;
+
+  function split(line) {
+    // Deliberately accept only single-line fields. Support CSV quotes and escaped quotes.
+    const fields = [];
+    let value = '', quoted = false, closed = false;
+    for (let i=0; i<line.length; i++) {
+      const c = line[i];
+      if (quoted) {
+        if (c !== '"') value += c;
+        else if (line[i+1] === '"') { value += '"'; i++; }
+        else { closed = true; quoted = false; }
+      } else if (c === ',') {
+        fields.push(value.trim());
+        value = '';
+        closed = false;
+      } else if (closed || (c === '"' && value)) throw Error('Malformed quotes');
+      else if (c === '"') quoted = true;
+      else value += c;
+    }
+    if (quoted) throw Error('Unclosed quote');
+    return fields.concat(value.trim());
+  }
+
+  function number(text, money = false) {
+    const pattern = money ? /^\d{1,9}(\.\d{1,6})?$/ : /^\d{1,9}$/;
+    if (!pattern.test(text)) throw Error(money ? 'Invalid USD amount' : 'Invalid count');
+    return money ? Math.round(Number(text)*1e6) : Number(text);
+  }
+
+  function parse(text) {
+    if (text.length > limit) throw Error('File exceeds 8 MiB');
+    const lines = text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/);
+    if (split(lines.shift()).join(',') !== header) throw Error('Use the column order in the template');
+    if (!lines.length || lines.length>50000) throw Error('Include 1 to 50,000 daily records');
+    const seen = new Set(), teams = new Map();
+    let total = 0;
+    return lines.map((line,i) => {
+      try {
+        const fields = split(line);
+        if (fields.length!==12) throw Error('Expected 12 columns');
+        const [date,employee,team,task,current,candidate,n,costUSD,altUSD,s,p,f] = fields;
+        if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
+            new Date(date).toISOString().slice(0,10)!==date) throw Error('Invalid calendar date');
+        for (const label of [employee,team,task,current,candidate]) {
+          if (!label || label.length>80 || /^[=+@-]|[\x00-\x1f\x7f]/.test(label)) throw Error('Invalid label');
+        }
+        if (current===candidate) throw Error('Choose two different models');
+        if (teams.has(employee) && teams.get(employee)!==team) throw Error('Use a unique ID per employee and team');
+        teams.set(employee,team);
+        const key = JSON.stringify([date,employee,task,current]);
+        if (seen.has(key)) throw Error('Duplicate daily workload');
+        seen.add(key);
+        const [requests,checked,passed,critical]=[n,s,p,f].map(x=>number(x));
+        if (!requests || checked>requests || passed+critical>checked) throw Error('Inconsistent request or evaluation counts');
+        const cost = number(costUSD,true), candidateCost = number(altUSD,true);
+        total += cost + candidateCost;
+        if (!Number.isSafeInteger(total)) throw Error('Amounts exceed supported precision');
+        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical };
+      } catch (err) { throw Error('Row '+(i+2)+' — '+err.message); }
+    });
+  }
+
+  function csv(lines) {
+    return lines.map(fields => fields.map(field => {
+      const value = String(field);
+      return /[",\n\r]/.test(value) ? '"'+value.replaceAll('"','""')+'"' : value;
+    }).join(',')).join('\r\n');
+  }
+
+  function exportReport(workloads) {
+    const usd = n => (n/1e6).toFixed(6);
+    return csv([['employee','team','task','current','candidate','requests','checked','passed',
+      'critical','current_usd','candidate_usd','potential_savings_usd','decision'],
+      ...workloads.map(x=>[x.employee,x.team,x.task,x.current,x.candidate,x.requests,x.checked,
+        x.passed,x.critical,usd(x.cost),usd(x.candidateCost),usd(x.savings),x.status])]);
+  }
+
+  function demoCSV() {
+    const profiles = [
+      ['Maya Chen','Engineering','Code documentation','GPT-4.1','GPT-4.1 mini',29,0.22,0.99],
+      ['Arjun Patel','Support','Ticket classification','Claude Sonnet','Claude Haiku',25,0.29,0.98],
+      ['Sofia Rivera','Marketing','Email drafting','Gemini Pro','Gemini Flash',22,0.25,0.99],
+      ['Noah Kim','Product','Meeting summaries','GPT-4.1','GPT-4.1 mini',20,0.3,0.97],
+      ['Priya Shah','Finance','Invoice extraction','Claude Sonnet','Claude Haiku',15,0.21,0.98],
+      ['Lena Park','Operations','Translation','Gemini Pro','Gemini Flash',12,0.32,0.99],
+      ['James Wilson','Support','FAQ replies','GPT-4.1 mini','GPT-4.1 nano',8,0.28,0.98],
+      ['Maya Chen','Engineering','Debugging','GPT-4.1','GPT-4.1 mini',27,0.3,0.74],
+      ['Priya Shah','Finance','Variance analysis','Claude Sonnet','Claude Haiku',16,0.29,0.99],
+      ['Zoe Brooks','Design','Research synthesis','Gemini Pro','Gemini Flash',12,0.3,0.84],
+      ['Arjun Patel','Support','Escalations','GPT-4.1 mini','GPT-4.1 nano',12,0.25,0.78],
+      ['Eli Torres','Engineering','Test generation','GPT-4.1','GPT-4.1 mini',14,0.42,1],
+      ['Ava Cole','Sales','Proposal writing','Claude Sonnet','Claude Haiku',9,1.06,0.97]
+    ];
+    let seed = 42;
+    const rand = () => (seed = Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
+    const lines = [header.split(',')];
+    for (let d=0;d<90;d++) {
+      const date = new Date(Date.UTC(2026,11,27-89+d));
+      const volume = (0.58+d/125)*(0.78+rand()*0.47)*([0,6].includes(date.getUTCDay())?0.68:1);
+      for (const [employee,team,task,current,candidate,rate,ratio,pass] of profiles) {
+        const spend = rate*volume*(0.65+rand()*0.7);
+        const checked = task==='Test generation' ? Number(d%3===0) : 10+Math.floor(rand()*10);
+        let passed = 0;
+        for (let j=0;j<checked;j++) passed += Number(rand()<pass);
+        const critical = Number(task==='Variance analysis' && d%7===4);
+        lines.push([date.toISOString().slice(0,10),employee,team,task,current,candidate,
+          Math.ceil(spend*25),spend.toFixed(4),(spend*ratio).toFixed(4),checked,Math.min(checked-critical,passed),critical]);
+      }
+    }
+    return csv(lines);
+  }
+  return { parse, demoCSV, exportReport, header, limit };
+})();
+if (typeof module !== 'undefined') module.exports = InferUsage;
