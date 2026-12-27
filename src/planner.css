@@ -35,7 +35,7 @@
 .plan-list { list-style: none; width: 100%; max-height: 40rem; margin: 0; padding: 0; overflow: auto; }
 .plan-list li { border-top: 1px solid var(--line); }
 .plan-list label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .6rem 0; cursor: pointer; }
-.plan-list input { width: 1.25rem; height: 1.25rem; margin: 0 .25rem; accent-color: var(--ready); }
+.plan-list input { --tick: var(--ready); }
 .plan-item { display: grid; overflow-wrap: anywhere; }
 .plan-item strong { font-weight: 600; }
 .plan-item span { color: var(--quiet); font-size: .9375rem; }

@@ -136,7 +136,7 @@ html.lenis { height: auto; }
 .closing-foot nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
 .closing-foot nav a { display: flex; align-items: center; min-height: 2.75rem; font-size: .9375rem; text-decoration-color: transparent; }
 .closing-foot nav a:hover { text-decoration-color: currentColor; }
-.wordmark { display: flex; justify-content: space-between; margin-top: clamp(3rem, 9vw, 8rem); font-size: min(17.5vw, 15.5rem); line-height: .74; letter-spacing: -.04em; font-weight: 640; user-select: none; -webkit-user-select: none; }
+.wordmark { display: flex; justify-content: space-between; margin-top: clamp(3rem, 9vw, 8rem); font-size: min(16.6vw, 14.8rem); line-height: .74; letter-spacing: -.04em; font-weight: 640; user-select: none; -webkit-user-select: none; }
 
 @media (max-width: 56rem) {
   .part-head, .limits, .proof, .savings { grid-template-columns: minmax(0, 1fr); }

@@ -1,5 +1,6 @@
 /* Compare page (compare.html). Shared rules are in theme.css. */
 .intro { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1rem 2.5rem; align-items: end; margin-bottom: 1.75rem; }
+.intro .lead { color: var(--quiet); }
 .checker fieldset { border: 0; margin: 0; min-width: 0; }
 .checker .panel-head { column-gap: 1rem; }
 .checker .panel-head p { max-width: none; }
@@ -32,13 +33,12 @@
 .tolerance input { width: 100%; }
 .checks { display: grid; margin-top: -.5rem; }
 .checks label { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; cursor: pointer; }
-.checks input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); }
 .hint { grid-column: 1 / -1; color: var(--stop); font-size: .9375rem; }
 .hint:empty { display: none; }
 
 .tools { border-top: 1px solid var(--line); }
-.tools summary { padding: .7rem clamp(1rem, 2vw, 1.5rem); min-height: 2.75rem; font-weight: 600; cursor: pointer; }
-.tools summary span { margin-left: .5rem; font-weight: 400; color: var(--quiet); }
+.tools summary { padding: .7rem clamp(1rem, 2vw, 1.5rem); font-weight: 600; }
+.tools summary span { font-weight: 400; color: var(--quiet); }
 .tools summary:focus-visible { outline-offset: -3px; }
 .tools .sides { border-top: 1px solid var(--line); }
 .tools legend { float: left; width: 100%; padding: 0; margin-bottom: .75rem; }
