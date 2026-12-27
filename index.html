@@ -121,7 +121,7 @@
         <li>
           <div>
             <h3 class="heading">Switch gradually</h3>
-            <p class="note">Move a small share of requests first. At each step, the rollout rules look at errors, response time and quality, then advise you to go on, wait or go back.</p>
+            <p class="note">Move a small share of requests first. At each step, the rollout rules look at errors, response time and quality, then advise you to go on, wait or go back. The optional gateway can do these steps for you. <a href="live.html">See it running</a> with invented models.</p>
           </div>
           <ul class="shares" aria-label="Share of requests on the smaller model at each step">
             <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="90" height="20"/><rect class="fill-saved" x="90" width="10" height="20"/></svg>10%</li>
@@ -196,8 +196,8 @@
         <div><dt class="heading">A biased sample stays biased</dt><dd>If you only check easy answers, the result will look too good. Pick answers at random from real work.</dd></div>
         <div><dt class="heading">Similar checks count for less</dt><dd>The maths assumes each check is independent. Twenty versions of one question are not twenty pieces of evidence.</dd></div>
         <div><dt class="heading">Ready does not mean identical</dt><dd>A smaller model can meet the target and still make mistakes the larger one would not. Read the failures before you switch.</dd></div>
-        <div><dt class="heading">It never switches models for you</dt><dd>InferMizer only gives advice. Requests go where you, or the gateway you use, send them.</dd></div>
-        <div><dt class="heading">Your usage file stays with you</dt><dd>All calculations run in this browser. The site has no server for your data, and its security policy blocks the page from sending any.</dd></div>
+        <div><dt class="heading">The workspace never moves traffic</dt><dd>It only gives advice. The optional gateway is a separate program on your computer. It moves a task when you tell it to, and takes it back when the smaller model fails.</dd></div>
+        <div><dt class="heading">Your usage file stays with you</dt><dd>All calculations run in this browser. The workspace has no server for your data, and its security policy blocks it from sending any.</dd></div>
       </dl>
     </section>
   </main>
@@ -213,6 +213,7 @@
         <nav aria-label="Footer">
           <a href="app.html">Workspace</a>
           <a href="compare.html">Compare answers</a>
+          <a href="live.html">Live gateway</a>
           <a href="https://github.com/PDGamerSG/InferMizer">Source on GitHub</a>
         </nav>
       </div>

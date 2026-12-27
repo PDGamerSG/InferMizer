@@ -9,7 +9,12 @@ const { once } = require('node:events');
  */
 async function mockProvider(reply) {
   const seen = [];
-  const server = http.createServer(async (req, res) => {
+  const server = http.createServer((req, res) => answer(req, res).catch(() => {
+    // A host can probe every open port with an empty request. That must not stop the program.
+    if (res.headersSent) return res.destroy();
+    res.writeHead(400).end();
+  }));
+  async function answer(req, res) {
     const parts = [];
     for await (const chunk of req) parts.push(chunk);
     const body = JSON.parse(Buffer.concat(parts));
@@ -35,7 +40,7 @@ async function mockProvider(reply) {
     if (body.stream_options?.include_usage) event({ choices: [], usage });
     event('[DONE]');
     res.end();
-  });
+  }
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   return { url: 'http://127.0.0.1:' + server.address().port, seen, close() { server.close(); server.closeAllConnections(); } };

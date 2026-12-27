@@ -153,7 +153,8 @@ const InferCompareUI = (() => {
 })();
 if (typeof module !== 'undefined') module.exports = InferCompareUI;
 
-if (typeof document !== 'undefined') (() => {
+// Other pages load this file only for the functions above.
+if (typeof document !== 'undefined' && document.getElementById('checker')) (() => {
   const { make, percent, plural } = InferUI;
   const { trace, explain, lineDiff, jsonDiff, toolDocument, kind } = InferCompareUI;
   const $ = id => document.getElementById(id);

@@ -4,6 +4,7 @@
   "buildCommand": null,
   "installCommand": "",
   "outputDirectory": ".",
+  "rewrites": [{ "source": "/api/live/:path*", "destination": "https://infermizer.onrender.com/api/live/:path*" }],
   "headers": [
     {
       "source": "/((?!live).*)",
