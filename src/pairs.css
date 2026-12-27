@@ -1,0 +1,139 @@
+/* Answer pairs: the views from pairs.js, then the page pairs.html. Shared rules are in theme.css.
+   Every class starts with "pairs-", because live.html uses the views beside its own rules. */
+.pairs-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pairs-speed, .pairs-explorer { min-width: 0; overflow-wrap: anywhere; }
+
+/* A long bar for the larger model and a short one for the smaller model. */
+.pairs-model { display: inline-flex; align-items: baseline; gap: .55rem; font-weight: 600; }
+.pairs-model::before { content: ""; flex: none; width: 1.75rem; height: .65rem; background: var(--current); }
+.pairs-model.candidate::before { width: .85rem; background: var(--saved); }
+.pairs-group .candidate::before { margin-right: .9rem; }
+
+/* Speed and cost. The full bar is the typical time and the thin end reaches to the slow time. */
+.pairs-bar { display: flex; align-items: center; height: 1.1rem; --tone: var(--field); }
+.pairs-bar.current { --tone: var(--current); }
+.pairs-bar.candidate { --tone: var(--saved); }
+.pairs-bar i { height: 100%; background: var(--tone); }
+.pairs-bar .slow { height: .3rem; }
+.pairs-key { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; padding: .75rem clamp(1rem, 2vw, 1.5rem); color: var(--quiet); background: var(--tint); }
+.pairs-key > span { display: inline-flex; align-items: center; gap: .5rem; }
+.pairs-key .pairs-bar { height: .8rem; }
+.pairs-key i { width: 1.5rem; }
+.pairs-group { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1rem 2rem; padding: 1.35rem clamp(1rem, 2vw, 1.5rem); border-top: 1px solid var(--line); }
+.pairs-group > header { grid-column: 1; }
+.pairs-group table { grid-area: 1 / 2 / span 2; align-self: center; width: 100%; table-layout: fixed; border-collapse: collapse; }
+.pairs-group:focus { outline: none; }
+.pairs-findings { display: grid; gap: .75rem; }
+.pairs-finding { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.02em; font-weight: 700; }
+.pairs-group th, .pairs-group td { padding: .45rem 0 .45rem 1.25rem; text-align: right; font-weight: 400; white-space: nowrap; }
+.pairs-group thead :is(th, td) { padding-block: 0 .35rem; color: var(--quiet); font-size: .875rem; }
+.pairs-group tr > :first-child { width: 21%; padding-left: 0; text-align: left; white-space: normal; }
+.pairs-group thead :nth-child(n + 3) { width: 4.9rem; }
+.pairs-group thead :last-child { width: 7.25rem; }
+.pairs-speed > .button { margin-top: 1rem; }
+
+/* Filters */
+.pairs-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; margin-bottom: 1rem; }
+.pairs-tools label { display: flex; align-items: center; gap: .6rem; min-width: 0; color: var(--quiet); font-size: .9375rem; }
+.pairs-tools select { min-width: 0; max-width: 17rem; }
+.pairs-tools .segments button { min-height: 2.75rem; }
+.pairs-tools .segments span { margin-left: .2rem; font-weight: 400; }
+.pairs-search { flex: 1 1 16rem; }
+.pairs-search input { flex: 1; min-width: 0; }
+
+/* The list, with the open pair beside it when both fit */
+.pairs-list { list-style: none; padding: 0; background: var(--sheet); border: 1.5px solid var(--ink); border-radius: var(--radius); overflow: clip; }
+.pairs-list li + li { border-top: 1px solid var(--line); }
+.pairs-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .75rem; width: 100%; padding: .8rem 1rem; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pairs-list strong { font-weight: 600; }
+.pairs-list button > :nth-child(n + 3) { grid-column: 1 / -1; }
+.pairs-list button:hover { background: var(--tint); }
+.pairs-list [aria-current] { background: var(--current-soft); }
+.pairs-list [aria-current]:hover { background: var(--current-soft); }
+.pairs-list button:focus-visible { outline-offset: -3px; }
+.pairs-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.75rem; margin-top: .85rem; }
+.pairs-empty { display: grid; justify-items: start; gap: 1rem; padding: 1.5rem 1.25rem; }
+
+.pairs-dialog { width: min(48rem, calc(100vw - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--ink); overflow: hidden; }
+.pairs-dialog::backdrop { background: rgb(15 47 41 / .55); }
+.pairs-dialog[open] { display: grid; }
+.pairs-pane { min-width: 0; max-height: calc(100dvh - 1.5rem); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.pairs-pane .panel-head { position: sticky; top: 0; z-index: 1; }
+.pairs-pane .panel-head > div:first-child { flex: 1 1 12rem; min-width: 0; }
+.pairs-pane h3:focus { outline: none; }
+.pairs-steps { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.pairs-steps .note { margin-right: .4rem; }
+.pairs-pane .panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.pairs-pane section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+.pairs-pane h4 { margin: 0; font-size: 1rem; line-height: 1.4; font-weight: 600; }
+.pairs-reason { display: grid; gap: .5rem; font-size: 1.0625rem; }
+.pairs-reason .note { font-size: 1rem; }
+.pairs-text { white-space: pre-wrap; }
+.pairs-pane .button.plain { padding-inline: 0; justify-self: start; }
+.pairs-pane details { padding-bottom: .25rem; }
+.pairs-pane summary { min-height: 2.75rem; padding-block: .6rem; cursor: pointer; }
+.pairs-message + .pairs-message { margin-top: .85rem; }
+.pairs-answers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block: 1px solid var(--line); }
+.pairs-answer { display: grid; align-content: start; gap: .5rem; padding: 1rem 1.25rem 1.15rem 0; }
+.pairs-answer + .pairs-answer { padding-inline: 1.25rem 0; border-left: 1px solid var(--line); }
+/* Words that only this answer has. The underline keeps them visible without colour. */
+.pairs-text mark { color: inherit; background: var(--current-soft); text-decoration: underline 2px var(--current); text-underline-offset: .2em; }
+.candidate .pairs-text mark { background: var(--saved-soft); text-decoration-color: var(--saved); }
+
+.pairs-keys { width: 100%; border-collapse: collapse; }
+.pairs-keys caption { padding-bottom: .5rem; text-align: left; color: var(--quiet); }
+.pairs-keys :is(th, td) { padding: .5rem .75rem; text-align: left; vertical-align: top; font-weight: 400; border-top: 1px solid var(--line); }
+.pairs-keys thead th { color: var(--quiet); font-size: .875rem; }
+.pairs-keys tbody th { font-weight: 600; }
+.pairs-keys .before, .pairs-lines .missing { background: var(--current-soft); }
+.pairs-keys .after, .pairs-lines .extra { background: var(--saved-soft); }
+.pairs-lines { max-height: 24rem; margin-top: .75rem; overflow-y: auto; border: 1px solid var(--line); }
+.pairs-lines p { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); padding: .35rem .75rem; white-space: pre-wrap; }
+.pairs-lines span { color: var(--quiet); font-size: .9375rem; }
+
+@media (min-width: 75rem) {
+  .pairs-split { display: grid; grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr); align-items: start; gap: 1.25rem; }
+  .pairs-split > .pairs-pane { position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); }
+}
+@media (max-width: 68rem) {
+  .pairs-group { grid-template-columns: minmax(0, 1fr); }
+  .pairs-group table { grid-area: auto; }
+  .pairs-findings { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+}
+@media (max-width: 40rem) {
+  .pairs-group table, .pairs-group tbody { display: block; }
+  .pairs-group thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pairs-group tr { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: .3rem 1rem; }
+  .pairs-group tr + tr { margin-top: 1.25rem; }
+  .pairs-group tbody tr > * { max-width: none; min-width: 0; padding: 0; text-align: left; white-space: normal; }
+  .pairs-group tbody tr > :nth-child(-n + 2) { grid-column: 1 / -1; width: auto; }
+  .pairs-group [data-name]::before { content: attr(data-name) " "; color: var(--quiet); }
+  .pairs-tools > label { flex: 1 1 100%; }
+  .pairs-tools select { flex: 1; max-width: none; }
+  .pairs-steps { gap: .5rem; }
+  .pairs-steps .button { padding-inline: .7rem; }
+  .pairs-answers { grid-template-columns: minmax(0, 1fr); }
+  .pairs-answer { padding-inline: 0; }
+  .pairs-answer + .pairs-answer { padding-inline: 0; border-left: 0; border-top: 1px solid var(--line); }
+  .pairs-keys, .pairs-keys tbody, .pairs-keys caption { display: block; }
+  .pairs-keys thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pairs-keys tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: .35rem; border-top: 1px solid var(--line); }
+  .pairs-keys tbody :is(th, td) { padding: .3rem .5rem; border: 0; }
+  .pairs-keys td[data-name] { grid-column: 1 / -1; display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); }
+  .pairs-keys td[data-name]::before { content: attr(data-name); color: var(--quiet); }
+}
+@media print { .pairs-tools, .pairs-files, .pairs-more { display: none; } }
+
+/* The page */
+.pairs-intro { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: end; gap: 1rem 2.5rem; margin-bottom: 1.75rem; }
+.pairs-data { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; padding-block: 1rem; border-block: 1px solid var(--line); overflow-wrap: anywhere; }
+.pairs-source { flex: 1 1 18rem; max-width: 80ch; color: var(--quiet); font-size: .9375rem; }
+.pairs-source strong { margin-right: .4rem; color: var(--ink); }
+.pairs-source .is-sample { padding: .1rem .5rem; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--sheet); font-size: .875rem; }
+.pairs-files { display: flex; flex-wrap: wrap; gap: .6rem; }
+.pairs-problem { flex: 1 0 100%; padding: .75rem 1rem; background: var(--stop-soft); border: 1.5px solid var(--stop); border-radius: var(--radius-small); }
+.pairs-part { margin-top: 2.75rem; }
+.pairs-part > .heading { font-size: 1.625rem; line-height: 1.2; letter-spacing: -.03em; font-weight: 700; }
+.pairs-part > .note { margin: .4rem 0 1.1rem; }
+.pairs-drop { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 2rem; text-align: center; background: var(--ground); border: 6px dashed var(--current); pointer-events: none; }
+@media (max-width: 48rem) { .pairs-intro { grid-template-columns: minmax(0, 1fr); } }

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Answer log | InferMizer</title>
+  <meta name="description" content="Read what a smaller language model answered to the same requests, and compare its speed and cost with your current model.">
+  <meta name="theme-color" content="#e6eeea">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/pairs.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+  <header class="side">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+    <nav aria-label="Workspace">
+      <a href="app.html#overview">Overview</a>
+      <a href="app.html#workloads">Workloads</a>
+      <a href="app.html#target">Quality target</a>
+      <a href="app.html#plan">Savings plan</a>
+      <a href="app.html#people">People</a>
+      <a href="compare.html">Compare answers</a>
+      <a href="judge.html">Check the judge</a>
+      <a href="live.html">Live gateway</a>
+      <a href="pairs.html" aria-current="page">Answer log</a>
+    </nav>
+    <p class="side-foot">Everything runs in this page. No data is sent anywhere.</p>
+  </header>
+  <main class="work" id="main">
+    <div class="pairs-intro">
+      <h1 class="title">Answer log</h1>
+      <p class="lead">Your gateway can store what both models answered to the same request. Open that file to see where the smaller model differs, and whether it is faster and cheaper.</p>
+    </div>
+    <noscript><p class="note">This page needs JavaScript to read answer pairs.</p></noscript>
+    <section class="pairs-data" aria-label="Answer pairs">
+      <p class="pairs-source" id="source" role="status"></p>
+      <div class="pairs-files">
+        <label class="button primary">Open pairs.jsonl<input type="file" id="file" accept=".jsonl,.ndjson,.json"></label>
+        <button class="button" type="button" id="sample" hidden>Use sample data</button>
+      </div>
+      <p class="pairs-problem" id="problem" role="alert" hidden></p>
+    </section>
+    <section class="pairs-part" aria-labelledby="speedTitle">
+      <h2 class="heading" id="speedTitle">Is it faster and cheaper on the same requests?</h2>
+      <p class="note">Times and costs use only requests that both models answered. Failed calls are counted separately.</p>
+      <div id="speed"></div>
+    </section>
+    <section class="pairs-part" aria-labelledby="answersTitle">
+      <h2 class="heading" id="answersTitle">Where does the smaller model differ?</h2>
+      <p class="note">Fixed rules decide what they can. A different wording is not a mistake, so those pairs stay without a decision until somebody reviews them.</p>
+      <div id="answers"></div>
+    </section>
+  </main>
+  </div>
+  <div class="pairs-drop" id="drop" hidden><p class="title">Drop the file to open it</p></div>
+  <script src="src/engine.js"></script>
+  <script src="src/compare.js"></script>
+  <script src="src/drift.js"></script>
+  <script src="src/judge.js"></script>
+  <script src="src/performance.js"></script>
+  <script src="src/judge-sample.js"></script>
+  <script src="src/pairs-sample.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/compare-ui.js"></script>
+  <script src="src/pairs.js"></script>
+  <script src="src/pairs-ui.js"></script>
+</body>
+</html>
