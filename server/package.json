@@ -1,0 +1,16 @@
+{
+  "name": "infermizer-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Team storage for InferMizer",
+  "scripts": {
+    "test": "node --test checks/storage.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "neo4j-driver": "^6.3.2",
+    "pg": "^8.23.1"
+  }
+}

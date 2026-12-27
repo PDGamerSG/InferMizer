@@ -1,0 +1,297 @@
+'use strict';
+
+// Runs against real databases in throwaway Docker containers. Start it with "npm test" in server/.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { createHash, randomBytes, randomUUID } = require('node:crypto');
+const { Client } = require('pg');
+const { migrate, createTenant, setMember } = require('../migrate');
+const { connect } = require('../database');
+const { store } = require('../store');
+const { connectGraph, sync, graphQueries } = require('../graph');
+const { header, parse, demoCSV } = require('../../src/usage');
+const { analyze } = require('../../src/engine');
+
+const images = { postgres: process.env.TEST_POSTGRES_IMAGE ?? 'postgres:18', neo4j: process.env.TEST_NEO4J_IMAGE ?? 'neo4j:2026-community' };
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const missing = spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0 && 'Docker is not running, so the storage checks were skipped';
+const names = [], password = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex');
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function start(kind, port, ...options) {
+  const name = 'infermizer-test-' + kind + '-' + randomBytes(4).toString('hex');
+  names.push(name);
+  docker('run', '-d', '--name', name, '-p', '127.0.0.1::' + port, ...options, images[kind]);
+  return Number(docker('port', name, String(port)).split(':').at(-1));
+}
+
+async function until(work) {
+  const end = Date.now() + 90000;
+  for (;;) {
+    try { return await work(); } catch (error) { if (Date.now() > end) throw error; await pause(500); }
+  }
+}
+
+const usd = micros => (micros / 1e6).toFixed(6);
+const csv = rows => [header, ...rows.map(r => [r.date, r.employee, r.team, r.task, r.current, r.candidate, r.requests, usd(r.cost), usd(r.candidateCost), r.checked, r.passed, r.critical].join(','))].join('\n');
+const row = (extra = {}) => ({ date: '2026-12-01', employee: 'Asha', team: 'Support', task: 'Reply', current: 'Large', candidate: 'Small',
+  requests: 100, cost: 9000000, candidateCost: 1000000, checked: 100, passed: 100, critical: 0, ...extra });
+
+test('team storage', { skip: missing, timeout: 240000 }, async t => {
+  let adminUrl, appUrl, database, graph, superUrl;
+  const query = async (url, text, values) => {
+    const client = new Client({ connectionString: url });
+    await client.connect();
+    try { return (await client.query(text, values)).rows; } finally { await client.end(); }
+  };
+  const tenant = async (name, actor = 'owner@' + name) => {
+    const id = await createTenant(adminUrl, name, actor);
+    return store(database, { tenant: id, actor, key });
+  };
+  const nodes = async id => {
+    const { records } = await graph.driver.executeQuery(`MATCH (n {tenantId: $id}) OPTIONAL MATCH (n)-[r]->(m)
+      RETURN labels(n)[0] AS label, n.id AS id, properties(n) AS properties, collect(type(r) + ' ' + m.tenantId + ' ' + m.id) AS links`, { id }, { database: 'neo4j' });
+    return records.map(record => { const node = record.toObject(); return JSON.stringify([node.label, node.id, Object.entries(node.properties).sort(), node.links.sort()]); }).sort();
+  };
+
+  try {
+    const pgPort = start('postgres', 5432, '-e', 'POSTGRES_PASSWORD=' + password);
+    const neoPort = start('neo4j', 7687, '-e', 'NEO4J_AUTH=neo4j/' + password);
+    superUrl = `postgres://postgres:${password}@127.0.0.1:${pgPort}/postgres`;
+    await until(() => query(superUrl, 'SELECT 1'));
+    // Like a Neon owner role: it can create roles and bypass row security, but is no superuser.
+    await query(superUrl, `CREATE ROLE platform_owner LOGIN CREATEROLE CREATEDB BYPASSRLS PASSWORD '${password}'`);
+    await query(superUrl, 'CREATE DATABASE team OWNER platform_owner');
+    adminUrl = `postgres://platform_owner:${password}@127.0.0.1:${pgPort}/team`;
+    appUrl = `postgres://infermizer_app:${password}@127.0.0.1:${pgPort}/team`;
+
+    await t.test('migrations run once and detect changes', async () => {
+      assert.deepEqual(await migrate(adminUrl, appUrl), ['001_team_storage.sql']);
+      assert.deepEqual(await migrate(adminUrl, appUrl), []);
+      await assert.rejects(migrate(adminUrl, adminUrl), /infermizer_app/);
+      await query(adminUrl, "UPDATE schema_migrations SET hash = 'other'");
+      await assert.rejects(migrate(adminUrl, appUrl), /changed after/);
+      await query(adminUrl, 'DELETE FROM schema_migrations');
+      await assert.rejects(migrate(adminUrl, appUrl)); // The tables exist, so nothing is applied twice.
+      const sql = fs.readFileSync(path.join(__dirname, '../migrations/001_team_storage.sql'));
+      await query(adminUrl, 'INSERT INTO schema_migrations (name, hash) VALUES ($1, $2)', ['001_team_storage.sql', createHash('sha256').update(sql).digest('hex')]);
+    });
+
+    await t.test('roles that can read every tenant are refused', async () => {
+      await assert.rejects(connect(adminUrl), /every tenant/);
+      await assert.rejects(connect(superUrl), /every tenant|role/);
+      database = await connect(appUrl, { max: 3 });
+    });
+
+    await t.test('every table enforces row security', async () => {
+      const open = await query(adminUrl, `SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE nspname = 'public' AND relkind = 'r' AND relname <> 'schema_migrations' AND NOT (relrowsecurity AND relforcerowsecurity)`);
+      assert.deepEqual(open, []);
+    });
+
+    await t.test('an import gives the dashboard figures', async () => {
+      const team = await tenant('figures'), text = demoCSV();
+      assert.equal((await team.importCSV(text)).changed, parse(text).length);
+      const stored = await team.recommendations({ days: 30 }), local = analyze(parse(text), { days: 30 });
+      for (const field of ['cost', 'savings', 'projected', 'requests', 'start', 'end']) assert.equal(stored[field], local[field], field);
+      const view = result => result.workloads.map(w => [w.task, w.current, w.candidate, w.status, w.cost, w.candidateCost, w.savings, w.checked, w.passed, w.critical, w.bound].join()).sort();
+      assert.deepEqual(view(stored), view(local));
+      assert.ok(stored.workloads.every(item => /^p-[0-9a-f]{16}$/.test(item.employee) && item.id));
+      assert.deepEqual(stored.series, local.series);
+    });
+
+    await t.test('a repeated import changes nothing, and a correction replaces', async () => {
+      const team = await tenant('repeat'), text = csv([row(), row({ task: 'Notes' })]);
+      const total = async () => { const r = await team.recommendations(); return [r.cost, r.requests, r.workloads.length]; };
+      await team.importCSV(text);
+      const before = await total();
+      assert.deepEqual(await team.importCSV(text), { rows: 2, changed: 0, skipped: 0, repeated: true });
+      assert.equal((await team.importCSV(text + '\n')).changed, 0); // Another file with the same values.
+      assert.deepEqual(await total(), before);
+      assert.equal((await team.importCSV(csv([row({ cost: 5000000 })]))).changed, 1);
+      assert.deepEqual(await total(), [14000000, 200, 2]);
+      assert.equal((await team.importCSV(csv([row({ candidate: 'Tiny' })]))).changed, 1);
+      assert.deepEqual(await total(), before);
+      assert.equal((await team.importCSV(text)).changed, 1); // The first file again, after other changes.
+      assert.deepEqual(await total(), before);
+      await Promise.all(['Small', 'Tiny', 'Small', 'Tiny'].map((candidate, i) => team.importCSV(csv([row({ candidate, requests: 100 + i })]))));
+      assert.equal((await total())[2], 2);
+      await assert.rejects(team.importCSV(csv([row({ passed: 101 })])), /Row 2/);
+    });
+
+    await t.test('tenants are separate, even with a missing filter and shared connections', async () => {
+      const a = await tenant('alpha'), b = await tenant('beta');
+      await a.importCSV(csv([row()]));
+      await b.importCSV(csv([row({ cost: 3000000 }), row({ task: 'Notes', cost: 3000000 })]));
+      const single = await connect(appUrl, { max: 1 });
+      try {
+        const all = 'SELECT DISTINCT tenant_id FROM usage_daily';
+        for (const { tenant: id } of [a, b, a]) {
+          assert.deepEqual((await single.withTenant(id, client => client.query(all))).rows, [{ tenant_id: id }]);
+          assert.equal((await single.pool.query(all)).rowCount, 0); // The same connection, after the transaction.
+        }
+        await assert.rejects(single.withTenant(a.tenant, async client => { await client.query('SELECT 1'); throw new Error('stop'); }), /stop/);
+        assert.equal((await single.pool.query(all)).rowCount, 0);
+        await single.withTenant(a.tenant, async client => {
+          assert.equal((await client.query('UPDATE usage_daily SET requests = 999')).rowCount, 1);
+          assert.equal((await client.query('DELETE FROM employees WHERE tenant_id = $1', [b.tenant])).rowCount, 0);
+          await client.query('SAVEPOINT s');
+          await assert.rejects(client.query('INSERT INTO teams (tenant_id, name) VALUES ($1, $2)', [b.tenant, 'Intruder']), { code: '42501' });
+          await client.query('ROLLBACK TO s');
+        });
+        // Foreign keys ignore row security, so a reference to the other tenant must fail by itself.
+        const [other] = await query(adminUrl, 'SELECT id FROM workloads WHERE tenant_id = $1 LIMIT 1', [b.tenant]);
+        await assert.rejects(single.withTenant(a.tenant, client => client.query(
+          "INSERT INTO decisions (tenant_id, workload_id, action, evidence, actor) VALUES ($1, $2, 'keep', '{}', 'x')", [a.tenant, other.id])), { code: '23503' });
+        await assert.rejects(a.decide(other.id, 'keep'), /not found/);
+      } finally { await single.close(); }
+      const results = await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? a : b).recommendations()));
+      results.forEach((result, i) => assert.equal(result.workloads.length, i % 2 ? 1 : 2));
+      assert.equal((await b.recommendations()).cost, 6000000);
+      await assert.rejects(store(database, { tenant: b.tenant, actor: a.tenant, key }).recommendations(), /may not/);
+      await assert.rejects(store(database, { tenant: "x' OR 1=1", actor: 'x', key }).recommendations(), /Invalid tenant/);
+      assert.equal((await query(adminUrl, 'SELECT DISTINCT pseudonym FROM employees WHERE tenant_id IN ($1, $2)', [a.tenant, b.tenant])).length, 2);
+    });
+
+    await t.test('viewers can read only', async () => {
+      const team = await tenant('roles');
+      await team.importCSV(csv([row()]));
+      await setMember(adminUrl, team.tenant, 'viewer', 'viewer');
+      const viewer = store(database, { tenant: team.tenant, actor: 'viewer', key });
+      const { workloads: [item] } = await viewer.recommendations();
+      for (const work of [() => viewer.importCSV(csv([row()])), () => viewer.decide(item.id, 'keep'), () => viewer.erase('Asha')]) await assert.rejects(work(), /may not/);
+    });
+
+    await t.test('decisions keep their evidence, and the audit log cannot be edited', async () => {
+      const team = await tenant('decisions');
+      await team.importCSV(csv([row(), row({ task: 'Notes', passed: 50 })]));
+      const items = Object.fromEntries((await team.recommendations()).workloads.map(item => [item.task, item.id]));
+      assert.equal((await team.decide(items.Reply, 'move')).override, false);
+      await assert.rejects(team.decide(items.Notes, 'move'), /below quality target/);
+      assert.equal((await team.decide(items.Notes, 'move', { reason: 'Pilot with review' })).override, true);
+      await team.importCSV(csv([row({ passed: 10 })]));
+      const saved = await query(adminUrl, 'SELECT evidence FROM decisions WHERE workload_id = $1', [items.Reply]);
+      assert.equal(saved[0].evidence.passed, 100);
+      const log = await query(adminUrl, 'SELECT action, detail FROM audit_log WHERE tenant_id = $1 ORDER BY id', [team.tenant]);
+      assert.deepEqual(log.map(entry => entry.action), ['create tenant', 'import', 'decide', 'decide', 'import']);
+      assert.ok(!JSON.stringify(log).includes('Pilot'));
+      for (const text of ["UPDATE audit_log SET actor = 'x'", 'DELETE FROM audit_log', 'TRUNCATE audit_log', "UPDATE decisions SET action = 'keep'", 'DELETE FROM decisions',
+        'ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY', "INSERT INTO members (tenant_id, user_id, role) VALUES (current_tenant(), 'x', 'owner')"]) {
+        await assert.rejects(database.withTenant(team.tenant, client => client.query(text)), { code: '42501' }, text);
+      }
+    });
+
+    await t.test('retention removes old usage and idle people', async () => {
+      const team = await tenant('retention'), today = new Date().toISOString().slice(0, 10);
+      await team.importCSV(csv([row({ date: '2020-01-01' }), row({ date: '2020-01-01', employee: 'Omar' }), row({ date: today })]));
+      assert.deepEqual(await team.retain(30), { rows: 2, people: 1 });
+      assert.equal((await team.recommendations()).requests, 100);
+    });
+
+    await t.test('everything above works before Neo4j is connected', () => assert.equal(graph, undefined));
+    graph = await until(() => connectGraph({ uri: 'bolt://127.0.0.1:' + neoPort, password }));
+
+    await t.test('graph answers, updates and rebuild', async () => {
+      const team = await tenant('graph'), other = await tenant('graph-other'), ask = graphQueries(team, graph);
+      const few = { checked: 10, passed: 10 };
+      const rows = [row({ employee: 'Asha' }), row({ employee: 'Omar', ...few }), row({ employee: 'Lee', task: 'Refund mail', ...few }), row({ employee: 'Kim', task: 'Refund mail', ...few, cost: 8000000 }),
+        row({ employee: 'Eli', task: 'Debugging', ...few }), row({ employee: 'Zoe', task: 'Notes', current: 'Medium', candidate: 'Tiny', ...few })];
+      await team.importCSV(csv(rows));
+      await other.importCSV(csv(rows));
+      const list = (await team.recommendations()).workloads;
+      const id = (task, n = 0) => list.filter(item => item.task === task && item.checked === 10)[n].id;
+      const mover = list.find(item => item.task === 'Reply' && item.checked === 100);
+      await team.decide(mover.id, 'move');
+      const [foreign] = (await other.recommendations()).workloads.filter(item => item.checked === 100);
+      await other.decide(foreign.id, 'move');
+      for (const each of [team, other]) {
+        await each.setTraits('Reply', ['customer text', 'short']);
+        await each.setTraits('Refund mail', ['customer text', 'short', 'amounts']);
+        await each.setTraits('Debugging', ['code']);
+        await each.setFallback('Large', 'Medium');
+        await each.setFallback('Small', 'Large');
+        await sync(each, graph);
+      }
+      assert.deepEqual(await sync(team, graph), { workloads: 0, removed: 0 });
+
+      const peers = await ask.peers(id('Refund mail'));
+      assert.deepEqual(peers.map(p => [p.workload, p.employee, p.task, p.similarity]), [[mover.id, mover.employee, 'Reply', 0.67]]);
+      assert.deepEqual(await ask.peers(id('Debugging')), []);
+
+      const affected = await ask.affected('Medium');
+      assert.equal(affected.length, 6);
+      assert.deepEqual([affected[0].task, affected[0].role, affected[0].steps], ['Notes', 'current', 0]);
+      assert.ok(affected.slice(1).every(item => item.through === 'Large' && item.steps === 1));
+      assert.equal(affected[1].costMicros, 9000000);
+      assert.deepEqual((await ask.affected('Tiny')).map(item => item.role), ['candidate']);
+
+      const next = await ask.nextChecks();
+      assert.deepEqual(next.map(item => [item.task, item.informs]).sort(), [['Refund mail', 2], ['Reply', 2]]);
+      assert.equal(next.find(item => item.task === 'Reply').costMicros, 17000000);
+
+      const updated = await nodes(team.tenant), untouched = await nodes(other.tenant);
+      assert.ok(updated.length > 10 && !updated.join().includes(other.tenant));
+      assert.ok(!/p-[0-9a-f]{16}|Asha/.test(updated.join()));
+      await sync(team, graph, { all: true });
+      assert.deepEqual(await nodes(team.tenant), updated);
+      assert.deepEqual(await nodes(other.tenant), untouched);
+
+      const erased = await team.erase('Asha');
+      assert.deepEqual([erased.found, erased.workloads], [true, 1]);
+      assert.deepEqual(await ask.peers(id('Refund mail')), []); // Hidden at once, before the graph is updated.
+      const failing = { database: 'neo4j', driver: { session: () => ({ executeWrite: async () => { throw new Error('down'); }, close: async () => {} }) } };
+      await assert.rejects(sync(team, failing), /down/); // The change must wait, not get lost.
+      assert.deepEqual(await sync(team, graph), { workloads: 0, removed: 1 });
+      const after = await nodes(team.tenant);
+      assert.ok(!after.join().includes(mover.id));
+      for (const table of ['employees', 'workloads', 'usage_daily', 'decisions', 'audit_log', 'imports']) {
+        const found = await query(adminUrl, `SELECT * FROM ${table} WHERE tenant_id = $1`, [team.tenant]);
+        assert.ok(!JSON.stringify(found).includes(erased.pseudonym), table);
+      }
+      assert.equal((await query(adminUrl, 'SELECT 1 FROM decisions WHERE tenant_id = $1', [team.tenant])).length, 0);
+      assert.deepEqual(await team.importCSV(csv(rows)), { rows: 5, changed: 0, skipped: 1, repeated: true });
+      assert.equal((await team.importCSV(csv(rows) + '\n')).skipped, 1);
+      assert.equal((await team.recommendations()).workloads.length, 5);
+      await sync(team, graph, { all: true });
+      assert.deepEqual(await nodes(team.tenant), after);
+    });
+
+    await t.test('command line', async () => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-')), file = path.join(folder, 'usage.csv');
+      fs.writeFileSync(file, csv([row(), row({ employee: 'Omar', checked: 10, passed: 10 })]));
+      const env = { PATH: process.env.PATH, DATABASE_ADMIN_URL: adminUrl, DATABASE_URL: appUrl, INFERMIZER_PSEUDONYM_KEY: key, INFERMIZER_USER: 'cli' };
+      const cli = (...args) => { const { status, stdout, stderr } = spawnSync(process.execPath, [path.join(__dirname, '../cli.js'), ...args], { env, encoding: 'utf8' }); return { status, text: stdout + stderr }; };
+      try {
+        assert.match(cli('migrate').text, /up to date/);
+        env.INFERMIZER_TENANT = cli('tenant', '--name', 'CLI', '--owner', 'cli').text.trim();
+        assert.match(cli('import', file).text, /2 rows read, 2 changed/);
+        const report = cli('recommendations').text;
+        assert.match(report, /\$8\.00 of \$18\.00/);
+        const id = /([0-9a-f-]{36}) {2}Recommend/.exec(report)[1];
+        assert.match(cli('decide', id, 'move').text, /Recorded: move/);
+        assert.match(cli('graph', 'next').text, /NEO4J_URI/);
+        Object.assign(env, { NEO4J_URI: 'bolt://127.0.0.1:1', NEO4J_PASSWORD: password });
+        const offline = cli('erase', 'Nobody');
+        assert.equal(offline.status, 3);
+        assert.match(offline.text, /No stored data[^]*graph sync/);
+        env.NEO4J_URI = 'bolt://127.0.0.1:' + neoPort;
+        assert.match(cli('graph', 'rebuild').text, /2 workloads written/);
+        assert.match(cli('graph', 'peers', cli('recommendations').text.match(/([0-9a-f-]{36}) {2}More/)[1]).text, /similarity 1/);
+        assert.match(cli('erase', 'Asha').text, /Erased 1 workload/);
+        const wrong = cli('recommendations', '--tenant', randomUUID());
+        assert.equal(wrong.status, 1);
+        assert.match(wrong.text, /may not/);
+        env.DATABASE_URL = appUrl.replace(password, 'wrong');
+        assert.ok(!cli('recommendations').text.includes(password));
+      } finally { fs.rmSync(folder, { recursive: true }); }
+    });
+  } finally {
+    await graph?.close();
+    await database?.close();
+    for (const name of names) try { docker('rm', '-f', '-v', name); } catch { /* It never started. */ }
+  }
+});
