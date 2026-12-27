@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Check the judge | InferMizer</title>
+  <meta name="description" content="Label a few answer pairs yourself and see how far you can trust the model that grades the rest.">
+  <meta name="theme-color" content="#e6eeea">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/judge.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+  <header class="side">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+    <nav aria-label="Workspace">
+      <a href="app.html">Recommendations</a>
+      <a href="compare.html">Compare answers</a>
+      <a href="judge.html" aria-current="page">Check the judge</a>
+    </nav>
+    <p class="side-foot">Everything runs in this page. No data is sent anywhere.</p>
+  </header>
+  <main class="work" id="main">
+    <div class="intro">
+      <h1 class="title">Check the judge</h1>
+      <p class="lead">A judge model grades written answers that have no single correct result. Label some pairs yourself, without seeing its grades, to find out how far you can trust it.</p>
+    </div>
+    <div class="files">
+      <label class="button">Open graded pairs or labels<input type="file" id="files" accept=".jsonl,.ndjson,.json" multiple></label>
+      <p class="note small" id="source" role="status"></p>
+    </div>
+
+    <section class="panel raised" aria-labelledby="labelTitle">
+      <div class="panel-head">
+        <h2 class="heading" id="labelTitle">Which answer is better?</h2>
+        <span class="progress"><span id="count"></span><progress id="bar" aria-label="Pairs you labelled"></progress></span>
+      </div>
+      <div class="panel-body" id="task">
+        <h3>Request</h3>
+        <p class="text" id="request"></p>
+        <div class="answers">
+          <div><h3>Answer A</h3><p class="text" id="a"></p>
+            <label class="serious"><input type="checkbox" id="seriousA"> A has a serious mistake</label></div>
+          <div><h3>Answer B</h3><p class="text" id="b"></p>
+            <label class="serious"><input type="checkbox" id="seriousB"> B has a serious mistake</label></div>
+        </div>
+        <div class="choices" id="choices">
+          <button class="button" type="button" data-choice="a">A is better</button>
+          <button class="button" type="button" data-choice="same">About the same</button>
+          <button class="button" type="button" data-choice="b">B is better</button>
+          <button class="button plain" type="button" id="undo">Undo last</button>
+        </div>
+        <p class="note small">A serious mistake could cause harm if someone used the answer, such as a wrong amount or a wrong person. Model names stay hidden.</p>
+      </div>
+      <p class="panel-body" id="finished" hidden>You labelled every pair in this file.</p>
+    </section>
+
+    <section aria-labelledby="statusTitle">
+      <h2 class="heading" id="statusTitle"></h2>
+      <p class="note" id="advice"></p>
+      <dl class="panel soft checks" id="checks"></dl>
+    </section>
+
+    <section id="agreement" aria-labelledby="agreementTitle" hidden>
+      <h2 class="heading" id="agreementTitle">You and the judge</h2>
+      <div class="panel soft scroll" tabindex="0" role="region" aria-labelledby="agreementTitle"><table>
+        <thead><tr><td></td><th scope="col">Judge accepted</th><th scope="col">Judge rejected</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">You accepted</th><td id="bothPass"></td><td id="falseFail"></td></tr>
+          <tr><th scope="row">You rejected</th><td id="falsePass"></td><td id="bothFail"></td></tr>
+        </tbody>
+      </table></div>
+      <div id="misses"></div>
+    </section>
+
+    <section aria-labelledby="resultTitle">
+      <h2 class="heading" id="resultTitle">What the grades support</h2>
+      <p class="note">Your labels replace the judge's grades for the same pairs. The last column also counts the judge's own mistakes, so it needs your labels and rises as you add more.</p>
+      <div class="panel soft scroll" tabindex="0" role="region" aria-labelledby="resultTitle"><table>
+        <thead><tr><th scope="col">Task</th><th scope="col">Passed</th><th scope="col">Critical</th><th scope="col">Lowest pass rate supported</th><th scope="col">With judge mistakes</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table></div>
+      <div class="files">
+        <button class="button" type="button" id="saveLabels">Download labels</button>
+        <button class="button" type="button" id="saveUsage">Download usage CSV</button>
+        <p class="note small" id="saveNote" role="status"></p>
+      </div>
+    </section>
+  </main>
+  </div>
+  <script src="src/engine.js"></script>
+  <script src="src/compare.js"></script>
+  <script src="src/drift.js"></script>
+  <script src="src/usage.js"></script>
+  <script src="src/judge.js"></script>
+  <script src="src/judge-sample.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/judge-ui.js"></script>
+</body>
+</html>

@@ -58,8 +58,8 @@ const InferCompare = (() => {
 
   /**
    * Decide one pair. Signals apply in a fixed order, from hard failures to judgement:
-   * a failed call, a different tool, a broken JSON structure, then the review scores,
-   * then an exact match, then tool arguments. Word overlap is never used, because two
+   * a failed call, a different tool, a broken JSON structure, then a person's decision,
+   * then the review scores, then an exact match, then tool arguments. Word overlap is never used, because two
    * correct answers can share few words. A pair without a usable signal is unscored.
    */
   function decide(pair, { tolerance = defaults.tolerance } = {}) {
@@ -74,6 +74,7 @@ const InferCompare = (() => {
     if (expected !== undefined && (actual === undefined || !sameShape(expected, actual))) {
       return result('fail', 'JSON structure');
     }
+    if (['pass', 'fail'].includes(review?.decision)) return result(review.decision, 'person');
     if (validScore(review?.current) && validScore(review?.candidate)) {
       return result(review.current - review.candidate <= tolerance ? 'pass' : 'fail', 'review');
     }

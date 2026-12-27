@@ -1,0 +1,175 @@
+'use strict';
+
+const fs = require('node:fs');
+const { parseArgs } = require('node:util');
+const judge = require('../src/judge');
+const { header, parse } = require('../src/usage');
+const { lowerBound } = require('../src/engine');
+
+const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
+
+Grades pairs of answers with a language model. Each pair is graded in both orders.
+
+  --pairs FILE       Answer pairs, one JSON object per line
+  --out FILE         Graded pairs. An existing file is continued, so a stopped run loses nothing
+  --model NAME       Model that grades. Use neither the current nor the candidate model
+  --url URL          OpenAI-compatible address (default https://api.openai.com/v1)
+  --key-env NAME     Environment variable that holds the API key (default OPENAI_API_KEY)
+  --allow-remote     Required for any address outside this computer: requests and answers are sent there
+  --price IN,OUT     USD per million input and output tokens of the judge
+  --max-usd N        Stop before the judge costs more than this. Required with --price
+  --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
+  --max-tokens N     Longest grade in tokens (default 1000)
+  --csv FILE         Write a usage CSV for the dashboard
+`;
+
+const local = host => ['127.0.0.1', 'localhost', '[::1]'].includes(host);
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Returns ask(messages), which gives the reply text and the tokens used.
+function client({ url, model, key, maxTokens }, { transport = fetch, wait = pause } = {}) {
+  const { hostname } = new URL(url);
+  // Newer OpenAI models reject max_tokens and a fixed temperature. Other servers expect them.
+  const settings = hostname === 'api.openai.com' ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens, temperature: 0 };
+  return async messages => {
+    for (let attempt = 0; ; attempt++) {
+      let response;
+      try {
+        response = await transport(url.replace(/\/+$/, '') + '/chat/completions', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000),
+          headers: { 'content-type': 'application/json', ...(key && { authorization: 'Bearer ' + key }) },
+          body: JSON.stringify({ model, messages, stream: false, ...settings }) });
+      } catch { if (attempt < 3) { await wait(1000 * 2 ** attempt); continue; } throw new Error('No connection to the judge'); }
+      if (response.ok) {
+        const reply = await response.json();
+        const { prompt_tokens: input, completion_tokens: output } = reply.usage || {};
+        return { text: reply.choices?.[0]?.message?.content, input, output };
+      }
+      await response.body?.cancel();
+      if ((response.status === 429 || response.status >= 500) && attempt < 3) { await wait(1000 * 2 ** attempt); continue; }
+      const error = new Error('The judge answered with status ' + response.status);
+      // A wrong key, model or address fails every pair, so stop at once.
+      error.fatal = [400, 401, 402, 403, 404].includes(response.status);
+      throw error;
+    }
+  };
+}
+
+// Reserves the most a call can cost before it starts, then records what it did cost.
+function budget(price, limit = Infinity) {
+  let spent = 0, reserved = 0;
+  return {
+    get spent() { return spent; },
+    reserve(messages, maxTokens) {
+      // A token holds at least one byte, so bytes never understate the input.
+      const most = (Buffer.byteLength(JSON.stringify(messages)) * price.input + maxTokens * price.output) / 1e6;
+      if (spent + reserved + most > limit) return null;
+      reserved += most;
+      return usage => {
+        reserved -= most;
+        const known = [usage?.input, usage?.output].every(n => Number.isSafeInteger(n) && n >= 0);
+        spent += known ? (usage.input * price.input + usage.output * price.output) / 1e6 : most;
+      };
+    }
+  };
+}
+
+/** Grades each pair that needs it. `save` receives every finished pair, in the order they finish. */
+async function grade(pairs, ask, { model, money = budget({ input: 0, output: 0 }), maxTokens = 1000, parallel = 4, save = () => {} }) {
+  const queue = [...pairs];
+  let stopped = '';
+  async function one(pair) {
+    const result = { ...pair, judge: { model, rubric: judge.rubric.id } };
+    delete result.review;
+    if (!judge.needsJudge(pair)) { delete result.judge; return result; }
+    const orders = [];
+    for (const candidateFirst of [false, true]) {
+      const messages = judge.messages(pair, candidateFirst);
+      const settle = money.reserve(messages, maxTokens);
+      if (!settle) { stopped ||= 'The spending limit was reached'; return null; }
+      let reply;
+      try {
+        reply = await ask(messages);
+        orders.push(judge.parseReply(reply.text, candidateFirst));
+      } catch (error) {
+        if (error.fatal) { stopped ||= error.message; return null; }
+        result.judge.error = error.message;
+        return result;
+      } finally { settle(reply); }
+    }
+    result.judge.orders = orders;
+    result.review = judge.combine(orders);
+    return result;
+  }
+  await Promise.all(Array.from({ length: parallel }, async () => {
+    while (queue.length && !stopped) {
+      const result = await one(queue.shift());
+      if (result) await save(result);
+    }
+  }));
+  return { stopped };
+}
+
+function number(text, name, fallback, low = 0, high = Infinity) {
+  if (text === undefined) return fallback;
+  const value = Number(text);
+  if (!text.trim() || !(value >= low && value <= high)) throw new Error('--' + name + ' is out of range');
+  return value;
+}
+
+async function main(args) {
+  const names = ['pairs', 'out', 'model', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv'];
+  const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' },
+    ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
+  if (options.help) return void process.stdout.write(help);
+  if (!options.pairs || !options.out || !options.model) throw new Error('Give --pairs, --out and --model. Use --help for all options');
+  const url = options.url ?? 'https://api.openai.com/v1', { hostname, protocol, username } = new URL(url);
+  const remote = !local(hostname);
+  if (username || !['http:', 'https:'].includes(protocol) || (remote && protocol !== 'https:')) throw new Error('Use an https address, or http on this computer');
+  if (remote && !options['allow-remote']) throw new Error('Add --allow-remote to send the requests and answers to ' + hostname);
+  const keyName = options['key-env'] ?? 'OPENAI_API_KEY', key = remote || options['key-env'] ? process.env[keyName] : undefined;
+  if (remote && !key) throw new Error('Set the environment variable ' + keyName);
+  const priced = /^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)$/.exec(options.price ?? (remote ? '' : '0,0'));
+  if (!priced) throw new Error('Give --price as two numbers, such as 3,15');
+  const price = { input: Number(priced[1]), output: Number(priced[2]) };
+  if ((price.input || price.output) && options['max-usd'] === undefined) throw new Error('Give --max-usd, the most this run may cost');
+  const money = budget(price, number(options['max-usd'], 'max-usd'));
+  const maxTokens = number(options['max-tokens'], 'max-tokens', 1000, 50, 32000);
+  const parallel = Math.floor(number(options.parallel, 'parallel', 4, 1, 16));
+
+  const pairs = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
+  if (pairs.some(pair => [pair.currentModel, pair.candidateModel].includes(options.model))) throw new Error('The judge must not grade its own answers. Choose another model');
+  const done = new Map(fs.existsSync(options.out) && fs.statSync(options.out).size
+    ? judge.parsePairs(fs.readFileSync(options.out, 'utf8')).map(pair => [pair.id, pair]) : []);
+  for (const { judge: used } of done.values()) {
+    if (used && (used.model !== options.model || used.rubric !== judge.rubric.id)) throw new Error('The output file was graded by another judge. Choose a new file');
+  }
+  const todo = pairs.filter(pair => !done.has(pair.id));
+  const { stopped } = await grade(todo, client({ url, model: options.model, key, maxTokens }), { model: options.model, money, maxTokens, parallel,
+    save: pair => { fs.appendFileSync(options.out, JSON.stringify(pair) + '\n', { mode: 0o600 }); done.set(pair.id, pair); } });
+  const results = pairs.flatMap(pair => done.get(pair.id) ?? []);
+  console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
+  if (!results.length) throw new Error(stopped || 'Nothing was graded');
+
+  const report = judge.audit(results), rows = judge.usageRows(results);
+  const tasks = new Map();
+  for (const row of rows) {
+    const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0 };
+    for (const field of Object.keys(total)) total[field] += row[field];
+    tasks.set(row.task, total);
+  }
+  for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', at least ' + (lowerBound(t.passed, t.checked) * 100).toFixed(1) + '% supported, '
+    + t.critical + ' critical, ' + t.unscored + ' not graded');
+  console.log('Judge: ' + report.status);
+  for (const check of report.checks) console.log('  ' + check.name + ': ' + check.text);
+  if (stopped) throw new Error(stopped + '. Run the same command again to continue');
+  if (options.csv) {
+    if (report.status === 'Do not use') throw new Error('No CSV was written, because this judge is not usable');
+    const text = judge.csv(rows, header);
+    parse(text);
+    fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
+    console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
+  }
+}
+
+if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = { client, budget, grade };

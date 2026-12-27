@@ -7,3 +7,5 @@ package.json
 evaluation/
 docs/
 DESIGN.md
+judge/
+gateway/
