@@ -140,13 +140,15 @@ function store(database, { tenant, actor, key }) {
     if (!Number.isInteger(days) || days < 1) throw new Error('Keep at least 1 day');
     await lock(client);
     const { rows } = await client.query("DELETE FROM usage_daily WHERE day <= (now() AT TIME ZONE 'UTC')::date - $1::int RETURNING workload_id AS id", [days]);
+    let gateway = 0;
+    for (const table of ['gateway_costs', 'gateway_checks']) gateway += (await client.query(`DELETE FROM ${table} WHERE day <= (now() AT TIME ZONE 'UTC')::date - $1::int`, [days])).rowCount;
     const { rows: idle } = await client.query(`SELECT w.id FROM workloads w WHERE NOT EXISTS
       (SELECT FROM usage_daily u JOIN workloads o ON o.id = u.workload_id WHERE o.employee_id = w.employee_id)`);
     await queue(client, [...new Set([...rows, ...idle].map(row => row.id))]);
     const { rowCount: people } = await client.query(`DELETE FROM employees e WHERE NOT EXISTS
       (SELECT FROM usage_daily u JOIN workloads w ON w.id = u.workload_id WHERE w.employee_id = e.id)`);
-    await audit(client, 'apply retention', { days, rows: rows.length, people });
-    return { rows: rows.length, people };
+    await audit(client, 'apply retention', { days, rows: rows.length, people, gateway });
+    return { rows: rows.length, people, gateway };
   });
 
   /** Describe what a task needs. Only the graph uses this, to find similar tasks. */
@@ -168,7 +170,7 @@ function store(database, { tenant, actor, key }) {
     await audit(client, 'set fallback', { model, fallback: fallback || null });
   });
 
-  return { tenant, inside, importCSV, recommendations, decide, erase, retain, setTraits, setFallback };
+  return { tenant, inside, audit, importCSV, recommendations, decide, erase, retain, setTraits, setFallback };
 }
 
 module.exports = { store };

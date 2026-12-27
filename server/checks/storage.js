@@ -12,6 +12,10 @@ const { Client } = require('pg');
 const { migrate, createTenant, setMember } = require('../migrate');
 const { connect } = require('../database');
 const { store } = require('../store');
+const { readGateway, gatewayResults } = require('../gateway');
+const { createGateway } = require('../../gateway');
+const { configure } = require('../../gateway/config');
+const { mockProvider } = require('../../gateway/mock');
 const { connectGraph, sync, graphQueries } = require('../graph');
 const { header, parse, demoCSV } = require('../../src/usage');
 const { analyze } = require('../../src/engine');
@@ -70,15 +74,18 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
     appUrl = `postgres://infermizer_app:${password}@127.0.0.1:${pgPort}/team`;
 
     await t.test('migrations run once and detect changes', async () => {
-      assert.deepEqual(await migrate(adminUrl, appUrl), ['001_team_storage.sql']);
+      const files = ['001_team_storage.sql', '002_gateway_results.sql'];
+      assert.deepEqual(await migrate(adminUrl, appUrl), files);
       assert.deepEqual(await migrate(adminUrl, appUrl), []);
       await assert.rejects(migrate(adminUrl, adminUrl), /infermizer_app/);
       await query(adminUrl, "UPDATE schema_migrations SET hash = 'other'");
       await assert.rejects(migrate(adminUrl, appUrl), /changed after/);
       await query(adminUrl, 'DELETE FROM schema_migrations');
       await assert.rejects(migrate(adminUrl, appUrl)); // The tables exist, so nothing is applied twice.
-      const sql = fs.readFileSync(path.join(__dirname, '../migrations/001_team_storage.sql'));
-      await query(adminUrl, 'INSERT INTO schema_migrations (name, hash) VALUES ($1, $2)', ['001_team_storage.sql', createHash('sha256').update(sql).digest('hex')]);
+      for (const name of files) {
+        const sql = fs.readFileSync(path.join(__dirname, '../migrations', name));
+        await query(adminUrl, 'INSERT INTO schema_migrations (name, hash) VALUES ($1, $2)', [name, createHash('sha256').update(sql).digest('hex')]);
+      }
     });
 
     await t.test('roles that can read every tenant are refused', async () => {
@@ -188,8 +195,71 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
     await t.test('retention removes old usage and idle people', async () => {
       const team = await tenant('retention'), today = new Date().toISOString().slice(0, 10);
       await team.importCSV(csv([row({ date: '2020-01-01' }), row({ date: '2020-01-01', employee: 'Omar' }), row({ date: today })]));
-      assert.deepEqual(await team.retain(30), { rows: 2, people: 1 });
+      assert.deepEqual(await team.retain(30), { rows: 2, people: 1, gateway: 0 });
       assert.equal((await team.recommendations()).requests, 100);
+    });
+
+    await t.test('results of a real gateway are saved once and give the same figures', async () => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-gateway-files-')), provider = await mockProvider(() => ({ text: '{"ok":true}' }));
+      const secrets = { client: 'c'.repeat(40), admin: 'a'.repeat(40) };
+      const settings = small => configure({ port: 0, dataDir: folder, providers: { p: { url: provider.url } }, models: { Large: { provider: 'p', model: 'big', price: { input: 3, output: 15 } }, Small: { provider: 'p', model: small, price: { input: 0.2, output: 1 } } },
+        shadow: { sample: 1, candidates: { Large: ['Small'] } }, rollout: { steps: [0.5, 1], requests: 25, stepSeconds: 0, latencyRatio: 0, recheck: 0, split: 'random' } });
+      const session = async (small, work) => {
+        const gateway = createGateway(settings(small), secrets), base = 'http://127.0.0.1:' + await gateway.listen();
+        const call = async (url, token, body, tags) => (await fetch(base + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { authorization: 'Bearer ' + token, ...(body && { 'content-type': 'application/json' }), ...tags } })).json();
+        const send = async (count, label) => { for (let i = 0; i < count; i++) await call('/v1/chat/completions', secrets.client, { model: 'Large', messages: [{ role: 'user', content: label + i }] }, { 'x-infermizer-employee': 'Asha', 'x-infermizer-team': 'Support', 'x-infermizer-task': 'Reply' }); await gateway.settled(); };
+        try { return await work({ send, admin: (url, body) => call('/api/' + url, secrets.admin, body) }); } finally { await gateway.close(); }
+      };
+      const route = { task: 'Reply', current: 'Large', candidate: 'Small' };
+      try {
+        assert.throws(() => readGateway(folder), /No gateway results/);
+        const live = await session('tiny', async ({ send, admin }) => {
+          await admin('promote', route); // Refused, because there is no evidence yet.
+          await send(45, 'before ');
+          await admin('promote', route);
+          for (let i = 0; i < 20 && !(await admin('status')).routes.some(item => item.state === 'complete'); i++) await send(20, 'during ' + i + ' ');
+          await admin('rollback', { ...route, reason: 'Asked for by the support team' });
+          return (await admin('status')).costs.find(row => row.served === 'Small');
+        });
+        const team = await tenant('gateway'), results = gatewayResults(team), first = await results.save(readGateway(folder));
+        assert.deepEqual(first, { events: 5, costs: 2, checks: 1 });
+        assert.deepEqual(await results.save(readGateway(folder)), { events: 0, costs: 0, checks: 0 });
+        const [saved] = await results.savings();
+        assert.ok(live.savingMicros > 0);
+        assert.deepEqual([saved.requests, saved.costMicros, saved.savingMicros], [live.requests, live.costMicros, live.savingMicros]);
+        const log = await results.switches(7);
+        assert.deepEqual(log.map(item => [item.action, item.automatic]), [['roll back', false], ['complete', true], ['advance', true], ['promote', false], ['refuse', false]]);
+        assert.equal(log[0].reason, 'Asked for by the support team');
+
+        // Lost files give smaller counts for the same day. The stored counts stay.
+        const files = readGateway(folder), less = structuredClone(files);
+        for (const item of [...less.costs, ...less.checks]) for (const day of Object.values(item.days)) for (const field of Object.keys(day)) day[field] = field === 'requests' || field === 'pairs' || field === 'passed' ? 1 : 0;
+        assert.deepEqual(await results.save(less), { events: 0, costs: 0, checks: 0 });
+        assert.deepEqual((await results.savings())[0], saved);
+
+        // The name now points to another model. Its answers must not be added to the old ones.
+        await session('other', async ({ send, admin }) => { await admin('promote', { ...route, override: 'Test of the new model' }); await send(30, 'after '); });
+        fs.appendFileSync(path.join(folder, 'rollouts.jsonl'), '{"half');
+        await results.save(readGateway(folder));
+        const both = await results.savings();
+        assert.equal(both.length, 2);
+        assert.ok(both.some(item => item.costMicros === saved.costMicros));
+        assert.ok((await results.switches()).some(item => item.override && item.reason === 'Test of the new model'));
+        // The same files under another name belong to another gateway.
+        assert.ok((await results.save(readGateway(folder), 'second')).events >= 5);
+
+        const other = gatewayResults(await tenant('no-gateway'));
+        assert.deepEqual([await other.savings(), await other.switches()], [[], []]);
+        await setMember(adminUrl, team.tenant, 'reader', 'viewer');
+        const reader = gatewayResults(store(database, { tenant: team.tenant, actor: 'reader', key }));
+        // The gateway itself has forgotten the old model by now, so the second name has only the new one.
+        assert.equal((await reader.savings()).length, 3);
+        await assert.rejects(reader.save(readGateway(folder)), /may not/);
+        await assert.rejects(team.inside('admin', client => client.query('DELETE FROM gateway_events')), /permission denied/);
+        await assert.rejects(team.inside('admin', client => client.query("UPDATE gateway_events SET reason = 'x'")), /permission denied/);
+        const text = JSON.stringify(await team.inside('viewer', async client => [(await client.query('SELECT * FROM gateway_events')).rows, (await client.query('SELECT * FROM gateway_costs')).rows]));
+        assert.doesNotMatch(text, /Asha|before 1|127\.0\.0\.1/);
+      } finally { provider.close(); fs.rmSync(folder, { recursive: true }); }
     });
 
     await t.test('everything above works before Neo4j is connected', () => assert.equal(graph, undefined));
@@ -273,6 +343,11 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
         assert.match(report, /\$8\.00 of \$18\.00/);
         const id = /([0-9a-f-]{36}) {2}Recommend/.exec(report)[1];
         assert.match(cli('decide', id, 'move').text, /Recorded: move/);
+        assert.match(cli('gateway', folder).text, /No gateway results/);
+        fs.writeFileSync(path.join(folder, 'costs.json'), JSON.stringify([['Large', 40, 400000], ['Small', 30, 30000]].map(([served, requests, costMicros]) => ({ task: 'Reply', asked: 'Large', served, targets: 'a\n' + (served === 'Large' ? 'a' : 'b'), days: { '2026-12-01': { requests, priced: requests, costMicros } } }))));
+        assert.match(cli('gateway', folder).text, /0 log entries, 2 days of costs/);
+        assert.match(cli('savings').text, /Saved about \$0\.27\n.*30 requests {2}cost \$0\.03 {2}saved about \$0\.27/);
+        assert.match(cli('switches').text, /Nothing yet/);
         assert.match(cli('graph', 'next').text, /NEO4J_URI/);
         Object.assign(env, { NEO4J_URI: 'bolt://127.0.0.1:1', NEO4J_PASSWORD: password });
         const offline = cli('erase', 'Nobody');

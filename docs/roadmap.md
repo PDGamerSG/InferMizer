@@ -10,7 +10,7 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 | Test a cheaper model | [Answer comparison](../compare.html), [judge](../judge/README.md) with a check against your own labels, [local models](../local/README.md) |
 | Decide | One approval rule that stays valid however often you look |
 | Switch and take back | [Gateway](../gateway/README.md) with gradual steps, automatic rollback and measured savings |
-| Keep the records | [Team storage](../server/README.md) in Postgres, with an optional Neo4j graph |
+| Keep the records | [Team storage](../server/README.md) for usage, decisions, switches and savings in Postgres, with an optional Neo4j graph |
 
 ## Not proven yet
 
@@ -25,9 +25,8 @@ These come before new features, because each one can change the design.
 
 1. **One real account per connector.** Compare the result with the vendor's invoice for the same days.
 2. **One real switch.** Take one task from copies to 100% on a real provider, and compare the measured saving with the estimate.
-3. **From gateway to storage.** Send scorecards, switches and savings to the team storage, so that the evidence for every decision stays available for an audit.
-4. **Shared use.** Sign-in, roles and one gateway for several computers. Show teams or pseudonyms by default, and single people only to those who need it.
-5. **Task rubrics.** Let a team describe what a good answer is for each task, and measure the judge again for each rubric.
+3. **Shared use.** Sign-in, roles and one gateway for several computers. Show teams or pseudonyms by default, and single people only to those who need it.
+4. **Task rubrics.** Let a team describe what a good answer is for each task, and measure the judge again for each rubric.
 
 ## Later
 

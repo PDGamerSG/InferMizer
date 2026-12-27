@@ -5,6 +5,7 @@ const { parseArgs } = require('node:util');
 const { migrate, createTenant, setMember } = require('./migrate');
 const { connect } = require('./database');
 const { store } = require('./store');
+const { readGateway, gatewayResults } = require('./gateway');
 const { connectGraph, sync, graphQueries } = require('./graph');
 
 const help = `Usage: node server/cli.js COMMAND [options]
@@ -19,7 +20,12 @@ Daily work, with DATABASE_URL:
   recommendations [--days N]                Show the dashboard's results
   decide WORKLOAD ACTION [--reason TEXT]    Record keep, test, move or "roll back"
   erase PERSON                              Delete one person's data
-  retain --days N                           Delete older usage
+  retain --days N                           Delete older usage and gateway counts
+
+Gateway results, with DATABASE_URL:
+  gateway FOLDER [--source NAME]            Save the log, costs and checks from a gateway's data folder
+  switches [--days N]                       Show switches and rollbacks, newest first
+  savings [--days N]                        Show what each switch cost and saved
 
 Graph, with NEO4J_URI and NEO4J_PASSWORD as well:
   graph sync                                Copy waiting changes
@@ -43,7 +49,7 @@ const usd = micros => '$' + (micros / 1e6).toFixed(2);
 
 async function main(args) {
   const { values: options, positionals: [command, ...rest] } = parseArgs({ args, allowPositionals: true, options: {
-    help: { type: 'boolean' }, json: { type: 'boolean' }, ...Object.fromEntries(['tenant', 'as', 'name', 'owner', 'user', 'role', 'days', 'reason'].map(name => [name, { type: 'string' }])) } });
+    help: { type: 'boolean' }, json: { type: 'boolean' }, ...Object.fromEntries(['tenant', 'as', 'name', 'owner', 'user', 'role', 'days', 'reason', 'source'].map(name => [name, { type: 'string' }])) } });
   if (options.help || !command) return void process.stdout.write(help);
   const show = (value, text) => console.log(options.json ? JSON.stringify(value, null, 2) : text);
   const days = options.days === undefined ? undefined : Number(options.days);
@@ -104,8 +110,23 @@ async function main(args) {
     }
     if (command === 'retain') {
       const result = await team.retain(days);
-      show(result, result.rows + ' rows and ' + result.people + ' people deleted');
+      show(result, result.rows + ' rows, ' + result.people + ' people and ' + result.gateway + ' days of gateway counts deleted');
       return await follow();
+    }
+    const results = gatewayResults(team);
+    if (command === 'gateway') {
+      const { damaged, ...files } = readGateway(rest[0] ?? 'local-data/gateway'), result = await results.save(files, options.source);
+      return show({ ...result, damaged }, result.events + ' log entries, ' + result.costs + ' days of costs and ' + result.checks + ' days of checks are new or changed' + (damaged ? '. ' + damaged + ' damaged log lines were left out' : ''));
+    }
+    if (command === 'switches') {
+      const rows = await results.switches(days);
+      return show(rows, rows.map(row => [row.at.toISOString().slice(0, 16).replace('T', ' '), row.action + ' ' + Math.round(row.share * 100) + '%', row.task, row.current + ' to ' + row.candidate,
+        row.automatic ? 'automatic' : row.override ? 'by a person, without enough evidence' : 'by a person', row.reason ?? row.evidence ?? ''].join('  ')).join('\n') || 'Nothing yet');
+    }
+    if (command === 'savings') {
+      const rows = await results.savings(days), known = rows.filter(row => row.savingMicros !== null);
+      return show(rows, rows.length ? 'Saved about ' + usd(known.reduce((sum, row) => sum + row.savingMicros, 0)) + (known.length < rows.length ? ', without ' + (rows.length - known.length) + ' that cannot be calculated yet' : '') + '\n' + rows.map(row =>
+        [row.task, row.asked + ' to ' + row.served, row.requests + ' requests', 'cost ' + usd(row.costMicros), row.savingMicros === null ? 'saving not known yet' : 'saved about ' + usd(row.savingMicros), row.from + ' to ' + row.to].join('  ')).join('\n') : 'Nothing yet');
     }
     if (command !== 'graph') throw new Error('Unknown command. Use --help');
     const [action, first, second] = rest;
