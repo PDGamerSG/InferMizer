@@ -10,7 +10,7 @@ const { connect } = require('./database');
 const { store } = require('./store');
 const { gatewayResults } = require('./gateway');
 const { accounts, people, SignIn } = require('./accounts');
-const { limiter } = require('../hosted/limiter');
+const { limiter, visitor, headers: addressHeaders } = require('../hosted/limiter');
 
 const root = path.join(__dirname, '..');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -41,7 +41,8 @@ function siteAddress(value) {
   return url.origin;
 }
 
-function createServer(database, { origin, key, proxy = false, log = console.error }) {
+function createServer(database, { origin, key, addressHeader, log = console.error }) {
+  if (addressHeader && !addressHeaders.includes(addressHeader)) throw new Error('INFERMIZER_ADDRESS_HEADER must be one of ' + addressHeaders.join(', '));
   origin = siteAddress(origin);
   const site = new URL(origin), secure = site.protocol === 'https:', files = pages(), login = accounts(database, { origin });
   // No total for everybody: one visitor could use it up and lock all others out.
@@ -101,7 +102,7 @@ function createServer(database, { origin, key, proxy = false, log = console.erro
   };
 
   async function api(req, res, url) {
-    const address = proxy ? req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress : req.socket.remoteAddress, route = req.method + ' ' + url.pathname;
+    const address = visitor(req, addressHeader), route = req.method + ' ' + url.pathname;
     // Browsers name the sending page in every POST. Only this site may change anything.
     if (req.method !== 'GET' && req.headers.origin !== origin) throw new Refused('Open this site to do that', 403);
     if (!every(address) || (Object.hasOwn(open, route) && !entry(address))) throw new Refused('Too many requests. Wait a minute', 429);
@@ -139,10 +140,10 @@ function createServer(database, { origin, key, proxy = false, log = console.erro
 }
 
 if (require.main === module) (async () => {
-  const { DATABASE_URL: address, INFERMIZER_PSEUDONYM_KEY: key, INFERMIZER_WEB_ORIGIN: origin, INFERMIZER_PROXY: proxy, PORT: port, HOST: host } = process.env;
+  const { DATABASE_URL: address, INFERMIZER_PSEUDONYM_KEY: key, INFERMIZER_WEB_ORIGIN: origin, INFERMIZER_ADDRESS_HEADER: addressHeader, PORT: port, HOST: host } = process.env;
   if (!address || !key || key.length < 32) throw new Error('Set DATABASE_URL and an INFERMIZER_PSEUDONYM_KEY of at least 32 characters');
   siteAddress(origin ?? '');
-  const database = await connect(address, { max: 10 }), app = createServer(database, { origin, key, proxy: proxy === '1' });
+  const database = await connect(address, { max: 10 }), app = createServer(database, { origin, key, addressHeader });
   console.log('Listening on port ' + await app.listen(Number(port) || 8795, host || '127.0.0.1') + ' for ' + origin);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { app.close(); database.close(); });
 })().catch(error => { console.error(error.severity ? 'Database error ' + error.code : error.message || error.code); process.exitCode = 1; });

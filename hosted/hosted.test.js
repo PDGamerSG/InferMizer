@@ -41,6 +41,19 @@ test('the limits apply per address and in total, and end after a minute', () => 
   assert.equal(allow('a'), true);
 });
 
+test('the demo limits each person, and one invented address after another still meets a limit', async () => {
+  const demo = { state: async () => ({}), act: async () => ({ ok: true }), pairs: () => [], close() {} }, app = await createServer({ demo, addressHeader: 'cf-connecting-ip' });
+  const base = 'http://127.0.0.1:' + await app.listen(), act = (person, address) => fetch(base + '/api/live/act', { method: 'POST', body: '{}', headers: { 'x-forwarded-for': person + ', 10.9.9.9', 'cf-connecting-ip': address } }).then(response => response.status);
+  try {
+    const last = async (count, person, address) => { let status; for (let i = 0; i < count; i++) status = await act(person(i), address); return status; };
+    assert.equal(await last(31, () => '198.51.100.1', '203.0.113.1'), 429);
+    assert.equal(await act('198.51.100.2', '203.0.113.1'), 200, 'another person behind the same site');
+    assert.equal(await last(101, i => '198.51.' + i + '.7', '203.0.113.2'), 429);
+    assert.equal(await act('198.51.100.3', '203.0.113.3'), 200);
+  } finally { await app.close(); }
+  await assert.rejects(createServer({ demo, addressHeader: 'x-real-ip' }), /ADDRESS_HEADER/);
+});
+
 test('all addresses of one IPv6 network share a limit', () => {
   const { network } = require('./limiter');
   for (const same of [['2001:db8:1:2::1', '2001:0db8:1:2:ffff:1:2:3', '2001:DB8:1:2::'], ['::1', '0:0:0:0::9'], ['10.0.0.1', '::ffff:10.0.0.1'], ['2001:db8::1', '2001:db8:0:0:5::']]) assert.equal(new Set(same.map(network)).size, 1, same[0]);

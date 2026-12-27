@@ -1,0 +1,27 @@
+# The team page on Render. The public demo has its own file in the main folder.
+# When you create the Blueprint, enter server/render.yaml as its path. Render then asks for the two secrets.
+services:
+  - type: web
+    name: infermizer-team
+    runtime: node
+    # The free plan sleeps after 15 minutes without a visitor and needs about a minute to wake up.
+    plan: free
+    region: singapore
+    buildCommand: npm ci --prefix server
+    startCommand: node server/web.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      - key: INFERMIZER_ADDRESS_HEADER
+        value: cf-connecting-ip
+      # The final address of the page, with https. Passkeys work only on this address.
+      - key: INFERMIZER_WEB_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: INFERMIZER_PSEUDONYM_KEY
+        sync: false

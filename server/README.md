@@ -6,7 +6,24 @@ People use it on a web page and sign in with a passkey. A trusted operator sets 
 
 **Protect the database address.** Anyone who has it can act as any tenant and any member, because the command line does not ask who you are. The separation of tenants protects against mistakes in code, not against someone who holds that address.
 
-## Set up
+## Quick setup
+
+This prepares an empty database, one company and its first owner.
+
+1. Create a project in Neon. Choose the region next to your web server. Copy the connection string of the owner role.
+2. Run this from the main folder. It asks for the connection string and does not show or save it.
+
+```sh
+npm ci --prefix server
+node server/setup.js --company "Example company" --owner you --origin https://team.example.com
+```
+
+3. Start the web server with the settings that it saved in `local-data/team.env`, or paste them into your host. [render.yaml](render.yaml) describes the server for Render.
+4. Open the sign-in link and create your passkey.
+
+The free plans of Neon and Render are enough for a trial. The free Render server sleeps after 15 minutes without a visitor and needs about a minute to wake up.
+
+## Set up by hand
 
 You need Node.js 22 or later.
 
@@ -58,7 +75,7 @@ npm start
 - **Sessions:** they end after 12 hours, or after 2 hours without use. A changed role or a removed member takes effect with the next request.
 - **Workspace:** the page opens the usual [workspace](../app.html) with the stored data. People appear as codes.
 
-Settings: `PORT` (8795), `HOST` (127.0.0.1) and `INFERMIZER_PROXY=1` if exactly one proxy in front adds the visitor's address to `X-Forwarded-For`. The server speaks plain HTTP, so put a proxy with HTTPS in front of it. Run one process only: a sign-in must finish on the process that began it.
+Settings: `PORT` (8795), `HOST` (127.0.0.1) and `INFERMIZER_ADDRESS_HEADER`, the header in which your proxy names the visitor: `cf-connecting-ip` behind Cloudflare or on Render, or `x-forwarded-for` behind a single proxy that adds the address at the end. It is needed to limit floods per visitor. Leave it out without a proxy. The server speaks plain HTTP, so put a proxy with HTTPS in front of it. Run one process only: a sign-in must finish on the process that began it.
 
 ## Use it
 

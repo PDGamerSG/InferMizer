@@ -6,7 +6,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { once } = require('node:events');
 const { createDemo } = require('./demo');
-const { limiter } = require('./limiter');
+const { limiter, visitor, headers } = require('./limiter');
 
 const root = path.join(__dirname, '..');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -32,17 +32,19 @@ function securityHeaders() {
   return url => Object.fromEntries(rules.filter(rule => rule.pattern.test(url)).flatMap(rule => rule.headers.map(({ key, value }) => [key.toLowerCase(), value])));
 }
 
-async function createServer({ origins = [], demo } = {}) {
+async function createServer({ origins = [], demo, addressHeader } = {}) {
+  if (addressHeader && !headers.includes(addressHeader)) throw new Error('ADDRESS_HEADER must be one of ' + headers.join(', '));
   demo ??= await createDemo({ log: message => console.error(message) });
   const files = pages(), secure = securityHeaders();
-  const reads = limiter(6000, 120), writes = limiter(300, 30);
+  // All visitors of a site that forwards to this one arrive from few addresses. So each address may
+  // send for many people, and the first forwarded address, which can be invented, gets a lower limit.
+  const pair = (most, address, person) => { const shared = limiter(most, address), own = limiter(Infinity, person); return req => own(req.headers['x-forwarded-for']?.split(',')[0].trim() || visitor(req)) && shared(visitor(req, addressHeader)); };
+  const reads = pair(6000, 1500, 120), writes = pair(300, 100, 30);
   const json = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(value)); };
 
   async function api(req, res, url) {
-    // The hosting proxy adds the address it saw at the end. Earlier entries can be invented by the visitor.
-    const address = req.headers['x-forwarded-for']?.split(',').at(-1).trim() || req.socket.remoteAddress;
     if (req.method === 'GET' && ['/api/live/state', '/api/live/pairs'].includes(url)) {
-      if (!reads(address)) return json(res, 429, { error: 'Too many requests. Wait a minute.' });
+      if (!reads(req)) return json(res, 429, { error: 'Too many requests. Wait a minute.' });
       if (url === '/api/live/state') return json(res, 200, await demo.state());
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-disposition': 'attachment; filename="sample-pairs.jsonl"' });
       return res.end(demo.pairs().map(pair => JSON.stringify(pair)).join('\n'));
@@ -50,7 +52,7 @@ async function createServer({ origins = [], demo } = {}) {
     if (req.method !== 'POST' || url !== '/api/live/act') return json(res, 404, { error: 'Not found' });
     const { origin } = req.headers;
     if (origin && !origins.includes(origin) && origin !== 'https://' + req.headers.host && origin !== 'http://' + req.headers.host) return json(res, 403, { error: 'Open the live page to use this' });
-    if (!writes(address)) return json(res, 429, { error: 'Too many actions. Wait a minute.' });
+    if (!writes(req)) return json(res, 429, { error: 'Too many actions. Wait a minute.' });
     let text = '';
     for await (const chunk of req) { text += chunk; if (text.length > 1000) return json(res, 413, { error: 'Too large' }); }
     let body;
@@ -81,7 +83,7 @@ async function createServer({ origins = [], demo } = {}) {
 
 if (require.main === module) {
   (async () => {
-    const app = await createServer({ origins: (process.env.PUBLIC_ORIGINS || '').split(',').filter(Boolean) });
+    const app = await createServer({ origins: (process.env.PUBLIC_ORIGINS || '').split(',').filter(Boolean), addressHeader: process.env.ADDRESS_HEADER });
     console.log('Listening on port ' + await app.listen(Number(process.env.PORT) || 8790, process.env.HOST || '127.0.0.1'));
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => app.close());
   })().catch(error => { console.error(error); process.exitCode = 1; });
