@@ -57,7 +57,7 @@ Unknown settings are errors.
 ## Check a real provider first
 
 ```sh
-node gateway/check.js gateway/check-sarvam.json
+node gateway/check.js gateway/check-sarvam.json --per-minute 12
 node gateway/check.js gateway/check-openai.json --max-usd 0.60
 ```
 
@@ -74,7 +74,7 @@ The command sends 48 invented support tickets through the gateway to one current
 [sarvam.json](sarvam.json) compares your current model with Sarvam 105B, which targets Indian languages. Replace the first provider and set `SARVAM_API_KEY`. On 28 December 2026 the gateway was tested against Sarvam's API with a real key: whole and streamed answers, fixed JSON forms, token counts and copies all worked. That test used a different first model from the same provider.
 
 - **Price:** a price can be in another currency. Set `currency`, `usdPerUnit` (the value of one unit in USD) and, for an offer, `until`. After that day the cost is unknown and cannot support a switch. Sarvam lists ₹10 and ₹25 per million tokens as an introductory price until the end of 2026, without GST. Check the [price list](https://docs.sarvam.ai/api/getting-started/pricing) and the exchange rate before you use the file.
-- **Reasoning:** this model reasons by default, and those tokens are charged as output. `settings` turns that off. It can set `reasoning_effort`, `max_tokens` and `temperature` for any model.
+- **Reasoning:** this model reasons by default, and those tokens are charged as output. `settings` asks it not to. In the real test, `null` did not stop it on written replies, although the documentation says so in one place. The files now use `"none"`, which it gives in another place and which **has not been tried yet**. The provider check shows the tokens spent on thinking and warns if they appear against the config.
 - **Languages:** the [judge](../judge/README.md) reports each script separately. If a task passes in English but fails in Devanagari, the failing result counts for the whole task. Hindi and Marathi share a script and are not told apart. Hindi written in Latin letters counts as Latin.
 - **Terms:** read the provider's rules on training, retention and use of outputs for testing before you send company data.
 
