@@ -51,3 +51,26 @@ Cached input and reasoning output are subsets of the respective totals. Missing 
 - Uses a fixed HTTPS destination and rejects redirects. Forwards the request body and successful JSON or SSE bodies unchanged, including tool calls. The proxy replaces request headers, strips upstream headers except content type, and substitutes generic errors.
 - Observes completed JSON responses or [response.completed events](https://developers.openai.com/api/reference/resources/responses/streaming-events#responsecompleted). No prompt, response content, ID or credentials are written to usage output. Malformed data, incomplete calls and individual events or JSON responses above 4 Mi characters can be omitted from measurements. Requests time out after ten minutes. This is not a billing ledger.
 - Run `node --test proxy/proxy.test.js` for simulated transport checks. These tests use no network or API credentials. Live Codex compatibility has not been verified.
+
+## Convert usage to a dashboard CSV
+
+Use one proxy instance per employee, team and task at a time. A shared instance assigns the same labels to every request, so it cannot distinguish users or workloads. Restart with new labels when switching tasks. The converter accepts one team per employee. Use labels of 1–80 characters with no surrounding whitespace, control characters or initial `=`, `+`, `-` or `@`.
+
+Create a private JSON file such as `local-data/rates.json` with your own rates in USD per million tokens. Use the exact model identifiers observed in the usage events. Each source model must specify a distinct, smaller candidate with its own rates. Here is the shape with fictional prices.
+
+```json
+{
+  "test-model": { "input": 2.5, "cachedInput": 1, "output": 8, "candidate": "small" },
+  "small": { "input": 1, "cachedInput": 0.5, "output": 3 }
+}
+```
+
+Save the proxy's stdout privately as `local-data/usage.ndjson`. After capture, run this conversion from the repository root. Use a fresh output filename to avoid overwriting an existing file.
+
+```sh
+node proxy/cost.js local-data/rates.json < local-data/usage.ndjson > local-data/usage.csv
+```
+
+The converter counts one request per line. Combine only non-overlapping logs. Each CSV row groups a UTC day, employee, task and current model. Costs use uncached input, cached input and output separately. Reasoning tokens are already included in output. Each group rounds once to six USD decimal places.
+
+The candidate estimate assumes the same token counts and cache hits as the original model. It excludes provider-specific extras and changes in behavior. Missing quality evidence produces zero checked, passed and critical counts. Add actual independent evaluation results before expecting any recommendations. The converter reads the whole input in memory, so split large logs by day.
