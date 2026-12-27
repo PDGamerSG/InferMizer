@@ -11,6 +11,7 @@ Open [app.html](app.html) from the local checkout in a browser. The workspace ru
 - [Store data for several teams](server/README.md) in Postgres, with an optional Neo4j graph. This part needs installed packages and has no web login yet.
 - [Run the local gateway](gateway/README.md) to compare models on real requests and switch one task gradually, with automatic rollback.
 - Watch the gateway work with invented models on the [live page](live.html), served by the [demo server](hosted/README.md).
+- [Read stored answers](pairs.html) from both models side by side, and compare their speed and cost.
 - [Grade written answers with a judge](judge/README.md), then [check the judge](judge.html) against your own labels.
 - [Score local paired results](evaluation/README.md) or [convert usage into daily costs](proxy/README.md). The optional proxy requires separate credentials for live API traffic.
 

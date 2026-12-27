@@ -7,6 +7,7 @@ InferMizer helps a team lead decide which recurring tasks can move to a smaller 
 - `index.html` explains the product and lets a visitor try the decision rule.
 - `app.html` is the workspace: recommendations, evidence, savings and people.
 - `compare.html` checks one pair of answers.
+- `pairs.html` reads a file of stored answer pairs: speed, cost and word differences. Its views in `src/pairs.js` do not depend on the page.
 - `live.html` shows a running gateway. It is the only page that uses the network, and its own security policy allows only requests to its own site.
 
 Shared rules live in `src/theme.css`. Page rules live in a stylesheet per page. Shared helpers are in `src/ui.js` and every chart is in `src/charts.js`.
