@@ -6,8 +6,9 @@ const path = require('node:path');
 const { once } = require('node:events');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { load, tokens, label } = require('./config');
-const { start, Failure } = require('./upstream');
-const { budget, readFile, writeFile } = require('./budget');
+const { start, Failure, empty } = require('./upstream');
+const { budget, readFile, writeFile, journal, forget } = require('./budget');
+const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
 const { shadow } = require('./shadow');
 const { routes, Refused } = require('./routes');
@@ -60,37 +61,59 @@ function readTags(headers) {
 // `onPair` receives every compared pair, for a program that runs the gateway inside itself.
 function createGateway(config, secrets, { random, now, onPair } = {}) {
   const file = name => path.join(config.dataDir, name);
-  const append = (name, value) => fs.appendFileSync(file(name), JSON.stringify(value) + '\n', { mode: 0o600 });
   const timeout = config.timeoutSeconds * 1000;
   fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   const counts = { requests: 0, failed: 0, fallbacks: 0, writeErrors: 0 };
+  let closing = false; // Stopping the gateway also cuts requests. That is no sign of a slow model.
   const quietly = work => { try { return work(); } catch { counts.writeErrors++; } };
+  const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
+  const targets = (current, candidate) => config.models.get(current)?.target + '\n' + config.models.get(candidate)?.target;
+  const addPair = journal(file('pairs.jsonl')), addEvent = journal(file('rollouts.jsonl'));
 
   const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())));
-  const cards = scorecards(readFile(file('scorecards.json'), []), config.policy);
-  const history = fs.existsSync(file('rollouts.jsonl'))
-    ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').slice(-200).flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
-  const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), random, now,
+  const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets);
+  const ledger = costs(readFile(file('costs.json'), []), targets);
+  const past = fs.existsSync(file('rollouts.jsonl'))
+    ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
+  const history = past.slice(-200);
+  const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), targets, random, now,
+    failed: () => { counts.writeErrors++; },
     save: state => writeFile(file('routes.json'), state),
     log(entry) {
-      append('rollouts.jsonl', entry);
+      addEvent(entry);
       history.push(entry);
       if (history.length > 200) history.shift();
     } });
-  live.check(config.models);
-  const copies = shadow({ settings: config.shadow, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
+  live.check(config.models, new Map(past.map(entry => [entry.id, entry.action])));
+
+  // Counters are saved once per second. A write that fails is tried again the next time.
+  const changed = new Set(), writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save };
+  let swept = '';
+  function maintain() {
+    live.retry();
+    for (const name of changed) quietly(() => { writeFile(file(name), writers[name]()); changed.delete(name); });
+    if (config.shadow.retentionDays && swept !== today()) {
+      swept = today();
+      quietly(() => forget(file('pairs.jsonl'), new Date(Date.parse(swept) - config.shadow.retentionDays * 86400000).toISOString().slice(0, 10)));
+    }
+  }
+  maintain();
+  const timer = setInterval(maintain, 1000);
+  timer.unref();
+  const copies = shadow({ settings: config.shadow, recheck: config.rollout.recheck, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
     onPair(pair) {
       cards.add(pair);
+      changed.add('scorecards.json');
+      quietly(() => live.compared(pair));
       onPair?.(pair);
-      quietly(() => writeFile(file('scorecards.json'), cards.save()));
-      if (config.shadow.storeAnswers) quietly(() => append('pairs.jsonl', pair));
+      if (config.shadow.storeAnswers) quietly(() => addPair(pair));
     } });
 
   // Returns { ok, answer } or { ok: false, error, sent }. Nothing is sent before the model has a usable reply.
-  async function deliver(model, body, res, signal, hideUsage) {
+  async function deliver(model, body, res, signal, hideUsage, needed) {
     let sent = false;
     try {
-      const reply = await start(model, body, { signal, timeout, hideUsage });
+      const reply = await start(model, body, { signal, timeout, hideUsage, needed });
       for await (const piece of reply.output()) {
         if (!sent) {
           res.writeHead(200, { 'content-type': reply.type, 'cache-control': 'no-store', 'x-infermizer-model': encodeURIComponent(model.name) });
@@ -115,31 +138,47 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
 
     const gone = new AbortController();
     res.once('close', () => { if (!res.writableFinished) gone.abort(); });
+    const wantsCopy = tags && req.headers['x-infermizer-shadow']?.trim().toLowerCase() !== 'off';
     const choice = tags && live.pick(tags, model.name);
-    const observe = (side, result) => { if (choice) quietly(() => live.record(choice, side, result)); };
-    let candidateFailed = false;
+    const observe = (side, result) => { if (choice && !closing) quietly(() => live.record(choice, side, result)); };
+    // Token counts of a stream arrive only on request. Ask for them, and hide the extra event from the user.
+    const ask = (target, needed) => {
+      const addUsage = tags && body.stream === true && !body.stream_options?.include_usage && target.provider.streamUsage;
+      return deliver(target, addUsage ? { ...body, stream_options: { ...body.stream_options, include_usage: true } } : body, res, gone.signal, addUsage, needed);
+    };
+    const pay = (served, { costMicros }) => {
+      if (!tags) return;
+      ledger.add({ task: tags.task, asked: model.name, served, costMicros, date: today() });
+      changed.add('costs.json');
+    };
+    let blame = '';
     if (choice?.candidate) {
-      const result = await deliver(config.models.get(choice.candidate), body, res, gone.signal, false);
-      if (gone.signal.aborted) return;
-      if (result.ok) return observe('candidate', { ok: true, milliseconds: result.answer.milliseconds });
+      const result = await ask(config.models.get(choice.candidate), true);
+      // Leaving before the first word is a sign of a slow answer. It counts for both models alike.
+      if (gone.signal.aborted) return result.sent ? undefined : observe('candidate', { ok: false });
+      if (result.ok) {
+        pay(choice.candidate, result.answer);
+        observe('candidate', { ok: !empty(result.answer), milliseconds: result.answer.milliseconds });
+        if (choice.complete && wantsCopy && copies.sampleBack(body)) copies.enqueue({ tags, body, model: model.name, candidate: choice.candidate, answer: result.answer });
+        return;
+      }
       if (result.sent) {
         counts.failed++;
         observe('candidate', { ok: false });
         return res.destroy(); // A cut answer must not look complete.
       }
       counts.fallbacks++;
-      candidateFailed = true;
+      // A client can cause these with a bad request, so they prove nothing about the model.
+      if (![400, 413, 422].includes(result.error.status)) blame = result.error.reason;
     }
 
-    const sampled = tags && !choice?.candidate && req.headers['x-infermizer-shadow']?.trim().toLowerCase() !== 'off' && copies.sample(model.name, body);
-    // Token counts of a stream arrive only on request. Ask for them, and hide the extra event from the user.
-    const addUsage = sampled && body.stream === true && !body.stream_options?.include_usage && model.provider.streamUsage;
-    const request = addUsage ? { ...body, stream_options: { ...body.stream_options, include_usage: true } } : body;
-    const result = await deliver(model, request, res, gone.signal, addUsage);
-    if (gone.signal.aborted) return;
+    const sampled = wantsCopy && !choice?.candidate && copies.sample(model.name, body);
+    const result = await ask(model);
+    if (gone.signal.aborted) return result.sent || choice?.candidate ? undefined : observe('current', { ok: false });
     if (result.ok) {
+      pay(model.name, result.answer);
       // The candidate is blamed only when the current model could answer the same request.
-      if (candidateFailed) observe('candidate', { ok: false });
+      if (blame && !(blame === 'Empty answer' && empty(result.answer))) observe('candidate', { ok: false });
       observe('current', { ok: true, milliseconds: result.answer.milliseconds });
       if (sampled) copies.enqueue({ tags, body, model: model.name, answer: result.answer });
       return;
@@ -155,11 +194,11 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
 
   async function admin(req, res, url) {
     if (req.method === 'GET') {
-      if (url === '/api/status') return send(res, 200, { ...counts, shadow: copies.status(), budget: spend.status(), routes: live.list() });
+      if (url === '/api/status') return send(res, 200, { ...counts, shadow: copies.status(), budget: spend.status(), routes: live.list(), costs: ledger.list() });
       if (url === '/api/scorecards') return send(res, 200, { scorecards: cards.list() });
-      if (url === '/api/rollouts') return send(res, 200, { rollouts: history });
+      if (url === '/api/rollouts') return send(res, 200, { rollouts: [...history, ...live.unwritten()] });
     }
-    const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply };
+    const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply, '/api/clear': live.clear };
     if (req.method !== 'POST' || !Object.hasOwn(actions, url)) throw new Refused('Unsupported route', 404);
     const body = await readJSON(req, maxAdmin);
     const { task, current, candidate, override, split, reason } = body;
@@ -178,9 +217,10 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
       const port = server.address()?.port;
       // A web page cannot reach the gateway: it sends an Origin header, a foreign Host, or has no token.
       if (!['127.0.0.1:' + port, 'localhost:' + port].includes(req.headers.host) || req.headers.origin !== undefined) throw new Refused('Local programs only', 403);
-      const url = req.url.split('?')[0], isAdmin = url.startsWith('/api/');
-      if (!isAdmin && (url !== '/v1/chat/completions' || req.method !== 'POST')) throw new Refused('Unsupported route', 404);
+      const url = req.url.split('?')[0], isAdmin = url.startsWith('/api/'), isList = url === '/v1/models' && req.method === 'GET';
+      if (!isAdmin && !isList && (url !== '/v1/chat/completions' || req.method !== 'POST')) throw new Refused('Unsupported route', 404);
       if (!matches(req.headers.authorization, isAdmin ? secrets.admin : secrets.client)) throw new Refused('Invalid gateway token', 401);
+      if (isList) return send(res, 200, { object: 'list', data: [...config.models.keys()].map(id => ({ id, object: 'model', owned_by: 'infermizer' })) });
       await (isAdmin ? admin(req, res, url) : chat(req, res));
     } catch (error) {
       if (error instanceof Refused) fail(res, error.status, error.message, error.status === 413 ? { connection: 'close' } : {});
@@ -189,7 +229,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   });
   return { server, settled: copies.settled,
     async listen() { server.listen(config.port, '127.0.0.1'); await once(server, 'listening'); return server.address().port; },
-    async close() { copies.stop(); server.close(); server.closeAllConnections(); await copies.settled(); } };
+    async close() { closing = true; copies.stop(); server.close(); server.closeAllConnections(); await copies.settled(); clearInterval(timer); maintain(); } };
 }
 
 if (require.main === module) {

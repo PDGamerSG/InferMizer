@@ -28,24 +28,28 @@ Point an OpenAI-compatible client at `http://127.0.0.1:8788/v1`, with the gatewa
 | `x-infermizer-employee`, `x-infermizer-team`, `x-infermizer-task` | Labels of up to 80 characters. Send all three or none. Use pseudonyms. Percent-encode text that is not plain English letters. |
 | `x-infermizer-shadow: off` | Do not copy this request. |
 
-Requests without labels are only forwarded. The reply header `x-infermizer-model` names the model that answered.
+Requests without labels are only forwarded. The reply header `x-infermizer-model` names the model that answered. `GET /v1/models` lists the configured names.
 
 ## Settings
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `timeoutSeconds` | 120 | Longest silence from a provider |
-| `providers.*.streamUsage` | true | Ask for token counts on copied streams. Turn it off if the provider rejects `stream_options`. |
+| `timeoutSeconds` | 120 | Longest wait for a whole reply, for the first part of a stream, and between its parts. Comments that only keep a connection open do not count. |
+| `providers.*.streamUsage` | true | Ask for token counts on labelled streams. Turn it off if the provider rejects `stream_options`. |
+| `models.*.price.attachment` | none | Highest cost of one image, audio clip or file. Without it, requests with attachments are not copied. |
 | `shadow.sample` | 0.1 | Share of labelled requests to copy |
 | `shadow.candidates` | none | Models to compare with each current model |
 | `shadow.workers`, `shadow.queue` | 4, 200 | Limits on copies in progress and waiting. Extra copies are dropped. |
 | `shadow.dailyCapUsd` | 5 | Limit on the cost of copies per UTC day |
 | `shadow.storeAnswers` | false | Save prompts and answers to `pairs.jsonl` for review |
+| `shadow.retentionDays` | 0 | Delete stored pairs after this many days. 0 keeps them. |
 | `rollout.steps` | 10, 25, 50, 100% | Shares of a gradual switch |
 | `rollout.requests`, `rollout.stepSeconds` | 50, 60 | Least traffic and time for each step |
 | `rollout.errorRate`, `rollout.latencyRatio` | 0.05, 1.5 | Limits for the smaller model. A ratio of 0 turns the time limit off. |
 | `rollout.split` | sticky | `sticky` keeps each person on one model. `random` decides per request. |
-| `policy` | 40 checks, 90% | Evidence needed for a promotion |
+| `rollout.recheck` | 0.02 | Share of requests that also go to the old model after a complete switch, to notice worse answers |
+| `policy.minimum`, `policy.threshold` | 40, 0.9 | Evidence needed for a promotion |
+| `policy.evidenceDays` | 30 | Supplied evidence counts for this long |
 
 Unknown settings are errors.
 
@@ -58,16 +62,29 @@ Unknown settings are errors.
 - **Languages:** the [judge](../judge/README.md) reports each script separately. If a task passes in English but fails in Devanagari, the failing result counts for the whole task. Hindi and Marathi share a script and are not told apart. Hindi written in Latin letters counts as Latin.
 - **Terms:** read the provider's rules on training, retention and use of outputs for testing before you send company data.
 
+## Control it
+
+Set `INFERMIZER_ADMIN_TOKEN`, then use the command line:
+
+```sh
+node gateway/ctl.js status
+node gateway/ctl.js promote --task "Ticket routing" --current large --candidate small
+node gateway/ctl.js rollback --task "Ticket routing" --current large
+```
+
+`status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. The cost of copies is shown separately. Use `--help` for the other commands.
+
 ## Control API
 
 Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/status` | Counters, copy spend and active routes |
+| `GET /api/status` | Counters, copy spend, active routes, live cost and savings |
 | `GET /api/scorecards` | Automatic results per task and model pair |
 | `GET /api/rollouts` | The last 200 log entries |
 | `POST /api/evidence` | `{task, current, candidate, cost, candidateCost, checked, passed, critical}`, with costs in USD micros |
+| `POST /api/clear` | `{task, current, candidate, reason}`. Accepts that a critical failure is solved and deletes the old evidence. |
 | `POST /api/promote` | `{task, current, candidate}`, with optional `evidence`, `override` (a reason) and `split` |
 | `POST /api/rollback` | `{task, current}`, with an optional `reason` |
 
@@ -76,19 +93,29 @@ A promotion needs evidence that passes the same rule as the dashboard. An `overr
 ## How it decides
 
 - Automatic checks see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
-- If the smaller model fails before it sends anything, the current model answers instead. The failure counts only if the current model could answer.
+- The same question asked again is one check, even with other spaces or capital letters.
+- A critical failure stays until an operator clears it. Newer good results do not undo it.
+- Results belong to a provider address and model ID. If you change what a model name means, its evidence is discarded and its switch ends.
+- A copy refused with status 401, 403 or 404 is a setup problem. It appears in the status and does not count as a bad answer.
+- If the smaller model fails or has nothing to say before it sends anything, the current model answers instead. The failure counts only if the current model could answer. Status 400, 413 and 422 never count, because a client can cause them.
+- Someone who leaves before the first word counts as an error of the model they waited for.
+- At the last step the current model has no traffic, so its last measured response time stays the reference.
+- After a complete switch, `rollout.recheck` sends some requests to the old model as well. If the newest answers clearly fail more often than the policy allows, traffic goes back.
 - Each result on live traffic is judged at once. A step moves on after enough healthy requests and time.
 
 ## Files
 
-Everything is in `dataDir`: `budget.json`, `scorecards.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted and is never deleted for you.
+Everything is in `dataDir`: `budget.json`, `scorecards.json`, `costs.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted. Set `shadow.retentionDays` to delete old pairs.
+
+If the disk is full, traffic still moves back at once. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved.
 
 ## Limits
 
 - Only chat completions are supported. The gateway accepts connections from this computer only.
 - Labels come from the application and are not verified.
-- Once a person's traffic moves to the smaller model, those requests are no longer compared. At 100%, only errors and response times are watched. Keep supplying evidence.
+- During a switch, requests that the smaller model answers are not compared. After it, only a small sample is.
+- Automatic checks cannot grade free text, so a worse text after a switch is noticed only through supplied evidence. The status shows how many checks have no grade.
 - The daily cap covers copies, not live traffic. It assumes at most 4,096 output tokens when a request sets no limit.
 - A stream that breaks after it has started cannot fall back. The connection is closed, so the application sees an error.
-- Run one gateway per data folder. Live counts start again after a restart. Saved routes and spend remain.
+- Run one gateway per data folder. Live counts start again after a restart. Saved routes and spend remain. A crash can lose the last second of scorecards and costs.
 - A sticky split is uneven when few people use a task.

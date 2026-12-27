@@ -1,0 +1,60 @@
+'use strict';
+
+// Controls a running gateway on this computer. The admin token comes from the environment.
+const fs = require('node:fs');
+const { parseArgs } = require('node:util');
+
+const help = `Usage: node gateway/ctl.js COMMAND [options]
+
+  status                                   Spend, copies, active switches and measured savings
+  scorecards                               Automatic results for each task
+  log                                      The last switches and rollbacks
+  promote  --task --current --candidate    Start a gradual switch. Add --override REASON to skip the rule
+  rollback --task --current                Send all traffic back. Add --reason TEXT
+  evidence --file FILE                     Send reviewed results from a JSON file
+  clear    --task --current --candidate --reason   Accept that a critical failure is solved
+
+Set INFERMIZER_ADMIN_TOKEN. Use --port if the gateway does not use 8788, and --json for the full reply.
+`;
+
+const usd = micros => (micros < 0 ? '-$' : '$') + (Math.abs(micros) / 1e6).toFixed(4);
+const share = value => Math.round(value * 100) + '%';
+
+const views = {
+  status: ({ requests, failed, fallbacks, writeErrors, shadow, budget, routes, costs }) => [
+    `${requests} requests, ${failed} failed, ${fallbacks} answered by the current model after a failure`,
+    `Copies: ${shadow.completed} compared, ${usd(budget.spentMicros)} of ${usd(budget.capMicros)} spent today`,
+    ...(shadow.setupErrors ? [`Check the setup: ${shadow.setupErrors} copies refused, last ${shadow.problem}`] : []),
+    ...(writeErrors ? [`Check the disk: ${writeErrors} failed writes`] : []),
+    ...routes.map(route => `${route.task}: ${share(route.share)} on ${route.candidate} instead of ${route.current}, ${route.state}. ${route.note ?? ''}`.trim()),
+    ...costs.filter(row => row.savingMicros !== undefined).map(row => `${row.task}: ${row.requests} answers from ${row.served} cost ${usd(row.costMicros)}, ` +
+      (row.savingMicros === null ? 'saving not known yet' : row.savingMicros < 0 ? usd(-row.savingMicros) + ' more than ' + row.asked : usd(row.savingMicros) + ' less than ' + row.asked))],
+  scorecards: ({ scorecards }) => scorecards.map(card => `${card.task}, ${card.current} to ${card.candidate}: ${card.passed} of ${card.pairs} passed, ${card.unscored} not graded. ${card.status}`),
+  log: ({ rollouts }) => rollouts.map(entry => `${entry.at}  ${entry.action} ${share(entry.share)}  ${entry.task}  ${entry.override ?? entry.reason ?? entry.evidence}`)
+};
+
+async function main(args, { env = process.env, print = console.log } = {}) {
+  const { values, positionals: [command] } = parseArgs({ args, allowPositionals: true, options: { help: { type: 'boolean' }, json: { type: 'boolean' }, port: { type: 'string', default: '8788' },
+    ...Object.fromEntries(['task', 'current', 'candidate', 'override', 'reason', 'split', 'file'].map(name => [name, { type: 'string' }])) } });
+  if (values.help || !command) return print(help);
+  const { help: _, json, port, file, ...fields } = values;
+  const change = ['promote', 'rollback', 'evidence', 'clear'].includes(command);
+  if (!change && !Object.hasOwn(views, command)) throw new Error('Unknown command. Use --help');
+  if (!/^\d{1,5}$/.test(port)) throw new Error('--port must be a number');
+  if (!env.INFERMIZER_ADMIN_TOKEN) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
+  if (command === 'evidence' && !file) throw new Error('Give --file');
+  const body = change && JSON.stringify(file ? { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...fields } : fields);
+  let response;
+  try {
+    response = await fetch(`http://127.0.0.1:${port}/api/${command === 'log' ? 'rollouts' : command}`, { method: change ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { authorization: 'Bearer ' + env.INFERMIZER_ADMIN_TOKEN, ...(change && { 'content-type': 'application/json' }) }, ...(change && { body }) });
+  } catch { throw new Error('No gateway answers on port ' + port); }
+  const reply = await response.json();
+  if (!response.ok) throw new Error(reply.error?.message ?? 'Status ' + response.status);
+  if (json) return print(JSON.stringify(reply, null, 2));
+  if (!change) return print(views[command](reply).join('\n') || 'Nothing yet');
+  print(command === 'promote' ? `Started at ${share(reply.share)}` : command === 'rollback' ? 'Rolled back. All traffic uses the current model' : 'Saved. Status: ' + reply.status);
+}
+
+if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+module.exports = { main };
