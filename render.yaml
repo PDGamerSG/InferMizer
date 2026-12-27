@@ -1,0 +1,19 @@
+# One web service for the public site and its live demo. The demo needs no key and calls no model provider.
+services:
+  - type: web
+    name: infermizer
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: node --version
+    startCommand: node hosted/index.js
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      # Sites that may send button presses through their own address, separated by commas.
+      - key: PUBLIC_ORIGINS
+        value: https://infermizer.pallabdas.me

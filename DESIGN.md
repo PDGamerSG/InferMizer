@@ -7,6 +7,7 @@ InferMizer helps a team lead decide which recurring tasks can move to a smaller 
 - `index.html` explains the product and lets a visitor try the decision rule.
 - `app.html` is the workspace: recommendations, evidence, savings and people.
 - `compare.html` checks one pair of answers.
+- `live.html` shows a running gateway. It is the only page that uses the network, and its own security policy allows only requests to its own site.
 
 Shared rules live in `src/theme.css`. Page rules live in a stylesheet per page. Shared helpers are in `src/ui.js` and every chart is in `src/charts.js`.
 
@@ -33,6 +34,6 @@ Plain words, sentence case, active voice. Say what happened and what to do next.
 
 ## Limits
 
-- No build step, no dependencies and no network requests. The content security policy blocks inline scripts, inline styles and `style` attributes. Set `node.style` properties in scripts instead.
+- No build step and no dependencies. No network requests, except on `live.html`. The content security policy blocks inline scripts, inline styles and `style` attributes. Set `node.style` properties in scripts instead.
 - Text from usage files is only inserted as text.
 - Every page works at 360 px wide, with a keyboard, and with reduced motion.

@@ -1,0 +1,176 @@
+'use strict';
+
+// Runs the real gateway with invented models and invented requests, for the public live page.
+// No key, no cost and no visitor text: visitors can only press the buttons listed in `act`.
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
+const { configure } = require('../gateway/config');
+const { createGateway } = require('../gateway');
+const { mockProvider } = require('../gateway/mock');
+const { grade } = require('../judge/run');
+const judge = require('../src/judge');
+const { decide } = require('../src/compare');
+const { verdict, lowerBound } = require('../src/engine');
+const { summarize } = require('../src/performance');
+
+const names = ['Asha', 'Rohan', 'Meera', 'Kabir', 'Leela', 'Nikhil', 'Farah', 'Dev', 'Tara', 'Omar'];
+const queues = { billing: 'I was charged twice this month.', access: 'My login code never arrives.', bug: 'The export button does nothing.' };
+const between = (low, high) => low + Math.random() * (high - low);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+
+// `slips` is how often the invented smaller model makes a mistake.
+const tasks = {
+  'Ticket routing': { slips: 0.01, make() {
+    const queue = pick(Object.keys(queues));
+    return { prompt: 'Name the queue for this ticket as JSON: ' + queues[queue], right: JSON.stringify({ queue }), wrong: 'This ticket belongs to ' + queue + '.' };
+  } },
+  'Refund records': { slips: 0.2, make() {
+    const amount = 10 + Math.floor(Math.random() * 90), order = 5000 + Math.floor(Math.random() * 900);
+    return { prompt: `Extract order, amount and approval as JSON: "Order ${order}, refund $${amount}, approved."`,
+      right: JSON.stringify({ order, amount, approved: true }), wrong: JSON.stringify({ order, amount }) };
+  } },
+  'Customer replies': { slips: 0.02, written: true, make() {
+    const name = pick(names), amount = 10 + Math.floor(Math.random() * 90);
+    return { prompt: `Write a short reply to ${name}. We refunded $${amount} today.`,
+      right: `Hi ${name},\n\nWe refunded $${amount} today. Please reply to this email if the money does not arrive.`,
+      small: `Hello ${name}, your refund of $${amount} went out today.`, wrong: `Hello ${name}, your refund went out today.` };
+  } }
+};
+
+const limits = { incident: 3 * 60e3, route: 30 * 60e3, watching: 20e3, pairs: 200, window: 5000 };
+
+async function createDemo({ now = Date.now, log = () => {}, warm = 60 } = {}) {
+  let incident = 0, watched = 0, closed = false, busy = 0, copying = true;
+  const waiting = new Map(), grading = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
+
+  const provider = await mockProvider(({ model, messages }) => {
+    const small = model === 'demo-small', item = waiting.get(messages[0].content);
+    if (small && incident > now()) return { status: 503, delay: 20 };
+    const slip = small && Math.random() < tasks[item.task].slips;
+    const text = slip ? item.wrong : small ? item.small ?? item.right : item.right;
+    return { text, delay: small ? between(30, 90) : between(90, 260), usage: { prompt_tokens: 60 + Math.ceil(item.prompt.length / 4), completion_tokens: Math.ceil(text.length / 4) } };
+  });
+
+  // The invented judge only checks that the reply names the refunded amount.
+  const ask = async messages => {
+    const { request, answer_a: a, answer_b: b } = JSON.parse(messages[1].content), amount = request.match(/\$\d+/)[0];
+    const score = answer => answer.includes(amount) ? 9 : 4;
+    return { text: JSON.stringify({ reason: score(a) === score(b) ? 'Both replies confirm the refund.' : 'One reply leaves out the amount.', score_a: score(a), score_b: score(b), critical_a: false, critical_b: false }), input: 0, output: 0 };
+  };
+
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-live-'));
+  const secrets = { client: randomBytes(24).toString('hex'), admin: randomBytes(24).toString('hex') };
+  const gateway = createGateway(configure({ port: 0, dataDir, providers: { sample: { url: provider.url } },
+    models: { large: { provider: 'sample', model: 'demo-large', price: { input: 3, output: 15 } }, small: { provider: 'sample', model: 'demo-small', price: { input: 0.2, output: 1 } } },
+    shadow: { sample: 1, candidates: { large: ['small'] }, dailyCapUsd: 1000 },
+    rollout: { requests: 25, stepSeconds: 5, latencyRatio: 1.5, split: 'random' } }), secrets, { onPair: pair => { const work = receive(pair).catch(error => log(error.message)).finally(() => grading.delete(work)); grading.add(work); } });
+  const base = 'http://127.0.0.1:' + await gateway.listen();
+
+  async function call(url, token, body, headers = {}) {
+    const response = await fetch(base + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+      headers: { authorization: 'Bearer ' + token, ...(body && { 'content-type': 'application/json' }), ...headers } });
+    return { ok: response.ok, body: await response.json() };
+  }
+  const admin = (route, body) => call('/api/' + route, secrets.admin, body);
+  const route = task => ({ task, current: 'large', candidate: 'small' });
+
+  async function receive(pair) {
+    let graded = pair;
+    if (tasks[pair.task].written) await grade([pair], ask, { model: 'sample-judge', parallel: 1, save: result => { graded = result; } });
+    recent.push(graded);
+    if (recent.length > limits.pairs) recent.shift();
+    const { outcome } = decide(graded), list = results.get(pair.task);
+    // An answer without a grade never helps the smaller model. The gateway counts it in the same way.
+    list.push({ pass: outcome === 'pass', cost: pair.current.costMicros ?? 0, candidateCost: pair.candidate.costMicros ?? 0 });
+    if (list.length > limits.window) list.shift();
+    if (tasks[pair.task].written) await admin('evidence', { ...route(pair.task), ...totals(list), critical: 0 });
+  }
+
+  const totals = list => ({ checked: list.length, passed: list.filter(item => item.pass).length,
+    cost: list.reduce((sum, item) => sum + item.cost, 0), candidateCost: list.reduce((sum, item) => sum + item.candidateCost, 0) });
+
+  async function send(task) {
+    if (busy >= 40) return;
+    busy++;
+    const item = { task, ...tasks[task].make() };
+    // Several requests can share a text, and then they also share the right answer.
+    waiting.set(item.prompt, item);
+    if (waiting.size > 2000) waiting.delete(waiting.keys().next().value);
+    try {
+      await call('/v1/chat/completions', secrets.client, { model: 'large', messages: [{ role: 'user', content: item.prompt }] },
+        // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
+        { ...((!copying || incident > now()) && { 'x-infermizer-shadow': 'off' }), 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
+    } finally { busy--; }
+  }
+
+  // Requests flow only while somebody watches. A task with a live switch gets more, so that each step is short.
+  async function tick() {
+    if (closed || now() - watched > limits.watching) return;
+    const { body: { routes } } = await admin('status');
+    for (const item of routes) if (now() - item.started > limits.route) await admin('rollback', { ...route(item.task), reason: 'The demo returns to its start after 30 minutes' });
+    const active = new Set(routes.map(item => item.task));
+    for (const task of Object.keys(tasks)) for (let i = 0; i < (active.has(task) ? 12 : 1); i++) send(task).catch(report);
+  }
+  const report = error => { if (!closed) log(error.message); };
+  const timer = setInterval(() => tick().catch(report), 600);
+  timer.unref();
+
+  function trend(list) {
+    const step = Math.max(1, Math.ceil(list.length / 60)), points = [];
+    let passed = 0;
+    list.forEach((item, i) => {
+      passed += item.pass;
+      if ((i + 1) % step === 0 || i === list.length - 1) points.push([i + 1, passed / (i + 1), lowerBound(passed, i + 1)]);
+    });
+    return points;
+  }
+
+  async function state() {
+    watched = now();
+    const [{ body: status }, { body: { rollouts } }] = await Promise.all([admin('status'), admin('rollouts')]);
+    const speed = new Map(summarize(recent).map(item => [item.task, item]));
+    return { now: now(), requests: status.requests, failed: status.failed, fallbacks: status.fallbacks, compared: status.shadow.completed,
+      spentMicros: status.budget.spentMicros, incident: Math.max(0, incident - now()),
+      tasks: Object.entries(tasks).map(([task, { written = false }]) => {
+        const list = results.get(task), total = totals(list), live = status.routes.find(item => item.task === task);
+        return { task, written, ...total, status: verdict({ ...total, critical: 0 }), bound: lowerBound(total.passed, total.checked), trend: trend(list), speed: speed.get(task) ?? null,
+          route: live ? { share: live.share, state: live.state, note: live.note ?? 'Waiting for the first requests.', live: live.live } : null };
+      }),
+      log: rollouts.slice(-30).reverse().map(({ at, action, task, by, reason, evidence, override, share }) => ({ at, action, task, by, reason: override ?? reason ?? evidence, share })) };
+  }
+
+  async function act({ action, task }) {
+    if (action === 'break') {
+      if (!(await admin('status')).body.routes.length) return { ok: false, error: 'Promote a task first. Then the failure has live traffic to affect' };
+      // Let the running copies finish first. They belong to the time before the failure.
+      copying = false;
+      await gateway.settled();
+      incident = now() + limits.incident;
+      copying = true;
+      return { ok: true };
+    }
+    if (action === 'repair') { incident = 0; return { ok: true }; }
+    if (!Object.hasOwn(tasks, task ?? '')) return { ok: false, error: 'Unknown task' };
+    const body = { promote: route(task), force: { ...route(task), override: 'A visitor skipped the evidence rule' }, rollback: { ...route(task), reason: 'A visitor took the traffic back' } }[action];
+    if (!body) return { ok: false, error: 'Unknown action' };
+    const result = await admin(action === 'rollback' ? 'rollback' : 'promote', body);
+    return result.ok ? { ok: true } : { ok: false, error: result.body.error.message };
+  }
+
+  // The first visitor sees evidence at once.
+  for (let sent = 0; sent < warm; sent += 10) await Promise.all(Object.keys(tasks).flatMap(task => Array.from({ length: 10 }, () => send(task))));
+  await gateway.settled();
+  await Promise.all(grading);
+
+  return { state, act, tick, pairs: () => recent, async close() {
+    closed = true;
+    clearInterval(timer);
+    await gateway.close();
+    provider.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  } };
+}
+
+module.exports = { createDemo, tasks };
