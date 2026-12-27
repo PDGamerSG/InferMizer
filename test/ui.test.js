@@ -23,7 +23,7 @@ for (const page of readdirSync(root).filter(name => name.endsWith('.html'))) {
     assert.doesNotMatch(html, /\sstyle=|\son[a-z]+=|<style/i);
     assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/i);
     for (const [, target] of html.matchAll(/(?:src|href)="([^"#]+)[^"]*"/g)) {
-      if (/^https:/.test(target)) continue;
+      if (/^(https:|api\/)/.test(target)) continue; // The demo server answers api/ addresses.
       assert.doesNotThrow(() => readFileSync(join(root, target.split('?')[0])), target + ' is missing');
     }
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(match => match[1]);

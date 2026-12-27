@@ -57,7 +57,8 @@ function readTags(headers) {
   }));
 }
 
-function createGateway(config, secrets, { random, now } = {}) {
+// `onPair` receives every compared pair, for a program that runs the gateway inside itself.
+function createGateway(config, secrets, { random, now, onPair } = {}) {
   const file = name => path.join(config.dataDir, name);
   const append = (name, value) => fs.appendFileSync(file(name), JSON.stringify(value) + '\n', { mode: 0o600 });
   const timeout = config.timeoutSeconds * 1000;
@@ -80,6 +81,7 @@ function createGateway(config, secrets, { random, now } = {}) {
   const copies = shadow({ settings: config.shadow, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
     onPair(pair) {
       cards.add(pair);
+      onPair?.(pair);
       quietly(() => writeFile(file('scorecards.json'), cards.save()));
       if (config.shadow.storeAnswers) quietly(() => append('pairs.jsonl', pair));
     } });

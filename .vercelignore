@@ -9,3 +9,5 @@ docs/
 DESIGN.md
 judge/
 gateway/
+hosted/
+render.yaml

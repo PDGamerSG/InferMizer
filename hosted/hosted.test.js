@@ -1,0 +1,66 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createServer, limiter } = require('./index');
+
+const later = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+
+test('serve only the public pages, with their security headers', async () => {
+  const demo = { state: async () => ({}), act: async () => ({ ok: true }), pairs: () => [{ id: 'a' }, { id: 'b' }], close() {} };
+  const app = await createServer({ demo, origins: ['https://site.example'] });
+  const base = 'http://127.0.0.1:' + await app.listen();
+  try {
+    for (const url of ['/', '/app.html', '/src/engine.js', '/assets/icon.svg', '/healthz']) assert.equal((await fetch(base + url)).status, 200, url);
+    for (const url of ['/gateway/index.js', '/package.json', '/src', '/hosted/index.js', '/..%2fpackage.json', '/render.yaml', '/api/status', '/__proto__']) assert.equal((await fetch(base + url)).status, 404, url);
+    const policy = async url => (await fetch(base + url)).headers.get('content-security-policy');
+    assert.doesNotMatch(await policy('/app.html'), /connect-src/);
+    assert.match(await policy('/live.html'), /connect-src 'self'/);
+    assert.equal(await (await fetch(base + '/api/live/pairs')).text(), '{"id":"a"}\n{"id":"b"}');
+
+    const act = (body, headers) => fetch(base + '/api/live/act', { method: 'POST', body, headers }).then(response => response.status);
+    assert.equal(await act('{"action":"break"}'), 200);
+    assert.equal(await act('{"action":"break"}', { origin: base }), 200);
+    assert.equal(await act('{"action":"break"}', { origin: 'https://site.example' }), 200);
+    assert.equal(await act('{"action":"break"}', { origin: 'https://other.example' }), 403);
+    assert.equal(await act('not json'), 400);
+    assert.equal(await act('null'), 400);
+    assert.equal(await act('x'.repeat(2000)), 413);
+    let last;
+    for (let i = 0; i < 40; i++) last = await act('{}');
+    assert.equal(last, 429);
+  } finally { await app.close(); }
+});
+
+test('the limits apply per address and in total, and end after a minute', () => {
+  let time = 0;
+  const allow = limiter(3, 2, () => time);
+  assert.deepEqual(['a', 'a', 'a', 'b', 'c'].map(allow), [true, true, false, true, false]);
+  time = 60000;
+  assert.equal(allow('a'), true);
+});
+
+test('a visitor sees a refusal, a switch and an automatic rollback', { timeout: 60000 }, async () => {
+  const app = await createServer();
+  try {
+    const { demo } = app;
+    const find = async name => (await demo.state()).tasks.find(item => item.task === name);
+    assert.deepEqual((await demo.state()).tasks.map(item => item.checked), [60, 60, 60]);
+    assert.equal((await demo.act({ action: 'break' })).ok, false, 'nothing live can fail yet');
+    assert.match((await demo.act({ action: 'promote', task: 'Refund records' })).error, /Not enough evidence/);
+    for (const bad of [{ action: 'promote', task: 'constructor' }, { action: 'erase', task: 'Ticket routing' }, {}]) assert.equal((await demo.act(bad)).ok, false);
+
+    assert.equal((await demo.act({ action: 'force', task: 'Ticket routing' })).ok, true);
+    assert.equal((await find('Ticket routing')).route.share, 0.1);
+    const before = (await find('Ticket routing')).passed;
+    assert.equal((await demo.act({ action: 'break' })).ok, true);
+    while ((await find('Ticket routing')).route) { await demo.tick(); await later(50); }
+    const { log, tasks, failed } = await demo.state(), item = tasks.find(row => row.task === 'Ticket routing');
+    assert.deepEqual([log[0].action, log[0].by, failed], ['roll back', 'guard', 0]);
+    // Copies stop during the incident, so nothing from it enters the evidence.
+    assert.ok(item.passed >= before && item.checked - item.passed <= 5);
+    assert.equal((await demo.act({ action: 'repair' })).ok, true);
+    assert.equal((await demo.state()).incident, 0);
+    assert.ok(demo.pairs().some(pair => pair.review && pair.judge.model === 'sample-judge'));
+  } finally { await app.close(); }
+});
