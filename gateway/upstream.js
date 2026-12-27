@@ -52,7 +52,8 @@ function collector() {
 }
 
 /** USD micros. A price in USD per million tokens is also micros per token. */
-function cost({ input, output, cached = 0 }, price) {
+function cost({ input, output, cached = 0 }, price, today = new Date().toISOString().slice(0, 10)) {
+  if (price.until && today > price.until) return null; // An expired price says nothing about the cost now.
   if (input === null || output === null || cached > input) return null;
   return Math.ceil((input - cached) * price.input + cached * (price.cachedInput ?? price.input) + output * price.output - 1e-9);
 }
@@ -124,7 +125,7 @@ async function start(model, body, { signal, timeout, hideUsage = false }) {
   try {
     response = await fetch(model.provider.url + '/chat/completions', { method: 'POST', redirect: 'error', signal: combined,
       headers: { 'content-type': 'application/json', ...(model.provider.key && { authorization: 'Bearer ' + model.provider.key }) },
-      body: JSON.stringify({ ...body, model: model.upstream }) });
+      body: JSON.stringify({ ...body, ...model.settings, model: model.upstream }) });
     if (!response.ok) {
       const { status } = response;
       // The user's own mistakes come back with the provider's explanation. A rejected key is

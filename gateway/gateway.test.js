@@ -198,6 +198,18 @@ test('a user who leaves is not an error and starts no copy', async t => {
   assert.equal(g.provider.seen.length, 1);
 });
 
+test('a price list in rupees is converted, and an expired price is unknown', () => {
+  const { models } = configure({ providers:{ p:{ url:'https://api.example.com/v2' } },
+    models:{ indic:{ provider:'p', price:{ input:10, output:25, cachedInput:0.25, currency:'INR', usdPerUnit:0.01, until:'2026-12-31' }, settings:{ reasoning_effort:null } } } });
+  const { price, settings } = models.get('indic');
+  assert.equal(cost({ input:1000, output:1000 }, price, '2026-12-31'), 350);
+  assert.equal(cost({ input:1000, output:1000 }, price, '2027-01-01'), null);
+  assert.deepEqual(settings, { reasoning_effort:null });
+  for (const bad of [{ currency:'INR' }, { usdPerUnit:2 }, { currency:'INR', usdPerUnit:0 }, { until:'soon' }]) {
+    assert.throws(() => configure({ providers:{ p:{ url:'https://api.example.com' } }, models:{ m:{ provider:'p', price:{ input:1, output:1, ...bad } } } }), /Gateway config/);
+  }
+});
+
 test('refuse unsafe or invalid requests', async t => {
   const g = await setup(t);
   assert.equal((await g.chat({ model: 'other' })).status, 404);
