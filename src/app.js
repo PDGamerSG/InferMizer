@@ -88,6 +88,7 @@
     $('daily').replaceChildren(InferCharts.daily(result.series));
     const top = Math.max(...result.people.map(p => p.cost), 1);
     $('people').replaceChildren(...result.people.map(item => person(item, top)));
+    InferPlanner.update(result);
   }
 
   // Replace the data in one step. Filters reset because people and dates can differ.
@@ -101,6 +102,7 @@
     $('person').replaceChildren(make('option', { value: '' }, 'Everyone'),
       ...[...new Set(rows.map(row => row.employee))].sort().map(name => make('option', { value: name }, name)));
     $('days').value = '0';
+    InferPlanner.reset();
     render();
   }
   const loadSample = () => load(InferSample.rows(), 'Sample data with invented people and prices', true);
