@@ -6,3 +6,4 @@ package.json
 .git
 evaluation/
 docs/
+DESIGN.md
