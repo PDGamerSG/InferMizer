@@ -15,6 +15,8 @@ const InferSample = (() => {
     ['Meera', 'Sales', 'Proposal writing', 'Large', 'Medium', 12, 67000, 19000, 0, 0, 0],
     ['Neha', 'Support', 'Ticket tagging', 'Small', 'Medium', 140, 900, 3100, 80, 79, 0]
   ];
+  // The failures of this workload all fall in the last days, to show a recent drop in quality.
+  const falling = 'Invoice extraction';
   const days = 30, end = Date.UTC(2026, 11, 27);
 
   function rows() {
@@ -28,10 +30,11 @@ const InferSample = (() => {
         const date = new Date(end - (days - 1 - day) * 86400000);
         const weekend = date.getUTCDay() % 6 === 0;
         const requests = Math.max(1, Math.round(volume * (weekend ? 0.15 : 0.85 + random() * 0.3)));
-        const checked = share(checks, day);
+        const checked = share(checks, day), failures = checks - passes;
+        const failed = task === falling ? (day >= days - failures ? 1 : 0) : share(failures, day);
         list.push({ date: date.toISOString().slice(0, 10), employee, team, task, current, candidate, requests,
           cost: requests * price, candidateCost: requests * cheaper, checked,
-          passed: checked - share(checks - passes, day), critical: day === days - 1 ? critical : 0 });
+          passed: checked - failed, critical: day === days - 1 ? critical : 0 });
       }
     }
     return list;
