@@ -6,6 +6,7 @@ Open [app.html](app.html) from the local checkout in a browser. The workspace ru
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
 - [Compare approaches to model selection](docs/market.md) and review the remaining product gaps.
+- [Run the local gateway](gateway/README.md) to compare models on real requests and switch one task gradually, with automatic rollback.
 - [Grade written answers with a judge](judge/README.md), then [check the judge](judge.html) against your own labels.
 - [Score local paired results](evaluation/README.md) or [convert usage into daily costs](proxy/README.md). The optional proxy requires separate credentials for live API traffic.
 
