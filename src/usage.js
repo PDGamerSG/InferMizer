@@ -81,18 +81,18 @@ const InferUsage = (() => {
   function demoCSV() {
     const profiles = [
       ['Maya Chen','Engineering','Code documentation','GPT-4.1','GPT-4.1 mini',29,0.22,0.99],
-      ['Arjun Patel','Support','Ticket classification','Claude Sonnet','Claude Haiku',25,0.29,0.98],
+      ['Arjun Patel','Support','Ticket classification','Large model','Small model',25,0.29,0.98],
       ['Sofia Rivera','Marketing','Email drafting','Gemini Pro','Gemini Flash',22,0.25,0.99],
       ['Noah Kim','Product','Meeting summaries','GPT-4.1','GPT-4.1 mini',20,0.3,0.97],
-      ['Priya Shah','Finance','Invoice extraction','Claude Sonnet','Claude Haiku',15,0.21,0.98],
+      ['Priya Shah','Finance','Invoice extraction','Large model','Small model',15,0.21,0.98],
       ['Lena Park','Operations','Translation','Gemini Pro','Gemini Flash',12,0.32,0.99],
       ['James Wilson','Support','FAQ replies','GPT-4.1 mini','GPT-4.1 nano',8,0.28,0.98],
       ['Maya Chen','Engineering','Debugging','GPT-4.1','GPT-4.1 mini',27,0.3,0.74],
-      ['Priya Shah','Finance','Variance analysis','Claude Sonnet','Claude Haiku',16,0.29,0.99],
+      ['Priya Shah','Finance','Variance analysis','Large model','Small model',16,0.29,0.99],
       ['Zoe Brooks','Design','Research synthesis','Gemini Pro','Gemini Flash',12,0.3,0.84],
       ['Arjun Patel','Support','Escalations','GPT-4.1 mini','GPT-4.1 nano',12,0.25,0.78],
       ['Eli Torres','Engineering','Test generation','GPT-4.1','GPT-4.1 mini',14,0.42,1],
-      ['Ava Cole','Sales','Proposal writing','Claude Sonnet','Claude Haiku',9,1.06,0.97]
+      ['Ava Cole','Sales','Proposal writing','Large model','Small model',9,1.06,0.97]
     ];
     let seed = 42;
     const rand = () => (seed = Math.imul(1664525,seed)+1013904223>>>0)/4294967296;
