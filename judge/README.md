@@ -45,6 +45,16 @@ Open [judge.html](../judge.html) and select the graded file. Label at least 30 p
 
 Your labels replace the judge's grades for the same pairs. A judge that fails a check cannot be exported.
 
+## Send the result to the gateway
+
+The [gateway](../gateway/README.md) cannot grade written answers, so it refuses to promote a model for such a task until it receives results. Turn on `shadow.storeAnswers`, grade its `pairs.jsonl`, label at least 30 pairs on the page and download the labels. Then run the same command again with two more options. Graded pairs are not graded or charged again.
+
+```sh
+node judge/run.js --pairs local-data/gateway/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:8788
+```
+
+The command sends totals only, never requests or answers. It sends nothing if the judge is unchecked or not usable.
+
 ## Limits
 
 - The candidate is compared with the current model, not with the truth. If both make the same mistake, the pair passes.
