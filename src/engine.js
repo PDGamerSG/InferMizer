@@ -10,11 +10,11 @@ const InferEngine = (() => {
       z * Math.sqrt((p*(1-p) + z*z/(4*total)) / total)) / (1 + z*z/total);
   }
 
-  function verdict(row) {
+  function verdict(row, limits = policy) {
     if (row.critical) return 'Critical failure';
     if (row.candidateCost >= row.cost) return 'No savings';
-    if (row.checked < policy.minimum) return 'More samples needed';
-    if (lowerBound(row.passed, row.checked) < policy.threshold) return 'Below quality target';
+    if (row.checked < limits.minimum) return 'More samples needed';
+    if (lowerBound(row.passed, row.checked) < limits.threshold) return 'Below quality target';
     return 'Recommend';
   }
 
@@ -28,7 +28,7 @@ const InferEngine = (() => {
   }
 
   // Input is validated by the usage adapter. Date windows end on the last reported day.
-  function analyze(rows, { days = 0, employee = '' } = {}) {
+  function analyze(rows, { days = 0, employee = '', limits = policy } = {}) {
     if (!rows.length) throw new Error('No usage records');
     const end = rows.reduce((d, row) => row.date > d ? row.date : d, '');
     const start = days ? new Date(Date.parse(end) - (days - 1) * 86400000).toISOString().slice(0, 10) : '';
@@ -49,7 +49,7 @@ const InferEngine = (() => {
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
       item.bound = lowerBound(item.passed, item.checked);
-      item.status = verdict(item);
+      item.status = verdict(item, limits);
       item.savings = item.status === 'Recommend' ? item.cost - item.candidateCost : 0;
       const person = accumulate(people, item.employee, {
         employee: item.employee, team: item.team, suggested: 0, workloads: 0
