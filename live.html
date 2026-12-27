@@ -34,6 +34,17 @@
       <p class="lead">The gateway answers each request with the current model and tests a smaller model on a copy. When the evidence is strong enough, move traffic over in steps. The gateway code is real. The models, the requests and the prices are invented.</p>
       <p class="state" id="state" role="status">Connecting to the demo server</p>
     </div>
+    <section class="panel recording" id="recording" aria-labelledby="recordingTitle" hidden>
+      <div class="panel-head">
+        <h2 class="heading" id="recordingTitle">Recorded run</h2>
+        <button class="button" type="button" id="retry">Try the live server</button>
+      </div>
+      <div class="panel-body">
+        <p class="note" id="recordingNote"></p>
+        <div class="segments" id="moments" role="group" aria-label="Moments of the recorded run"></div>
+        <p id="moment" role="status"></p>
+      </div>
+    </section>
     <dl class="stats panel" id="totals" hidden></dl>
 
     <section id="tasks" aria-labelledby="tasksTitle" hidden>
@@ -52,6 +63,31 @@
       <p class="problem" id="problem" role="alert" hidden></p>
     </section>
 
+    <section id="lab" aria-labelledby="labTitle" hidden>
+      <h2 class="heading" id="labTitle">Try another policy</h2>
+      <p class="note">See what another rule would decide with the same answers. Nothing changes on the gateway.</p>
+      <div class="panel lab">
+        <form class="panel-body" id="policy">
+          <label for="target">Quality target</label>
+          <output id="targetValue" for="target">90%</output>
+          <input type="range" id="target" min="70" max="99" value="90">
+          <label for="minimum">Minimum checks</label>
+          <output id="minimumValue" for="minimum">40</output>
+          <input type="range" id="minimum" min="20" max="400" step="10" value="40">
+          <button class="button" type="reset">Reset</button>
+        </form>
+        <div class="panel-body">
+          <table>
+            <caption id="labResult"></caption>
+            <thead><tr><th scope="col">Task</th><th scope="col">Gateway now</th><th scope="col">Your policy</th></tr></thead>
+            <tbody id="labRows"></tbody>
+          </table>
+          <p class="note small">To use this policy on your own gateway, put it in the configuration file:</p>
+          <pre id="labCode" tabindex="0"></pre>
+        </div>
+      </div>
+    </section>
+
     <section id="history" aria-labelledby="historyTitle" hidden>
       <h2 class="heading" id="historyTitle">Rollout log</h2>
       <p class="note" id="historyEmpty">No task has been promoted since the demo server started.</p>
@@ -63,10 +99,13 @@
       <p class="note">Download the last 200 answer pairs. Then open the file on the <a href="judge.html">Check the judge</a> page to label the customer replies yourself.</p>
       <p><a class="button" href="api/live/pairs" download="sample-pairs.jsonl">Download answer pairs</a></p>
     </section>
+    <dialog class="panel confirm" id="confirm" aria-labelledby="confirmTitle"></dialog>
   </main>
   </div>
   <noscript>This page needs JavaScript to show the live gateway.</noscript>
   <script src="src/ui.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/live-recorded.js"></script>
   <script src="src/live.js"></script>
 </body>
 </html>

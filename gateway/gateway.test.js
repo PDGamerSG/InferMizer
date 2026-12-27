@@ -197,7 +197,11 @@ test('cut the connection when a stream ends early, and record no pair', async t 
 
 test('a user who leaves is not an error and starts no copy', async t => {
   const g = await setup(t, () => ({ text: 'x', delay: 200 }));
-  await assert.rejects(g.chat({}, tags, { signal: AbortSignal.timeout(50) }));
+  // Leave only after the provider has the request, however slow this computer is.
+  const user = new AbortController(), answer = assert.rejects(g.chat({}, tags, { signal: user.signal }));
+  while (!g.provider.seen.length) await new Promise(resolve => setTimeout(resolve, 5));
+  user.abort();
+  await answer;
   await new Promise(resolve => setTimeout(resolve, 250));
   assert.equal((await g.admin('status')).body.failed, 0);
   assert.equal(g.provider.seen.length, 1);
