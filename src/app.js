@@ -18,7 +18,7 @@
   const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
   const slug = stage => stage.toLowerCase().replace(' ', '-');
 
-  const rows = InferSample.rows();
+  let rows = [], result;
   const base = InferEngine.policy;
   let open = '';
 
@@ -114,13 +114,14 @@
     const minimum = Number($('minimum').value);
     const limits = { threshold: Number($('target').value) / 100, minimum: Number.isInteger(minimum) && minimum > 0 ? minimum : base.minimum };
     const options = { days: Number($('days').value), employee: $('person').value };
-    const { after: result, savingsChange, added, removed } = InferPolicy.compare(rows, limits, { ...options, base });
+    const { after, savingsChange, added, removed } = InferPolicy.compare(rows, limits, { ...options, base });
+    result = after;
     const count = result.recommendations.length;
 
     $('targetValue').textContent = percent(limits.threshold);
     $('headline').textContent = count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
     $('subline').textContent = count
-      ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + ' between ' + result.series[0].date + ' and ' + result.end + '.'
+      ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + (result.series.length > 1 ? ' between ' + result.series[0].date + ' and ' : ' on ') + result.end + '.'
       : 'Nothing meets a ' + percent(limits.threshold) + ' target with at least ' + plural(limits.minimum, 'check') + '. Open a workload to see what is missing.';
     $('kept').style.flexBasis = (result.cost ? result.projected / result.cost * 100 : 0) + '%';
     $('saved').style.flexBasis = (result.cost ? result.savings / result.cost * 100 : 0) + '%';
@@ -139,10 +140,45 @@
     $('people').replaceChildren(...result.people.map(item => person(item, top)));
   }
 
-  $('source').textContent = 'Sample data with invented people and prices';
-  $('person').append(...[...new Set(rows.map(row => row.employee))].sort().map(name => make('option', { value: name }, name)));
+  // Replace the data in one step. Filters reset because people and dates can differ.
+  function load(next, label, sample) {
+    rows = next;
+    open = '';
+    $('source').textContent = label;
+    $('sample').hidden = sample;
+    $('problem').hidden = true;
+    $('person').replaceChildren(make('option', { value: '' }, 'Everyone'),
+      ...[...new Set(rows.map(row => row.employee))].sort().map(name => make('option', { value: name }, name)));
+    $('days').value = '0';
+    render();
+  }
+  const loadSample = () => load(InferSample.rows(), 'Sample data with invented people and prices', true);
+
+  function save(name, text) {
+    const link = make('a', { download: name, href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })) });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  $('file').addEventListener('change', async event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file) return;
+    try {
+      if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
+      const next = InferUsage.parse(await file.text());
+      load(next, file.name + ', ' + plural(next.length, 'daily record'), false);
+    } catch (error) {
+      $('problem').textContent = 'Could not open ' + file.name + '. ' + error.message + '. The previous data is still shown.';
+      $('problem').hidden = false;
+    }
+  });
+  $('sample').addEventListener('click', loadSample);
+  $('template').addEventListener('click', () => save('infermizer-template.csv',
+    InferUsage.header + '\n2026-12-01,User A,Support,Triage,Large,Small,220,28.30,7.55,100,99,0\n'));
+  $('export').addEventListener('click', () => save('infermizer-decisions.csv', InferUsage.exportReport(result.workloads)));
   $('controls').addEventListener('input', render);
   $('controls').addEventListener('submit', event => event.preventDefault());
   $('controls').addEventListener('reset', () => setTimeout(render));
-  render();
+  loadSample();
 })();
