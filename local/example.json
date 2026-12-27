@@ -1,0 +1,11 @@
+{
+  "providers": {
+    "hosted": { "url": "https://api.example.com/v1", "keyEnv": "HOSTED_API_KEY" },
+    "ollama": { "url": "http://127.0.0.1:11434/v1" }
+  },
+  "models": {
+    "large": { "provider": "hosted", "model": "your-large-model", "price": { "input": 3, "output": 15 } },
+    "local": { "provider": "ollama", "model": "granite4:micro", "price": { "input": 0.02, "output": 0.02 } }
+  },
+  "shadow": { "sample": 0.1, "candidates": { "large": ["local"] }, "workers": 1, "dailyCapUsd": 1 }
+}
