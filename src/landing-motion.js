@@ -13,6 +13,9 @@
     gsap.ticker.lagSmoothing(0);
   }
 
+  const shrink = self => $('bar').classList.toggle('is-small', self.scroll() > 60);
+  ScrollTrigger.create({ start: 0, end: 'max', onUpdate: shrink, onRefresh: shrink });
+
   // Hero: the glass is whole at first, then a cut opens and the headline goes from wide to narrow.
   const glass = InferGlass.start($('glass'), { still, cut: small ? .92 : .81, rise: small ? .1 : .34 });
   const opening = { Ready: 1, Promising: .3 };
