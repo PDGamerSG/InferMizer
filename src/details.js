@@ -1,7 +1,7 @@
 // The panel for one workload: verdict, evidence, figures, next step, report and plan.
 const InferDetails = (() => {
   const { make, usd, slug } = InferUI;
-  const { verdict, explain, explainDrift } = InferWorkloads;
+  const { verdict, advice, explainDrift } = InferWorkloads;
 
   function save(name, text, type) {
     const link = make('a', { download: name, href: URL.createObjectURL(new Blob([text], { type })) });
@@ -38,21 +38,20 @@ const InferDetails = (() => {
    */
   function view(entry, { rows, options, days, onclose }) {
     const { item, proof, change, falling } = entry, { limits } = options;
-    const [evidence, next] = explain(entry, limits);
     const plan = InferSwitch.view({ item, days, drift: change.status });
     return [head(item.task, onclose, make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '.')),
       make('div', { class: 'panel-body' },
         make('div', { class: 'verdict' }, make('p', {}, make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [' ', make('span', { class: 'falling' }, 'Quality falling')] : [])),
-          make('p', { class: 'heading' }, verdict(entry)), make('p', {}, evidence)),
-        InferCharts.evidence?.(item, limits) ?? InferCharts.track(proof, limits)),
+          make('p', { class: 'heading' }, verdict(entry))),
+        InferCharts.evidence(item, limits)),
       make('dl', { class: 'stats' },
-        figure('Requests checked', item.checked.toLocaleString('en-US'), 'of ' + item.requests.toLocaleString('en-US')),
+        figure('Checked', item.checked.toLocaleString('en-US'), 'of ' + item.requests.toLocaleString('en-US')),
         figure('Passed', item.passed.toLocaleString('en-US')),
         figure('Critical failures', item.critical.toLocaleString('en-US')),
         figure('Cost now', usd(item.cost)),
         figure('Cost after', usd(item.candidateCost)),
         figure('Saving', usd(item.savings), item.savings ? '' : 'Counted only when ready')),
-      make('div', { class: 'panel-body' }, part('Next step', make('p', {}, next)),
+      make('div', { class: 'panel-body' }, part('Next step', make('p', {}, advice(entry, limits))),
         part('Quality over time', make('p', {}, explainDrift(change))), report(item, rows, options)),
       ...(plan ? [make('div', { class: 'panel-body plan' }, plan)] : [])];
   }

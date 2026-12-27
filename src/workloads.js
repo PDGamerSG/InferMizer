@@ -51,20 +51,14 @@ const InferWorkloads = (() => {
     return 'Keep ' + item.current + '.';
   }
 
-  // Two parts: what the evidence shows, and what to do about it.
-  function explain({ item, proof, falling }, limits) {
-    const target = percent(limits.threshold);
-    if (item.critical) return [plural(item.critical, 'critical failure') + ' in ' + plural(item.checked, 'check') + '. This blocks a switch at any quality target.',
-      'Review the failed answer first, and keep the current model until you know the cause.'];
-    if (item.candidateCost >= item.cost) return ['The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save.',
-      'Keep the current model or compare a cheaper candidate.'];
-    if (!item.checked) return ['No answers from the candidate have been checked yet.', 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.'];
-    const measured = item.passed.toLocaleString('en-US') + ' of ' + plural(item.checked, 'check') + ' passed (' + percent(proof.rate, 1) + '). ';
-    if (proof.stage === 'Ready') return [measured + 'The evidence supports a rate of at least ' + percent(proof.bound, 1) + ', above the ' + target + ' target.',
-      falling ? 'Find the cause of the recent drop before you move any requests.' : 'Move a small share of requests first and keep checking answers.'];
-    if (proof.stage === 'Promising') return [measured + 'The rate is above ' + target + ', but there are too few checks to rely on it.',
-      'Check about ' + plural(proof.needed, 'more answer') + '. That is enough if the pass rate stays the same.'];
-    return [measured + 'That is too low for the ' + target + ' target.', 'Keep the current model. More checks at this rate would not change the result.'];
+  // The evidence chart explains the numbers, so this says only what to do about them.
+  function advice({ item, proof, falling }, limits) {
+    if (item.critical) return 'Review the failed ' + (item.critical === 1 ? 'answer' : 'answers') + ' first, and keep the current model until you know the cause.';
+    if (item.candidateCost >= item.cost) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
+    if (proof.stage === 'Not tested') return 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.';
+    if (proof.stage === 'Ready') return falling ? 'Find the cause of the recent drop before you move any requests.' : 'Move a small share of requests first and keep checking answers.';
+    if (proof.stage === 'Promising') return 'Check about ' + plural(proof.needed, 'more answer') + '. That is enough if the pass rate stays the same.';
+    return 'Keep the current model. More checks at this rate would not change the result.';
   }
 
   const rate = part => percent(part.passed / part.checked, 1);
@@ -98,6 +92,6 @@ const InferWorkloads = (() => {
     ].filter(Boolean).slice(0, 4);
   }
 
-  return { route, list, search, sort, totals, verdict, explain, explainDrift, actions, views, stages };
+  return { route, list, search, sort, totals, verdict, advice, explainDrift, actions, views, stages };
 })();
 if (typeof module !== 'undefined') module.exports = InferWorkloads;

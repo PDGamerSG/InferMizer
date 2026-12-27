@@ -5,7 +5,7 @@ const { compare, sweep } = require('../src/policy');
 const { detectAll } = require('../src/drift');
 const { rows } = require('../src/sample');
 const { parse, demoCSV } = require('../src/usage');
-const { route, list, search, sort, totals, actions, explain, verdict } = require('../src/workloads');
+const { route, list, search, sort, totals, actions, advice, verdict } = require('../src/workloads');
 
 const entries = (data, options = {}) => list(analyze(data, options), options.limits || base, detectAll(data));
 
@@ -54,8 +54,8 @@ test('next steps come from the results and never start a workload with falling q
   assert.deepEqual(actions([]), []);
 });
 
-test('explains a workload with falling quality as a reason to wait', () => {
+test('treats a workload with falling quality as a reason to wait', () => {
   const entry = entries(rows()).find(({ item }) => item.task === 'Invoice extraction');
   assert.match(verdict(entry), /^Wait/);
-  assert.match(explain(entry, base)[1], /before you move/);
+  assert.match(advice(entry, base), /before you move/);
 });

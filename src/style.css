@@ -45,9 +45,9 @@ main { padding-top: clamp(1.75rem, 3.5vw, 3rem); }
 .ruled p { padding: .65rem 0; color: var(--quiet); }
 .ruled a { margin-right: .4rem; color: var(--ink); font-weight: 600; text-decoration-color: var(--field); }
 .ruled span { padding: .65rem 0; color: var(--quiet); white-space: nowrap; }
-.key { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: .75rem; color: var(--quiet); font-size: .9375rem; }
-.key span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .5rem; border-radius: 3px; background: var(--current); }
-.key .saved::before { background: var(--saved); }
+/* These charts sit on the page itself, so their gaps take its colour. */
+#daily .chart, #sweep .chart, #keyTrack .track { --chart-surface: var(--ground); }
+.selected .track { --chart-surface: var(--current-soft); }
 
 /* Workload list. It adapts to its own width, because the details panel can take part of it. */
 .key-track { display: grid; grid-template-columns: 11rem minmax(0, 1fr); align-items: center; gap: .5rem 1.5rem; }
@@ -119,6 +119,7 @@ tbody tr.selected { background: var(--current-soft); }
 .details .plan { border-top: 1px solid var(--line); }
 .details .panel-body > section { display: grid; gap: .35rem; }
 .details .files { margin-top: .35rem; }
+.details .chart { margin-top: 0; }
 .verdict { display: grid; gap: .5rem; }
 .verdict .falling { margin-left: .4rem; }
 @media (min-width: 75rem) {

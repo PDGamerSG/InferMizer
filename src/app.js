@@ -149,12 +149,10 @@
     // The chart changes with every setting, but its points do not depend on the chosen target.
     const signature = analyzed.replace(/"threshold":[\d.]+/, '');
     if (signature !== swept) { renderTarget.points = InferPolicy.sweep(small, targets, { base: options.limits }); swept = signature; }
-    const focused = $('sweep').contains(document.activeElement);
     $('sweep').replaceChildren(InferCharts.sweep(renderTarget.points, options.limits, { onpick: value => {
       $('threshold').value = Math.round(value * 100);
       render();
     } }));
-    if (focused) $('sweep').querySelector('[tabindex="0"], button, input')?.focus();
 
     const byKey = new Map(entries.map(e => [e.item.key, e]));
     const list = (title, items, none, amount) => make('div', {}, make('h3', {}, title + ' (' + items.length + ')'),
