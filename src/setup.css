@@ -1,0 +1,121 @@
+/* Setup page (setup.html). Shared rules are in theme.css. */
+.intro { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 1rem 2.5rem; align-items: end; margin-bottom: 1.75rem; }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 27rem); gap: 2rem; align-items: start; }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .875em; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The form: one panel, with a rule between its parts and between rows. */
+.part { display: grid; gap: 1rem; justify-items: start; padding: clamp(1.25rem, 2.5vw, 2rem) clamp(1rem, 2vw, 1.75rem); }
+.part > * { width: 100%; }
+.part > .button { width: auto; }
+.part + .part { border-top: 1px solid var(--line); }
+.part > .note { margin-top: -.65rem; }
+.rows { border-bottom: 1px solid var(--line); }
+.rows:empty { display: none; }
+.row { padding: 1rem 0 1.25rem; border-top: 1px solid var(--line); }
+.row-head { display: flex; align-items: center; gap: .25rem .75rem; margin-bottom: .35rem; }
+.row-head h3 { font-size: 1.0625rem; font-weight: 600; overflow-wrap: anywhere; }
+.row-head .button { margin-left: auto; padding-inline: 0; }
+/* The same mark as on the compare page: long for the larger model, short for the smaller one. */
+.role { display: inline-flex; align-items: center; gap: .5rem; color: var(--quiet); font-size: .9375rem; white-space: nowrap; }
+.role:empty { display: none; }
+.role.current::before, .role.smaller::before { content: ""; width: 1.75rem; height: .6rem; background: var(--current); }
+.role.smaller::before { width: .8rem; background: var(--saved); }
+
+.fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem 1.25rem; }
+.fields > * { grid-column: span 3; }
+.fields > .third, .fields.thirds > * { grid-column: span 2; }
+.fields > .wide, .fields > legend { grid-column: 1 / -1; }
+.field { display: grid; gap: .3rem; align-content: start; min-width: 0; }
+.field > label:not(.check) { font-size: .9375rem; font-weight: 500; }
+.field input:not([type=checkbox]), .field select { width: 100%; }
+.is-example > label::after { content: "Example"; margin-left: .5rem; padding: .05rem .45rem; border-radius: 99px; background: var(--promising-soft); color: var(--promising); font-size: .8125rem; font-weight: 600; }
+.field [aria-invalid=true] { border-color: var(--stop); }
+.hint { color: var(--quiet); font-size: .875rem; line-height: 1.4; }
+.message { padding: .5rem .75rem; border-radius: var(--radius-small); background: var(--promising-soft); color: #6b3f00; font-size: .9375rem; line-height: 1.4; overflow-wrap: anywhere; }
+.message.error { padding: 0; background: none; color: var(--stop); }
+.check { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; cursor: pointer; }
+.check input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); }
+.beside { padding-top: 1.7rem; }
+.check ~ .hint { margin: -.5rem 0 0 1.85rem; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: .6rem; font-weight: 600; }
+
+details > summary { cursor: pointer; }
+.row details summary { display: list-item; min-height: 2.75rem; padding-block: .6rem; list-style-position: inside; color: var(--quiet); text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: .2em; }
+.row details .fields { padding-block: .5rem; }
+details.part { display: block; }
+details.part > summary { min-height: 2.75rem; }
+details.part > summary h2 { display: inline; }
+details.part > summary .note { margin-left: .5rem; }
+details.part > .fields { margin-top: 1.25rem; }
+.streams { margin-top: 1.5rem; }
+
+.undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; padding: .75rem 1rem; border-radius: var(--radius-small); background: var(--tint); border: 1px solid var(--line); }
+.undo p { flex: 1 1 14rem; overflow-wrap: anywhere; }
+
+.estimate { display: grid; gap: .75rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.estimate h3 { font-size: 1.0625rem; font-weight: 600; }
+.estimate > .hint { margin-top: -.6rem; }
+#traffic { display: grid; gap: 1.25rem; }
+#traffic:empty { display: none; }
+.cost { display: grid; gap: .6rem; margin-top: .25rem; }
+/* Green copies are paid for. The pale rest lies beyond the cap. */
+.cap { display: flex; height: 1.1rem; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; background: var(--sheet); forced-color-adjust: none; }
+.cap i, .cap b { flex: none; }
+.cap i { background: var(--saved); }
+.cap b { border-left: 3px solid var(--ink); background: var(--stop-soft); }
+
+/* The file */
+.file { position: sticky; top: 1.5rem; }
+.file > .dark { display: flex; flex-direction: column; max-height: calc(100dvh - 4rem); overflow-y: auto; }
+.file-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .15rem 1rem; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
+.file-head p { color: var(--mint); font-size: .9375rem; }
+.file-head .broken { color: #ffb0be; }
+.file pre { flex: 1 1 auto; min-height: 9rem; margin: 0; padding: .9rem 0; overflow: auto; position: relative; font-size: .8125rem; line-height: 1.6; }
+.file pre:focus-visible { outline-color: var(--mint); outline-offset: -3px; }
+.file pre span { display: block; padding: 0 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid transparent; }
+.file pre .marked { background: var(--tint); border-color: var(--mint); }
+.file pre.old { color: var(--quiet); }
+.file-actions { display: flex; flex-wrap: wrap; gap: .75rem; padding: 1rem 1.25rem 1.15rem; border-top: 1px solid var(--line); }
+.file-actions .button { flex: 1 1 9rem; color: var(--ink); border-color: var(--ink); }
+.file .button:focus-visible, .file a:focus-visible { outline-color: var(--mint); }
+.file section { padding: .9rem 1.25rem 1rem; border-top: 1px solid var(--line); }
+.file h3 { font-size: .9375rem; font-weight: 600; }
+.jumps { display: grid; gap: .1rem; padding: 0; list-style: none; font-size: .9375rem; line-height: 1.4; }
+.jumps li { padding-block: .3rem; color: var(--quiet); overflow-wrap: anywhere; }
+#examples .jumps { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
+.jumps a { color: #f1f8f5; font-weight: 500; }
+#problems { padding: .7rem 1.25rem; border-bottom: 1px solid var(--line); }
+
+/* Steps after the file */
+.next { margin-top: 4.5rem; }
+.next > .note { margin-top: .75rem; }
+.next ol { list-style: none; counter-reset: step; margin-top: 2rem; padding: 0; border-bottom: 1px solid var(--line); }
+.next li { counter-increment: step; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: .75rem 2rem; padding: 1.5rem 0 1.75rem; border-top: 1px solid var(--line); }
+.next h3 { display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: baseline; }
+.next h3::before { content: counter(step) "."; }
+.step { display: grid; gap: .85rem; min-width: 0; }
+.step p { max-width: 68ch; overflow-wrap: anywhere; }
+.step p code { padding: .1em .3em; border-radius: 4px; background: #dbe6e0; }
+.command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem; padding: .5rem .5rem .5rem 1rem; border: 1px solid var(--field); border-radius: var(--radius-small); background: var(--sheet); }
+.command pre { margin: 0; padding-block: .35rem; overflow-x: auto; line-height: 1.55; }
+.command .button { align-self: start; box-shadow: none; min-width: 6rem; }
+.command .button:active { transform: none; background: var(--saved-soft); }
+
+@media (max-width: 78rem) {
+  .bench { grid-template-columns: minmax(0, 1fr); }
+  .file { position: static; }
+  .file > .dark { max-height: none; }
+}
+@media (max-width: 48rem) {
+  .intro, .next li { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 34rem) {
+  .fields { grid-template-columns: minmax(0, 1fr); }
+  .fields > :is(*, .third, .wide, legend), .fields.thirds > * { grid-column: auto; }
+  .beside { padding-top: 0; }
+  .row-head { flex-wrap: wrap; }
+  .command { grid-template-columns: minmax(0, 1fr); padding: .5rem .75rem .75rem; }
+  .command .button { justify-self: start; }
+}

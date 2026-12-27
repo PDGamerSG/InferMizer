@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up the gateway | InferMizer</title>
+  <meta name="description" content="Fill in a form, download a valid gateway config file and follow the exact steps to start it.">
+  <meta name="theme-color" content="#e6eeea">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/setup.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+  <header class="side">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+    <nav aria-label="Workspace">
+      <a href="app.html#overview">Overview</a>
+      <a href="app.html#workloads">Workloads</a>
+      <a href="app.html#target">Quality target</a>
+      <a href="app.html#plan">Savings plan</a>
+      <a href="app.html#people">People</a>
+      <a href="compare.html">Compare answers</a>
+      <a href="judge.html">Check the judge</a>
+      <a href="live.html">Live gateway</a>
+      <a href="setup.html" aria-current="page">Set up the gateway</a>
+    </nav>
+    <p class="side-foot">Everything runs in this page. No data is sent anywhere.</p>
+  </header>
+  <main class="work" id="main">
+    <div class="intro">
+      <h1 class="title">Set up the gateway</h1>
+      <p class="lead">The gateway runs on your computer and tests smaller models on real requests. Fill in this form to make its config file, then follow the steps to start it.</p>
+    </div>
+    <noscript><p class="note">This page needs JavaScript to make the file.</p></noscript>
+
+    <div class="bench">
+      <form class="panel" id="form" autocomplete="off" novalidate>
+        <section class="part" aria-labelledby="providersTitle">
+          <h2 class="heading" id="providersTitle">1. Providers</h2>
+          <p class="note">Where your models run. Any service with an OpenAI-compatible API works, including one on this computer.</p>
+          <div class="rows" id="providers"></div>
+          <div class="undo" id="providersUndo" hidden></div>
+          <button class="button" type="button" id="f-providers">Add a provider</button>
+        </section>
+
+        <section class="part" aria-labelledby="modelsTitle">
+          <h2 class="heading" id="modelsTitle">2. Models and prices</h2>
+          <p class="note">Add the model you use today and at least one smaller model. The prices shown at first are examples. Replace them with the ones on your provider's price list.</p>
+          <div class="rows" id="models"></div>
+          <div class="undo" id="modelsUndo" hidden></div>
+          <button class="button" type="button" id="f-models">Add a model</button>
+        </section>
+
+        <section class="part" aria-labelledby="comparisonsTitle">
+          <h2 class="heading" id="comparisonsTitle">3. Comparisons</h2>
+          <p class="note">Choose which smaller models to test against each current model.</p>
+          <div class="rows" id="comparisons"></div>
+          <div class="undo" id="comparisonsUndo" hidden></div>
+          <button class="button" type="button" id="f-comparisons">Add a comparison</button>
+        </section>
+
+        <section class="part" aria-labelledby="copyTitle">
+          <h2 class="heading" id="copyTitle">4. How much to copy</h2>
+          <p class="note">The gateway answers with the current model first. Then it sends a copy of some requests to the smaller model. You pay for the copies.</p>
+          <div class="fields">
+            <div class="field">
+              <label for="f-shadow.sample">Share of requests to copy (%)</label>
+              <input id="f-shadow.sample" inputmode="decimal">
+              <p class="hint">Only requests with the three labels count.</p>
+            </div>
+            <div class="field">
+              <label for="f-shadow.dailyCapUsd">Daily cap for copies (USD)</label>
+              <input id="f-shadow.dailyCapUsd" inputmode="decimal">
+              <p class="hint">A day starts at 00:00 UTC. The cap does not limit normal traffic.</p>
+            </div>
+            <div class="field wide">
+              <label class="check"><input type="checkbox" id="f-shadow.storeAnswers"> Store prompts and answers for review</label>
+              <p class="hint">Without this, only automatic checks count. They cannot judge free text.</p>
+            </div>
+            <div class="field" id="retention" hidden>
+              <label for="f-shadow.retentionDays">Delete stored answers after (days)</label>
+              <input id="f-shadow.retentionDays" inputmode="numeric">
+              <p class="hint">0 keeps them.</p>
+            </div>
+          </div>
+          <div class="estimate">
+            <h3>What the copies would cost</h3>
+            <p class="hint">Optional, and not part of the file. Use averages from your provider's usage page.</p>
+            <div id="traffic"></div>
+            <div class="cost" id="cost" hidden>
+              <p><span class="figure" id="costFigure"></span> <span id="costUnit"></span></p>
+              <div class="cap" id="capBar" aria-hidden="true"><i></i><b></b></div>
+            </div>
+            <p id="costText"></p>
+          </div>
+        </section>
+
+        <section class="part" aria-labelledby="switchTitle">
+          <h2 class="heading" id="switchTitle">5. The gradual switch</h2>
+          <p class="note">Nothing moves until you promote a smaller model. Its share then grows in steps, and all traffic goes back if a limit is broken.</p>
+          <div class="fields">
+            <div class="field wide">
+              <label for="f-rollout.steps">Steps (% of requests)</label>
+              <input id="f-rollout.steps">
+              <p class="hint">Rising percentages, separated by commas.</p>
+            </div>
+            <div class="field">
+              <label for="f-rollout.requests">Requests at each step</label>
+              <input id="f-rollout.requests" inputmode="numeric">
+              <p class="hint">The smaller model must answer this many before the next step.</p>
+            </div>
+            <div class="field">
+              <label for="f-rollout.errorRate">Highest error rate (%)</label>
+              <input id="f-rollout.errorRate" inputmode="decimal">
+              <p class="hint">Failed calls of the smaller model.</p>
+            </div>
+            <div class="field wide">
+              <label class="check"><input type="checkbox" id="f-latencyLimit"> Stop a smaller model that is too slow</label>
+            </div>
+            <div class="field" id="latency">
+              <label for="f-rollout.latencyRatio">Slowest allowed, times the current model</label>
+              <input id="f-rollout.latencyRatio" inputmode="decimal">
+              <p class="hint">Compares the time within which 95% of answers arrive.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="part" aria-labelledby="policyTitle">
+          <h2 class="heading" id="policyTitle">6. Evidence for a switch</h2>
+          <p class="note">The gateway refuses a switch until checked answers support it.</p>
+          <div class="fields">
+            <div class="field">
+              <label for="f-policy.threshold">Answers that must pass (%)</label>
+              <input id="f-policy.threshold" inputmode="decimal">
+              <p class="hint">The evidence must support this rate, not only the average.</p>
+            </div>
+            <div class="field">
+              <label for="f-policy.minimum">Fewest checked answers</label>
+              <input id="f-policy.minimum" inputmode="numeric">
+              <p class="hint">A switch never starts with fewer.</p>
+            </div>
+            <div class="field">
+              <label for="f-policy.evidenceDays">Reviewed evidence counts for (days)</label>
+              <input id="f-policy.evidenceDays" inputmode="numeric">
+              <p class="hint">After that, review new answers.</p>
+            </div>
+          </div>
+          <p id="checksNeeded"></p>
+        </section>
+
+        <details class="part" id="other">
+          <summary><h2 class="heading">Other settings</h2> <span class="note">The defaults suit most teams.</span></summary>
+          <div class="fields">
+            <div class="field">
+              <label for="f-port">Port</label>
+              <input id="f-port" inputmode="numeric">
+              <p class="hint">Change it if another program uses 8788.</p>
+            </div>
+            <div class="field">
+              <label for="f-dataDir">Data folder</label>
+              <input id="f-dataDir" spellcheck="false">
+              <p class="hint">Holds results, spending and active switches. Use one folder for each gateway.</p>
+            </div>
+            <div class="field">
+              <label for="f-timeoutSeconds">Longest wait for a provider (seconds)</label>
+              <input id="f-timeoutSeconds" inputmode="decimal">
+              <p class="hint">For a whole reply, or between the parts of a stream.</p>
+            </div>
+            <div class="field">
+              <label for="f-shadow.workers">Copies at the same time</label>
+              <input id="f-shadow.workers" inputmode="numeric">
+              <p class="hint">Lower it if a model on this computer slows down.</p>
+            </div>
+            <div class="field">
+              <label for="f-shadow.queue">Copies that can wait</label>
+              <input id="f-shadow.queue" inputmode="numeric">
+              <p class="hint">Extra copies are dropped.</p>
+            </div>
+            <div class="field">
+              <label for="f-rollout.stepSeconds">Least time for each step (seconds)</label>
+              <input id="f-rollout.stepSeconds" inputmode="decimal">
+              <p class="hint">A step also needs its number of requests.</p>
+            </div>
+            <div class="field">
+              <label for="f-rollout.split">How a step divides requests</label>
+              <select id="f-rollout.split">
+                <option value="sticky">Keep each person on one model</option>
+                <option value="random">Decide for each request</option>
+              </select>
+              <p class="hint">With few people, the first choice gives uneven shares.</p>
+            </div>
+            <div class="field">
+              <label for="f-rollout.recheck">Checks after a complete switch (%)</label>
+              <input id="f-rollout.recheck" inputmode="decimal">
+              <p class="hint">These requests also go to the old model, to notice worse answers. They use the same daily cap.</p>
+            </div>
+          </div>
+          <fieldset class="streams">
+            <legend>Ask for token counts on streamed answers</legend>
+            <p class="hint">Turn this off for a provider that rejects <code>stream_options</code>.</p>
+            <div id="streams"></div>
+          </fieldset>
+        </details>
+      </form>
+
+      <aside class="panel raised file" aria-labelledby="fileTitle">
+        <div class="dark">
+          <div class="file-head">
+            <h2 class="heading" id="fileTitle">gateway.json</h2>
+            <p id="fileState"></p>
+          </div>
+          <ul class="jumps" id="problems"></ul>
+          <pre id="preview" tabindex="0" role="region" aria-labelledby="fileTitle"></pre>
+          <div class="file-actions" id="actions">
+            <button class="button primary" type="button" id="download">Download file</button>
+            <button class="button" type="button" id="copy">Copy file</button>
+          </div>
+          <section id="examples" aria-labelledby="examplesTitle">
+            <h3 id="examplesTitle">Replace these examples before you start</h3>
+            <ul class="jumps"></ul>
+          </section>
+          <section id="warnings" aria-labelledby="warningsTitle">
+            <h3 id="warningsTitle">Check these choices</h3>
+            <ul class="jumps"></ul>
+          </section>
+        </div>
+      </aside>
+    </div>
+    <p class="unseen" id="announce" role="status"></p>
+
+    <section class="next" aria-labelledby="nextTitle">
+      <h2 class="title" id="nextTitle">Start it</h2>
+      <p class="note">You need Node.js 22 or newer and a copy of <a href="https://github.com/PDGamerSG/InferMizer">InferMizer from GitHub</a>. Run these commands in its folder, in one terminal on macOS or Linux.</p>
+      <ol id="steps"></ol>
+    </section>
+  </main>
+  </div>
+  <script src="src/engine.js"></script>
+  <script src="src/policy.js"></script>
+  <script src="src/setup.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/setup-ui.js"></script>
+</body>
+</html>
