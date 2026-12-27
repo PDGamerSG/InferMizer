@@ -197,7 +197,11 @@ test('cut the connection when a stream ends early, and record no pair', async t 
 
 test('a user who leaves is not an error and starts no copy', async t => {
   const g = await setup(t, () => ({ text: 'x', delay: 200 }));
-  await assert.rejects(g.chat({}, tags, { signal: AbortSignal.timeout(50) }));
+  // Leave only after the provider has the request, however slow this computer is.
+  const user = new AbortController(), answer = assert.rejects(g.chat({}, tags, { signal: user.signal }));
+  while (!g.provider.seen.length) await new Promise(resolve => setTimeout(resolve, 5));
+  user.abort();
+  await answer;
   await new Promise(resolve => setTimeout(resolve, 250));
   assert.equal((await g.admin('status')).body.failed, 0);
   assert.equal(g.provider.seen.length, 1);
@@ -495,16 +499,16 @@ test('stopping the gateway is not blamed on the candidate', async t => {
 });
 
 test('a candidate that becomes slow at 100% is compared with the last measured speed', async t => {
-  let delay = 5, share = 1;
-  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? delay : 5 }),
+  // Wide gaps between the delays, so that a busy computer cannot change the order.
+  let delay = 0, share = 1;
+  const g = await setup(t, ({ model }) => ({ text: 'x', delay: model === 'small' ? delay : 200 }),
     { shadow: { sample: 0 }, rollout: { steps: [0.5, 1], latencyRatio: 1.5 } }, { random: () => share });
   await g.admin('promote', { ...route, evidence: good });
   for (let i = 0; i < 6; i++) await (await g.chat()).text();
   share = 0;
-  delay = 1;
   for (let i = 0; i < 12; i++) await (await g.chat()).text();
   assert.equal((await active(g)).state, 'complete');
-  delay = 200;
+  delay = 2000;
   await Promise.all(Array.from({ length: 12 }, () => g.chat().then(response => response.text())));
   assert.match((await lastEntry(g)).reason, /Slow responses/);
 });

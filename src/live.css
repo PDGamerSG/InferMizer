@@ -7,7 +7,7 @@
 
 .tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.25rem; align-items: stretch; }
 .task { display: flex; flex-direction: column; }
-.task .panel-body { flex: 1; display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto auto 1fr; }
+.task .panel-body { flex: 1; display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(7, auto) 1fr; }
 .task svg { display: block; width: 100%; height: 5.5rem; border-bottom: 1px solid var(--field); overflow: visible; }
 .task .button { justify-self: start; }
 .task-foot { display: grid; gap: .75rem; align-self: end; }
@@ -32,3 +32,32 @@
 .log li { display: grid; grid-template-columns: 8rem minmax(0, 1fr) auto; gap: .25rem 1rem; align-items: start; padding: .75rem 0; border-top: 1px solid var(--line); }
 .log .badge { justify-self: start; }
 @media (max-width: 45rem) { .log li { grid-template-columns: minmax(0, 1fr); } }
+
+.recording .panel-body { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.recording .segments { justify-self: start; }
+#moment { font-weight: 600; max-width: 68ch; min-height: 3em; }
+
+.lab { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); }
+.lab form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1rem; align-content: start; background: var(--tint); border-right: 1px solid var(--line); }
+.lab label, .lab output { font-weight: 600; }
+.lab input { grid-column: 1 / -1; min-width: 0; }
+.lab .button { justify-self: start; margin-top: .5rem; }
+.lab > div { min-width: 0; display: grid; gap: .75rem; }
+.lab table { width: 100%; border-collapse: collapse; text-align: left; }
+.lab caption { text-align: left; font-weight: 600; padding-bottom: .5rem; }
+.lab th, .lab td { padding: .6rem .75rem .6rem 0; border-top: 1px solid var(--line); font-weight: 500; }
+.lab thead th { border: 0; color: var(--quiet); font-size: .875rem; }
+.lab pre { padding: .75rem 1rem; border-radius: var(--radius-small); background: var(--tint); font-size: .875rem; overflow-x: auto; }
+.lab .badge { white-space: normal; }
+.lab .badge::before { flex: none; }
+@media (max-width: 52rem) {
+  .lab { grid-template-columns: minmax(0, 1fr); }
+  .lab form { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+.confirm { margin: auto; width: min(38rem, calc(100vw - 2rem)); padding: 0; color: var(--ink); }
+.confirm::backdrop { background: rgb(6 28 24 / .55); }
+.confirm dl { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .75rem 1rem; }
+.confirm dt { font-weight: 600; }
+.confirm-foot { display: flex; flex-wrap: wrap; justify-content: end; gap: .75rem; margin-top: 1.5rem; }
+@media (max-width: 30rem) { .confirm dl { grid-template-columns: minmax(0, 1fr); gap: .15rem; } .confirm dd { margin-bottom: .6rem; } }

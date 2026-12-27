@@ -64,7 +64,8 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   const secrets = { client: randomBytes(24).toString('hex'), admin: randomBytes(24).toString('hex') };
   const gateway = createGateway(configure({ port: 0, dataDir, providers: { sample: { url: provider.url } },
     models: { large: { provider: 'sample', model: 'demo-large', price: { input: 3, output: 15 } }, small: { provider: 'sample', model: 'demo-small', price: { input: 0.2, output: 1 } } },
-    shadow: { sample: 1, candidates: { large: ['small'] }, dailyCapUsd: 1000 },
+    // Enough workers for the first batches, or a slow computer would drop copies.
+    shadow: { sample: 1, candidates: { large: ['small'] }, workers: 24, dailyCapUsd: 1000 },
     rollout: { requests: 25, stepSeconds: 5, latencyRatio: 1.5, split: 'random' } }), secrets, { onPair: pair => { const work = receive(pair).catch(error => log(error.message)).finally(() => grading.delete(work)); grading.add(work); } });
   const base = 'http://127.0.0.1:' + await gateway.listen();
 
