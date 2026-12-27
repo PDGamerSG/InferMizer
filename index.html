@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InferMizer: find where a smaller model is enough</title>
+  <meta name="description" content="See which recurring tasks a smaller language model can handle, with the evidence behind each recommendation.">
+  <meta name="theme-color" content="#e3ece8">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+  <a class="skip" href="#workloads">Skip to workloads</a>
+  <header class="top">
+    <p class="brand"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</p>
+    <p class="source" id="source"></p>
+  </header>
+  <main>
+    <section class="summary" aria-live="polite">
+      <h1 id="headline">Loading usage</h1>
+      <p id="subline"></p>
+      <div class="scale" id="scale" aria-hidden="true"><span class="kept" id="kept"></span><span class="saved" id="saved"></span></div>
+      <p class="legend" id="legend"></p>
+    </section>
+
+    <form class="controls" id="controls">
+      <label>Period
+        <select id="days"><option value="7">Last 7 days</option><option value="0" selected>All 30 days</option></select>
+      </label>
+      <label>Person <select id="person"><option value="">Everyone</option></select></label>
+      <label class="target">Quality target <output id="targetValue" for="target">90%</output>
+        <input type="range" id="target" min="80" max="99" step="1" value="90">
+      </label>
+      <label>Minimum checks <input type="number" id="minimum" min="1" max="1000" step="1" value="40" inputmode="numeric"></label>
+      <button type="reset">Reset</button>
+      <p class="effect" id="effect" role="status"></p>
+    </form>
+
+    <section id="workloads" tabindex="-1">
+      <h2>Workloads</h2>
+      <p class="note">Each bar runs from the lowest pass rate the evidence supports up to the measured rate. A workload is ready only when the whole bar is past the target line.</p>
+      <table>
+        <thead><tr><th scope="col">Person and task</th><th scope="col">Models</th><th scope="col">Quality evidence</th><th scope="col" class="number">Spend</th><th scope="col" class="number">Saving</th><th scope="col">Stage</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+
+    <div class="pair">
+      <section>
+        <h2>Savings at each quality target</h2>
+        <p class="note">A stricter target needs stronger evidence, so fewer workloads qualify.</p>
+        <div id="sweep"></div>
+      </section>
+      <section>
+        <h2>Daily spend</h2>
+        <p class="note">The lighter part is what the ready workloads would have saved.</p>
+        <div id="daily"></div>
+      </section>
+    </div>
+
+    <section>
+      <h2>People</h2>
+      <ul class="people" id="people"></ul>
+    </section>
+  </main>
+  <footer>
+    <p>Recommendations use a 95% Wilson interval on the pass rate. A critical failure blocks a recommendation at any target. All calculations run in this page and no data is sent anywhere.</p>
+  </footer>
+  <noscript>This page needs JavaScript to calculate recommendations.</noscript>
+  <script src="src/engine.js"></script>
+  <script src="src/policy.js"></script>
+  <script src="src/sample.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
