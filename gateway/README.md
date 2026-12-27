@@ -110,7 +110,7 @@ A promotion needs evidence that passes the same rule as the dashboard. An `overr
 - The same question asked again is one check, even with other spaces or capital letters.
 - A critical failure stays until an operator clears it. Newer good results do not undo it.
 - Results belong to a provider address and model ID. If you change what a model name means, its evidence is discarded and its switch ends.
-- A copy refused with status 401, 403 or 404 is a setup problem. It appears in the status and does not count as a bad answer.
+- A copy refused with status 401, 402, 403, 404 or 429 is a problem of the setup or the account, such as a rate limit. It appears in the status and does not count as a bad answer.
 - If the smaller model fails or has nothing to say before it sends anything, the current model answers instead. The failure counts only if the current model could answer. Status 400, 413 and 422 never count, because a client can cause them.
 - Someone who leaves before the first word counts as an error of the model they waited for.
 - At the last step the current model has no traffic, so its last measured response time stays the reference.

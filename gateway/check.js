@@ -14,7 +14,7 @@ const { readTasks, correct } = require('../local/run');
 const help = `Usage: node gateway/check.js CONFIG [options]
 
 Sends a few labelled tasks through the gateway to the first model in shadow.candidates and to its
-candidate. Asks for the provider key if its environment variable is not set. The key is not saved.
+candidates. Asks for the provider key if its environment variable is not set. The key is not saved.
 
   --tasks FILE      Labelled tasks (default: 48 invented support tickets)
   --limit N         Tasks to send (default 48)
@@ -87,26 +87,26 @@ async function check(input, tasks, { env = process.env, cap = 250000, perMinute 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-check-'));
   let gateway;
   try {
-    const [[current, [candidate]] = [undefined, []]] = Object.entries(input.shadow?.candidates ?? {});
-    if (!candidate) throw new Error('The config needs a candidate in shadow.candidates');
-    const settings = copies => configure({ ...input, port: 0, dataDir, rollout: {}, shadow: { sample: 1, candidates: { [current]: [candidate] }, workers: 2, dailyCapUsd: copies / 1e6 } }, env);
+    const [[current, names] = [undefined, []]] = Object.entries(input.shadow?.candidates ?? {});
+    if (!Array.isArray(names) || !names.length) throw new Error('The config needs a candidate in shadow.candidates');
+    const settings = copies => configure({ ...input, port: 0, dataDir, rollout: {}, shadow: { sample: 1, candidates: { [current]: names }, workers: Math.min(8, 2 * names.length), queue: 1000, dailyCapUsd: copies / 1e6 } }, env);
     // The gateway enforces the share for copies, and this program enforces the rest.
-    const copies = Math.min(cap / 2, tasks.reduce((sum, item) => sum + highest(settings(0).models.get(candidate), request(item)), 0)), live = cap - copies;
-    const config = settings(copies), models = [current, candidate].map(name => config.models.get(name)), pairs = new Map();
+    const known = settings(0).models, copies = Math.min(cap / 2, names.reduce((sum, name) => sum + tasks.reduce((most, item) => most + highest(known.get(name), request(item)), 0), 0)), live = cap - copies;
+    const config = settings(copies), models = [current, ...names].map(name => config.models.get(name)), pairs = new Map(names.map(name => [name, new Map()]));
     let spent = 0;
     const pay = micros => { spent += micros; };
 
-    print('Checking both models with one whole and one streamed answer.');
+    print('Checking each model with one whole and one streamed answer.');
     const first = models.reduce((sum, model) => sum + 2 * highest(model, { ...request(tasks[0]), stream: true, stream_options: { include_usage: true } }), 0);
     if (first > live) throw new Error('The first check alone could cost ' + usd(first) + '. Raise --max-usd or lower the token limit in the config');
     const problems = (await Promise.all(models.map(model => probe(model, tasks[0], config.timeoutSeconds * 1000, pay)))).flat();
     for (const problem of problems) print('  Problem: ' + problem);
-    // Without a whole answer from both models there is nothing to compare.
+    // Without a whole answer from every model the comparison would be incomplete.
     if (models.some(model => problems.some(text => text.startsWith(model.name + ':') && !/token counts/.test(text)))) return { ok: false, problems, spentMicros: spent };
-    if (!problems.length) print('  Both models work.');
+    if (!problems.length) print('  All models work.');
 
     const secrets = { client: randomBytes(24).toString('hex'), admin: randomBytes(24).toString('hex') };
-    gateway = createGateway(config, secrets, { onPair: pair => pairs.set(pair.messages.at(-1).content, pair) });
+    gateway = createGateway(config, secrets, { onPair: pair => pairs.get(pair.candidateModel).set(pair.messages.at(-1).content, pair) });
     const base = 'http://127.0.0.1:' + await gateway.listen();
     const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + secrets.client, 'x-infermizer-employee': 'Provider check', 'x-infermizer-team': 'Evaluation' };
     let sent = 0, failed = 0, stopped = false;
@@ -128,15 +128,19 @@ async function check(input, tasks, { env = process.env, cap = 250000, perMinute 
     const { shadow, budget } = await (await fetch(base + '/api/status', { headers: { authorization: 'Bearer ' + secrets.admin } })).json();
     const { scorecards } = await (await fetch(base + '/api/scorecards', { headers: { authorization: 'Bearer ' + secrets.admin } })).json();
 
-    const compared = tasks.filter(item => pairs.has(item.prompt));
+    // Every model is judged on the same tasks, so a copy that is missing for one leaves the task out for all.
+    const compared = tasks.filter(item => names.every(name => pairs.get(name).has(item.prompt)));
     const side = (key, model) => {
-      const answers = compared.map(item => ({ item, answer: pairs.get(item.prompt)[key] })), wrong = answers.filter(({ item, answer }) => answer.error || !correct(answer.text, item.expected));
+      const answers = compared.map(item => ({ item, answer: pairs.get(key === 'current' ? names[0] : model.name).get(item.prompt)[key] })), wrong = answers.filter(({ item, answer }) => answer.error || !correct(answer.text, item.expected));
       const known = answers.every(({ answer }) => answer.costMicros !== null), sum = field => answers.reduce((total, { answer }) => total + (answer[field] ?? 0), 0);
-      return { model: model.upstream, right: answers.length - wrong.length, failedCalls: answers.filter(({ answer }) => answer.error).length, wrong: wrong.map(({ item }) => item.id), criticalWrong: wrong.filter(({ item }) => item.critical).map(({ item }) => item.id),
+      const languages = {};
+      for (const { item } of answers) if (item.language) (languages[item.language] ??= { right: 0, of: 0 }).of++;
+      for (const { item } of answers) if (item.language && !wrong.some(bad => bad.item === item)) languages[item.language].right++;
+      return { name: model.name, model: model.upstream, right: answers.length - wrong.length, languages, failedCalls: answers.filter(({ answer }) => answer.error).length, wrong: wrong.map(({ item }) => item.id), criticalWrong: wrong.filter(({ item }) => item.critical).map(({ item }) => item.id),
         medianMs: middle(answers.map(({ answer }) => answer.milliseconds).filter(Number.isFinite)), input: sum('input'), output: sum('output'), costMicros: known ? sum('costMicros') : null };
     };
     return { ok: true, problems, tasks: tasks.length, sent, failed, compared: compared.length, stopped, overBudget: shadow.overBudget, setupErrors: shadow.setupErrors, problem: shadow.problem ?? null,
-      current: side('current', models[0]), candidate: side('candidate', models[1]), gateway: scorecards.map(({ task, pairs: checked, passed, failed: bad, unscored, status }) => ({ task, checked, passed, failed: bad, unscored, status })),
+      current: side('current', models[0]), candidates: models.slice(1).map(model => side('candidate', model)), gateway: scorecards.map(({ task, candidate, pairs: checked, passed, failed: bad, unscored, status }) => ({ task, candidate, checked, passed, failed: bad, unscored, status })),
       spentMicros: spent + budget.spentMicros };
   } finally {
     await gateway?.close();
@@ -148,12 +152,14 @@ function report(result, print) {
   if (!result.ok) return print('Stopped before the test. Highest possible cost so far: ' + usd(result.spentMicros) + '.');
   print('\n' + result.compared + ' of ' + result.tasks + ' tasks compared. ' + result.failed + ' requests failed.' + (result.stopped || result.overBudget ? ' The cost limit ended the test early.' : ''));
   if (result.setupErrors) print('Check the setup: ' + result.setupErrors + ' copies were refused, last ' + result.problem + '.');
-  for (const [name, side] of [['Current', result.current], ['Candidate', result.candidate]]) {
-    print(name + ' ' + side.model + ': ' + side.right + ' of ' + result.compared + ' right, ' + side.criticalWrong.length + ' critical mistakes, ' + side.failedCalls + ' failed calls, median ' + (side.medianMs === null ? 'unknown' : Math.round(side.medianMs) + ' ms') +
+  for (const side of [result.current, ...result.candidates]) {
+    print((side === result.current ? 'Current' : 'Candidate') + ' ' + side.name + ' (' + side.model + '): ' + side.right + ' of ' + result.compared + ' right, ' + side.criticalWrong.length + ' critical mistakes, ' + side.failedCalls + ' failed calls, median ' + (side.medianMs === null ? 'unknown' : Math.round(side.medianMs) + ' ms') +
       ', ' + side.input + ' input and ' + side.output + ' output tokens, ' + usd(side.costMicros));
     if (side.wrong.length) print('  Wrong: ' + side.wrong.join(', '));
+    const weak = Object.entries(side.languages).filter(([, { right, of }]) => right < of);
+    if (weak.length) print('  By language: ' + weak.map(([language, { right, of }]) => language + ' ' + right + ' of ' + of).join(', ') + '. All others right');
   }
-  for (const card of result.gateway) print('Gateway, ' + card.task + ': ' + card.passed + ' of ' + card.checked + ' answers agree, ' + card.unscored + ' not graded. ' + card.status + '.');
+  for (const card of result.gateway) print('Gateway, ' + card.task + ' on ' + card.candidate + ': ' + card.passed + ' of ' + card.checked + ' answers agree, ' + card.unscored + ' not graded. ' + card.status + '.');
   print('Total cost, calculated from the prices in the config: at most ' + usd(result.spentMicros) + '.');
 }
 

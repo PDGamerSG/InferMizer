@@ -1,16 +1,31 @@
 {
   "providers": { "sarvam": { "url": "https://api.sarvam.ai/v2", "keyEnv": "SARVAM_API_KEY" } },
   "models": {
-    "large": {
+    "glm": {
       "provider": "sarvam", "model": "glm5.3",
       "price": { "input": 126, "output": 390, "cachedInput": 20, "currency": "INR", "usdPerUnit": 0.0106 },
       "settings": { "reasoning_effort": "low", "max_tokens": 1024 }
     },
-    "small": {
+    "sarvam": {
       "provider": "sarvam", "model": "sarvam-105b",
       "price": { "input": 10, "output": 25, "cachedInput": 0.25, "currency": "INR", "usdPerUnit": 0.0106, "until": "2026-12-31" },
       "settings": { "reasoning_effort": null, "max_tokens": 1024 }
+    },
+    "sarvam thinking": {
+      "provider": "sarvam", "model": "sarvam-105b",
+      "price": { "input": 10, "output": 25, "cachedInput": 0.25, "currency": "INR", "usdPerUnit": 0.0106, "until": "2026-12-31" },
+      "settings": { "reasoning_effort": "low", "max_tokens": 1024 }
+    },
+    "glm flash": {
+      "provider": "sarvam", "model": "glm5.3-flash",
+      "price": { "input": 13.5, "output": 45, "cachedInput": 2.5, "currency": "INR", "usdPerUnit": 0.0106 },
+      "settings": { "reasoning_effort": "low", "max_tokens": 1024 }
+    },
+    "deepseek flash": {
+      "provider": "sarvam", "model": "deepseekv4.1-flash-1214",
+      "price": { "input": 14, "output": 55, "cachedInput": 0.25, "currency": "INR", "usdPerUnit": 0.0106, "until": "2026-12-31" },
+      "settings": { "reasoning_effort": "none", "max_tokens": 1024 }
     }
   },
-  "shadow": { "candidates": { "large": ["small"] } }
+  "shadow": { "candidates": { "glm": ["sarvam", "sarvam thinking", "glm flash", "deepseek flash"] } }
 }

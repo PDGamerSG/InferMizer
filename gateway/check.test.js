@@ -24,12 +24,27 @@ test('compare two models through the gateway and count each side against the exp
   try {
     const { result } = await run(provider.url);
     assert.deepEqual([result.ok, result.sent, result.compared, result.failed, result.problems], [true, 6, 6, 0, []]);
-    assert.deepEqual([result.current.right, result.candidate.right, result.candidate.wrong, result.candidate.criticalWrong], [6, 4, ['t2', 't5'], ['t5']]);
+    assert.deepEqual([result.current.right, result.candidates[0].right, result.candidates[0].wrong, result.candidates[0].criticalWrong], [6, 4, ['t2', 't5'], ['t5']]);
     // Each mock answer has 100 input and 20 output tokens. Two extra answers per model come from the first check.
     assert.equal(result.current.costMicros, 6 * 600);
     assert.equal(result.spentMicros, 8 * 600 + 8 * 40);
     assert.ok(provider.seen.every(({ headers }) => headers.authorization === 'Bearer ' + secret));
     assert.ok(!JSON.stringify(result).includes(secret) && !JSON.stringify(result).includes('Ticket'));
+  } finally { provider.close(); }
+});
+
+test('several candidates are compared on the same tasks, also by language', async () => {
+  const provider = await mockProvider(body => body.model === 'other' && /3$/.test(body.messages[0].content) ? { status: 429 } : ({ text: body.model === 'tiny' && /1$/.test(body.messages[0].content) ? '{}' : right(body) }));
+  try {
+    const config = input(provider.url);
+    config.models.other = { ...config.models.small, model: 'other' };
+    config.shadow.candidates.large.push('other');
+    const list = tasks.map((item, i) => ({ ...item, language: i % 2 ? 'Tamil' : 'Hindi' }));
+    const result = await check(config, list, { env: { P_KEY: secret }, pause: async () => {}, print() {} });
+    // A rate limit says nothing about quality, so task 3 is left out for every model.
+    assert.deepEqual([result.compared, result.setupErrors, result.current.right], [5, 1, 5]);
+    assert.deepEqual(result.candidates.map(({ name, right: good, wrong }) => [name, good, wrong]), [['small', 4, ['t1']], ['other', 5, []]]);
+    assert.deepEqual(result.candidates[0].languages, { Hindi: { right: 3, of: 3 }, Tamil: { right: 1, of: 2 } });
   } finally { provider.close(); }
 });
 
@@ -105,6 +120,6 @@ test('a configured length limit replaces both forms of it', () => {
 test('the shipped configs are valid', () => {
   for (const [name, key] of [['sarvam', 'SARVAM_API_KEY'], ['openai', 'OPENAI_API_KEY']]) {
     const { models } = configure(JSON.parse(fs.readFileSync(path.join(__dirname, 'check-' + name + '.json'), 'utf8')), { [key]: 'x' });
-    assert.equal(models.size, 2);
+    assert.ok(models.size >= 2);
   }
 });

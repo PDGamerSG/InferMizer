@@ -71,8 +71,8 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
       if (stop.signal.aborted) return; // Says nothing about the candidate.
       // A refused call is free. After a timeout the provider may still charge for the work.
       if (error.reason?.startsWith('Status ')) spent = 0;
-      // A wrong key or model ID is the operator's mistake. It says nothing about quality.
-      if (/^Status (401|403|404)$/.test(error.reason)) {
+      // A wrong key or model ID, an empty account and a rate limit say nothing about quality.
+      if (/^Status (401|402|403|404|429)$/.test(error.reason)) {
         counts.setupErrors++;
         problem = target.name + ': ' + error.reason;
         return;
