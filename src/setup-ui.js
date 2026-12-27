@@ -5,7 +5,7 @@
   const form = InferSetup.example();
   const touched = new Set(), cleared = new Map(); // Fields that show their error, and fields where a key was removed.
   const rows = new Map(); // Row id to the parts of the row that change with its data.
-  let shown, count = 10;
+  let shown, count = 10, clearedAt = 0;
 
   const code = text => make('code', {}, text);
   const input = field => $('f-' + field);
@@ -136,8 +136,11 @@
     const node = event.target, key = node.id.slice(2);
     if (!node.id.startsWith('f-') || node.localName === 'button') return;
     if (node.localName === 'input' && node.type !== 'checkbox') {
-      if (InferSetup.looksLikeKey(key, node.value)) {
+      // Someone who types a key by hand goes on after its start was removed. Remove the rest as well.
+      const goesOn = cleared.has(key) && event.inputType === 'insertText' && event.timeStamp - clearedAt < 1000;
+      if (goesOn || InferSetup.looksLikeKey(key, node.value)) {
         node.value = '';
+        clearedAt = event.timeStamp;
         cleared.set(key, clearedText(key));
         say(clearedText(key));
       } else if (node.value) cleared.delete(key);
@@ -173,11 +176,13 @@
     node.focus({ preventScroll: true });
     (node.closest('.field') ?? node).scrollIntoView({ block: 'center' });
   }
+  // Links in the order of the form.
   function jumps(list, items) {
+    items.sort((a, b) => input(a.field).compareDocumentPosition(input(b.field)) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     const text = JSON.stringify(items.map(item => [item, describe(item.field)]));
     if (list.dataset.items === text) return;
     list.dataset.items = text;
-    list.replaceChildren(...items.map(({ field, message }) => make('li', {}, make('a', { href: '#f-' + field, onclick: event => go(event, field) }, describe(field)), message ? ' ' + message : '')));
+    list.replaceChildren(...items.map(({ field, message }) => make('li', {}, make('a', { href: '#f-' + field, onclick: event => go(event, field) }, describe(field)), message ? ': ' + message : '')));
   }
 
   // ---- Everything that follows from the form ----

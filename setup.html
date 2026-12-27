@@ -117,13 +117,13 @@
               <input id="f-rollout.errorRate" inputmode="decimal">
               <p class="hint">Failed calls of the smaller model.</p>
             </div>
-            <div class="field wide">
+            <div class="field beside">
               <label class="check"><input type="checkbox" id="f-latencyLimit"> Stop a smaller model that is too slow</label>
             </div>
             <div class="field" id="latency">
-              <label for="f-rollout.latencyRatio">Slowest allowed, times the current model</label>
+              <label for="f-rollout.latencyRatio">Slowest allowed (times current)</label>
               <input id="f-rollout.latencyRatio" inputmode="decimal">
-              <p class="hint">Compares the time within which 95% of answers arrive.</p>
+              <p class="hint">Compares the time in which 95% of answers arrive with that of the current model.</p>
             </div>
           </div>
         </section>
