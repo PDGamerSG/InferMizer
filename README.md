@@ -2,7 +2,13 @@
 
 InferMizer helps teams decide when a smaller language model can handle an employee's recurring task. It compares the cost of the same workload on two models and requires evidence of acceptable quality before recommending a switch.
 
-This repository targets a local, dependency-free application. No API credentials are required.
+Open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Select a person and a task to inspect the evidence, then expand the savings planner to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
+
+- [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
+- [Compare approaches to model selection](docs/market.md) and review the remaining product gaps.
+- [Score local paired results](evaluation/README.md) or [convert usage into daily costs](proxy/README.md). The optional proxy requires separate credentials for live API traffic.
+
+Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 
 ## Usage data
 

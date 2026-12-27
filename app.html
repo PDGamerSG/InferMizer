@@ -10,6 +10,8 @@
   <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="src/theme.css">
   <link rel="stylesheet" href="src/charts.css">
+  <link rel="stylesheet" href="src/switch.css">
+  <link rel="stylesheet" href="src/planner.css">
   <link rel="stylesheet" href="src/style.css">
 </head>
 <body>
@@ -21,6 +23,7 @@
       <a href="#overview" aria-current="page">Overview</a>
       <a href="#workloads">Workloads <span class="count" id="count"></span></a>
       <a href="#target">Quality target</a>
+      <a href="#plan">Savings plan</a>
       <a href="#people">People</a>
       <a href="compare.html">Compare answers</a>
     </nav>
@@ -147,6 +150,14 @@
         </div>
       </section>
 
+      <section class="view" data-view="plan" hidden>
+        <div class="intro">
+          <h1 class="title" tabindex="-1">Savings plan</h1>
+          <p class="lead">Estimate what is left of the saving when you move only part of the requests, pay for retries and pay for checking.</p>
+        </div>
+        <div id="planner-view"></div>
+      </section>
+
       <section class="view" data-view="people" hidden>
         <div class="intro">
           <h1 class="title" tabindex="-1">People</h1>
@@ -172,6 +183,8 @@
   <script src="src/sample.js"></script>
   <script src="src/ui.js"></script>
   <script src="src/charts.js"></script>
+  <script src="src/switch.js"></script>
+  <script src="src/planner.js"></script>
   <script src="src/workloads.js"></script>
   <script src="src/details.js"></script>
   <script src="src/app.js"></script>

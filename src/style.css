@@ -3,6 +3,7 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 600; }
 .count { color: var(--quiet); font-size: .875rem; font-weight: 500; }
 .view, .data, .filters, .work footer { overflow-wrap: anywhere; }
 h1:focus, #detailsTitle:focus { outline: none; }
+#detailsTitle { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.025em; }
 
 /* Which file is open, and the filters that apply to every view. */
 .data { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
@@ -118,9 +119,11 @@ tbody tr.selected { background: var(--current-soft); }
 .details .stats .figure { font-size: 1.25rem; letter-spacing: -.02em; }
 .details .panel-body { display: grid; gap: 1.5rem; }
 .details .panel-body > * { min-width: 0; }
-.details section { display: grid; gap: .35rem; }
+.details .plan { border-top: 1px solid var(--line); }
+.details .panel-body > section { display: grid; gap: .35rem; }
 .details .files { margin-top: .35rem; }
 .verdict { display: grid; gap: .5rem; }
+.verdict .falling { margin-left: .4rem; }
 @media (min-width: 75rem) {
   .split.open { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; align-items: start; gap: 1.25rem; }
   .split.open .details { position: sticky; top: 1rem; width: auto; max-width: none; max-height: calc(100dvh - 2rem); margin: 0; }

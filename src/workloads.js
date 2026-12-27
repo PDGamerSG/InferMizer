@@ -5,7 +5,7 @@ const InferWorkloads = (() => {
   const policy = inPage ? InferPolicy : require('./policy');
   const { usd, percent, plural, day } = inPage ? InferUI : require('./ui');
 
-  const views = ['overview', 'workloads', 'target', 'people'];
+  const views = ['overview', 'workloads', 'target', 'plan', 'people'];
   const stages = ['Ready', 'Promising', 'Not ready', 'Not tested'];
 
   // "#workloads/3" opens the third workload of the file. Returns null for any other hash.

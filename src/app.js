@@ -189,7 +189,7 @@
     $('morePeople').hidden = result.people.length <= shownPeople;
   }
 
-  const renderers = { overview: renderOverview, workloads: renderWorkloads, target: renderTarget, people: renderPeople };
+  const renderers = { overview: renderOverview, workloads: renderWorkloads, target: renderTarget, plan: () => InferPlanner.update(result), people: renderPeople };
 
   // Only the open view is drawn, so hidden charts cost nothing.
   function render() {
@@ -246,6 +246,7 @@
     $('person').replaceChildren(make('option', { value: '' }, 'Everyone'),
       ...[...new Set(rows.map(r => r.employee))].sort().map(name => make('option', { value: name }, name)));
     $('days').value = '0';
+    InferPlanner.reset();
     // A workload number belongs to the file it came from.
     if (route.number) history.replaceState(null, '', '#workloads');
     navigate(false);

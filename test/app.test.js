@@ -12,6 +12,7 @@ const entries = (data, options = {}) => list(analyze(data, options), options.lim
 test('reads a view and a workload number from the address', () => {
   assert.deepEqual(route(''), { view: 'overview', number: 0 });
   assert.deepEqual(route('#workloads/3'), { view: 'workloads', number: 3 });
+  assert.equal(route('#plan').view, 'plan');
   assert.deepEqual(route('#people/3'), { view: 'people', number: 0 });
   for (const hash of ['#main', '#workloads/x', '#constructor', '#workloads/3/4']) assert.equal(route(hash), null);
 });

@@ -1,6 +1,6 @@
 // The panel for one workload: verdict, evidence, figures, next step, report and plan.
 const InferDetails = (() => {
-  const { make, usd, plural, slug } = InferUI;
+  const { make, usd, slug } = InferUI;
   const { verdict, explain, explainDrift } = InferWorkloads;
 
   function save(name, text, type) {
@@ -10,7 +10,7 @@ const InferDetails = (() => {
   }
 
   const figure = (name, value, note) => make('div', {}, make('dt', {}, name), make('dd', { class: 'figure' }, value), ...(note ? [make('dd', {}, note)] : []));
-  const part = (title, ...children) => make('section', {}, make('h3', {}, title), ...children);
+  const part = (title, ...children) => make('section', {}, make('h3', { class: 'heading' }, title), ...children);
 
   function report(item, rows, options) {
     const status = make('p', { class: 'note small', role: 'status' });
@@ -39,22 +39,22 @@ const InferDetails = (() => {
   function view(entry, { rows, options, days, onclose }) {
     const { item, proof, change, falling } = entry, { limits } = options;
     const [evidence, next] = explain(entry, limits);
-    const plan = typeof InferSwitch !== 'undefined' && InferSwitch.view({ item, days, drift: change.status });
+    const plan = InferSwitch.view({ item, days, drift: change.status });
     return [head(item.task, onclose, make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '.')),
       make('div', { class: 'panel-body' },
         make('div', { class: 'verdict' }, make('p', {}, make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [' ', make('span', { class: 'falling' }, 'Quality falling')] : [])),
           make('p', { class: 'heading' }, verdict(entry)), make('p', {}, evidence)),
         InferCharts.evidence?.(item, limits) ?? InferCharts.track(proof, limits)),
       make('dl', { class: 'stats' },
-        figure('Checked', item.checked.toLocaleString('en-US'), 'of ' + plural(item.requests, 'request')),
+        figure('Requests checked', item.checked.toLocaleString('en-US'), 'of ' + item.requests.toLocaleString('en-US')),
         figure('Passed', item.passed.toLocaleString('en-US')),
         figure('Critical failures', item.critical.toLocaleString('en-US')),
         figure('Cost now', usd(item.cost)),
         figure('Cost after', usd(item.candidateCost)),
         figure('Saving', usd(item.savings), item.savings ? '' : 'Counted only when ready')),
       make('div', { class: 'panel-body' }, part('Next step', make('p', {}, next)),
-        part('Quality over time', make('p', {}, explainDrift(change))),
-        ...(plan ? [plan] : []), report(item, rows, options))];
+        part('Quality over time', make('p', {}, explainDrift(change))), report(item, rows, options)),
+      ...(plan ? [make('div', { class: 'panel-body plan' }, plan)] : [])];
   }
 
   const missing = onclose => [head('No usage in this period', onclose),
