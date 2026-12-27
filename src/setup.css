@@ -32,7 +32,7 @@ code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospac
 .is-example > label::after { content: "Example"; margin-left: .5rem; padding: .05rem .45rem; border-radius: 99px; background: var(--promising-soft); color: var(--promising); font-size: .8125rem; font-weight: 600; }
 .field [aria-invalid=true] { border-color: var(--stop); }
 .hint { color: var(--quiet); font-size: .875rem; line-height: 1.4; }
-.message { padding: .5rem .75rem; border-radius: var(--radius-small); background: var(--promising-soft); color: #6b3f00; font-size: .9375rem; line-height: 1.4; overflow-wrap: anywhere; }
+.message { padding: .5rem .75rem; border-radius: var(--radius-small); background: var(--promising-soft); color: var(--promising); font-size: .9375rem; line-height: 1.4; overflow-wrap: anywhere; }
 .message.error { padding: 0; background: none; color: var(--stop); }
 .check { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding-block: .3rem; line-height: 1.35; cursor: pointer; }
 .check input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ink); }
@@ -62,8 +62,8 @@ details.part > .fields { margin-top: 1.25rem; }
 #traffic:empty { display: none; }
 .cost { display: grid; gap: .6rem; margin-top: .25rem; }
 .cost .figure { margin-right: .35rem; }
-/* Green copies are paid for. The pale rest lies beyond the cap. */
-.cap { display: flex; height: 1.1rem; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; background: var(--sheet); forced-color-adjust: none; }
+/* Blue copies are paid for. The pale rest lies beyond the cap. */
+.cap { display: flex; height: 1.1rem; border: var(--edge); border-radius: 4px; overflow: hidden; background: var(--sheet); forced-color-adjust: none; }
 .cap i, .cap b { flex: none; }
 .cap i { background: var(--saved); }
 .cap b { border-left: 3px solid var(--ink); background: var(--stop-soft); }
@@ -72,22 +72,22 @@ details.part > .fields { margin-top: 1.25rem; }
 .file { position: sticky; top: 1.5rem; }
 .file > .dark { display: flex; flex-direction: column; max-height: calc(100dvh - 4rem); overflow-y: auto; }
 .file-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .15rem 1rem; padding: .9rem 1.25rem; border-bottom: 1px solid var(--line); }
-.file-head p { color: var(--mint); font-size: .9375rem; }
-.file-head .broken { color: #ffb0be; }
+.file-head p { color: var(--lit); font-size: .9375rem; }
+.file-head .broken { color: var(--stop-lit); }
 .file pre { flex: 1 1 auto; min-height: 9rem; margin: 0; padding: .9rem 0; overflow: auto; position: relative; font-size: .8125rem; line-height: 1.6; }
-.file pre:focus-visible { outline-color: var(--mint); outline-offset: -3px; }
+.file pre:focus-visible { outline-color: var(--lit); outline-offset: -3px; }
 .file pre span { display: block; min-width: max-content; padding: 0 1.25rem; border-left: 3px solid transparent; }
-.file pre .marked { background: var(--tint); border-color: var(--mint); }
+.file pre .marked { background: var(--tint); border-color: var(--lit); }
 .file pre.old { color: var(--quiet); }
 .file-actions { display: flex; flex-wrap: wrap; gap: .75rem; padding: 1rem 1.25rem 1.15rem; border-top: 1px solid var(--line); }
-.file-actions .button { flex: 1 1 9rem; color: var(--ink); border-color: var(--ink); }
-.file .button:focus-visible, .file a:focus-visible { outline-color: var(--mint); }
+.file-actions .button { flex: 1 1 9rem; }
+.file .button:focus-visible, .file a:focus-visible { outline-color: var(--lit); }
 .file section { padding: .9rem 1.25rem 1rem; border-top: 1px solid var(--line); }
 .file h3 { font-size: .9375rem; font-weight: 600; }
 .jumps { display: grid; gap: .1rem; padding: 0; list-style: none; font-size: .9375rem; line-height: 1.4; }
 .jumps li { padding-block: .3rem; color: var(--quiet); overflow-wrap: anywhere; }
 #examples .jumps { display: flex; flex-wrap: wrap; gap: 0 1.1rem; }
-.jumps a { color: #f1f8f5; font-weight: 500; }
+.jumps a { color: var(--pale); font-weight: 500; }
 #problems { padding: .7rem 1.25rem; border-bottom: 1px solid var(--line); }
 
 /* Steps after the file */
@@ -99,7 +99,7 @@ details.part > .fields { margin-top: 1.25rem; }
 .next h3::before { content: counter(step) "."; }
 .step { display: grid; gap: .85rem; min-width: 0; }
 .step p { max-width: 68ch; overflow-wrap: anywhere; }
-.step p code { padding: .1em .3em; border-radius: 4px; background: #dbe6e0; }
+.step p code { padding: .1em .3em; border-radius: 4px; background: var(--well); }
 .command { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem; padding: .5rem .5rem .5rem 1rem; border: 1px solid var(--field); border-radius: var(--radius-small); background: var(--sheet); }
 .command pre { margin: 0; padding-block: .35rem; overflow-x: auto; line-height: 1.55; }
 .command .button { align-self: start; box-shadow: none; min-width: 6rem; }

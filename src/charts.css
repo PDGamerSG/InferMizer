@@ -38,7 +38,7 @@
 .chart-cross { stroke: var(--chart-tone); stroke-width: 3; stroke-linecap: round; }
 .chart-halo { stroke: var(--chart-surface); stroke-width: 7; stroke-linecap: round; }
 
-.chart-tip { position: absolute; z-index: 1; display: grid; max-width: 100%; padding: .4rem .65rem .5rem; border: 1.5px solid var(--ink); border-radius: var(--radius-small); background: var(--sheet); color: var(--quiet); font-size: .8125rem; line-height: 1.4; white-space: nowrap; pointer-events: none; }
+.chart-tip { position: absolute; z-index: 1; display: grid; max-width: 100%; padding: .4rem .65rem .5rem; border: var(--edge); border-radius: var(--radius-small); background: var(--sheet); color: var(--quiet); font-size: .8125rem; line-height: 1.4; white-space: nowrap; pointer-events: none; }
 .chart-tip strong { color: var(--ink); font-size: .9375rem; }
 
 .chart-legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-bottom: .5rem; color: var(--quiet); font-size: .875rem; }

@@ -35,6 +35,8 @@
     $('demoDot').style.left = at(proof.rate) + '%';
     $('demoEvidence').textContent = rate1(proof.rate) + ' passed. With this many checks, the evidence supports at least ' + least(proof.bound) + '.';
     badge($('demoBadge'), proof.stage, item.critical ? 'Blocked' : proof.stage);
+    // The light in the hero follows the evidence: it only comes through when a task is ready.
+    $('demoChoice').dispatchEvent(new CustomEvent('sample', { bubbles: true, detail: proof.stage }));
     $('demoVerdict').textContent = verdict(item, proof);
     drawCut($('demoCut'), possible / item.cost, { possible: proof.stage !== 'Ready', animate });
     if (proof.stage !== 'Promising') $('demoCut').querySelector('.cut-mark')?.remove();

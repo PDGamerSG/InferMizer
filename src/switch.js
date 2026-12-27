@@ -83,7 +83,7 @@ const InferSwitch = (() => {
   const rough = n => n >= 10 ? Math.round(n).toLocaleString('en-US') : n >= 0.1 ? String(Number(n.toFixed(1))) : 'Under 0.1';
   const money = micros => micros < 5000 ? 'Under $0.01' : usd(micros);
 
-  // Purple is the current model. Green fills it from the left as the smaller model takes over.
+  // Mulberry is the current model. Blue fills it from the left as the smaller model takes over.
   function bar(share) {
     const fill = make('i'), node = make('div', { class: 'switch-bar', 'aria-hidden': 'true' }, fill);
     fill.style.width = percent(share);

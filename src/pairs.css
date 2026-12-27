@@ -24,7 +24,7 @@
 .pairs-group table { grid-area: 1 / 2 / span 2; align-self: center; width: 100%; table-layout: fixed; border-collapse: collapse; }
 .pairs-group:focus { outline: none; }
 .pairs-findings { display: grid; gap: .75rem; }
-.pairs-finding { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.02em; font-weight: 700; }
+.pairs-finding { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.02em; font-weight: 600; }
 .pairs-group th, .pairs-group td { padding: .45rem 0 .45rem 1.25rem; text-align: right; font-weight: 400; white-space: nowrap; }
 .pairs-group thead :is(th, td) { padding-block: 0 .35rem; color: var(--quiet); font-size: .875rem; }
 .pairs-group tr > :first-child { width: 21%; padding-left: 0; text-align: left; white-space: normal; }
@@ -42,7 +42,7 @@
 .pairs-search input { flex: 1; min-width: 0; }
 
 /* The list, with the open pair beside it when both fit */
-.pairs-list { list-style: none; padding: 0; background: var(--sheet); border: 1.5px solid var(--ink); border-radius: var(--radius); overflow: clip; }
+.pairs-list { list-style: none; padding: 0; background: var(--sheet); border: var(--edge); border-radius: var(--radius); overflow: clip; }
 .pairs-list li + li { border-top: 1px solid var(--line); }
 .pairs-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem .75rem; width: 100%; padding: .8rem 1rem; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pairs-list strong { font-weight: 600; }
@@ -55,7 +55,7 @@
 .pairs-empty { display: grid; justify-items: start; gap: 1rem; padding: 1.5rem 1.25rem; }
 
 .pairs-dialog { width: min(48rem, calc(100vw - 1.5rem)); max-width: none; max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--ink); overflow: hidden; }
-.pairs-dialog::backdrop { background: rgb(15 47 41 / .55); }
+.pairs-dialog::backdrop { background: var(--veil); }
 .pairs-dialog[open] { display: grid; }
 .pairs-pane { min-width: 0; max-height: calc(100dvh - 1.5rem); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .pairs-pane .panel-head { position: sticky; top: 0; z-index: 1; }
@@ -130,11 +130,11 @@
 .pairs-data { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; padding-block: 1rem; border-block: 1px solid var(--line); overflow-wrap: anywhere; }
 .pairs-source { flex: 1 1 18rem; max-width: 80ch; color: var(--quiet); font-size: .9375rem; }
 .pairs-source strong { margin-right: .4rem; color: var(--ink); }
-.pairs-source .is-sample { padding: .1rem .5rem; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--sheet); font-size: .875rem; }
+.pairs-source .is-sample { padding: .1rem .5rem; border: var(--edge); border-radius: 6px; background: var(--sheet); font-size: .875rem; }
 .pairs-files { display: flex; flex-wrap: wrap; gap: .6rem; }
 .pairs-problem { flex: 1 0 100%; padding: .75rem 1rem; background: var(--stop-soft); border: 1.5px solid var(--stop); border-radius: var(--radius-small); }
 .pairs-part { margin-top: 2.75rem; }
-.pairs-part > .heading { font-size: 1.625rem; line-height: 1.2; letter-spacing: -.03em; font-weight: 700; }
+.pairs-part > .heading { font-size: 1.625rem; line-height: 1.2; letter-spacing: -.03em; font-weight: 600; }
 .pairs-part > .note { margin: .4rem 0 1.1rem; }
 .pairs-drop { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 2rem; text-align: center; background: var(--ground); border: 6px dashed var(--current); pointer-events: none; }
 @media (max-width: 48rem) { .pairs-intro { grid-template-columns: minmax(0, 1fr); } }

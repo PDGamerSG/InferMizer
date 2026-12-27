@@ -15,20 +15,30 @@ Shared rules live in `src/theme.css`. Page rules live in a stylesheet per page. 
 
 ## Meaning of colour
 
-- Purple (`--current`) is always the current, larger model or the money still spent.
-- Green (`--saved`, `--ready`, `--mint`) is always the smaller model, a saving or a ready workload.
+- Mulberry (`--current`) is always the current, larger model or the money still spent.
+- Sky blue (`--saved`, `--ready`, `--lit`) is always the smaller model, a saving or a ready workload.
 - Amber means promising, red means blocked. Colour never carries a meaning without text beside it.
+- Everything else is quiet: a cool, almost white ground, white panels and dark plum ink. There is no green.
 
 ## The one memorable element
 
-Spend is drawn as a solid bar with the saving cut away from its end. The cut bar appears in the logo, the landing page and the workspace. Keep everything around it quiet.
+Spend is drawn as a solid bar with the saving cut away on a slant. The cut appears in the logo, the main button, the landing page and the workspace. In the hero and at the end of the landing page it is a cut in fluted glass that lets light through (`src/glass.js`). The light follows the evidence: it opens only for a task that is ready.
 
 ## Type and shape
 
-- One family, Instrument Sans. Headlines are bold with tight tracking (`.display`, `.title`). Figures use `.figure` and tabular numbers.
-- Main panels have an ink outline. At most one panel per view is `.raised` on a hard shadow.
-- Buttons sit on a hard shadow and move into it when pressed. One `.primary` button per view.
-- No gradients, soft shadows, capitals-only labels, decorative icons or numbered labels on things that are not a sequence.
+- One family, Mona Sans, because it has a width axis. Wide letters stand for the big model and narrow ones for the small model: in the headline, the steps, the list of tools and the name at the end. In the workspace the width stays normal.
+- Headlines have a medium weight (`.title`). Figures use `.figure`. Do not use tabular numbers: this font draws them like code.
+- Panels have a hairline border. At most one panel per view is `.raised`, with a soft shadow.
+- One `.primary` button per view. It carries a sliver of light that widens on hover.
+- Dusk light belongs to dark surfaces only (`.dark`, the hero and the end). No other gradients, except on the cut bar. No capitals-only labels, and no numbers on things that are not a sequence.
+- Icons are used only in the workspace navigation. They come from one file, `assets/nav.svg`.
+
+## Motion
+
+- The landing page uses GSAP with ScrollTrigger, and Lenis for smooth scrolling. Both are files in `assets/`, with their licences in `assets/LICENSES.txt`. Workspace pages do not load them.
+- `src/scene.js` draws one scene for the four steps: the same 240 requests become a task, a checked sample, the evidence curve and the spend bar. Its numbers come from the engine.
+- Motion must explain something or answer a person. No fade on every section.
+- With "reduce motion", every state appears at once and scrolling stays normal. Without WebGL, the hero keeps its colours.
 
 ## Writing
 
@@ -36,6 +46,6 @@ Plain words, sentence case, active voice. Say what happened and what to do next.
 
 ## Limits
 
-- No build step and no dependencies. No network requests, except on `live.html`. The content security policy blocks inline scripts, inline styles and `style` attributes. Set `node.style` properties in scripts instead.
+- No build step, and nothing to install. The three library files on the landing page are the only third-party scripts. No network requests, except on `live.html`. The content security policy blocks inline scripts, inline styles and `style` attributes. Set `node.style` properties in scripts instead.
 - Text from usage files is only inserted as text.
 - Every page works at 360 px wide, with a keyboard, and with reduced motion.

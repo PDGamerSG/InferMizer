@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>InferMizer: find where a smaller model is enough</title>
   <meta name="description" content="See which recurring tasks a smaller language model can handle, with the evidence behind each recommendation.">
-  <meta name="theme-color" content="#e6eeea">
+  <meta name="theme-color" content="#f5f4f7">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="src/theme.css">
   <link rel="stylesheet" href="src/landing.css">
 </head>
@@ -16,27 +16,29 @@
   <header class="bar">
     <div class="wrap bar-row">
       <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
-      <a class="button" href="app.html">Open the workspace</a>
+      <a class="button primary" href="app.html">Open the workspace</a>
     </div>
   </header>
   <nav class="jump" aria-label="On this page">
     <a href="#how">How it works</a>
     <a href="#proof">Proof</a>
     <a href="#savings">Savings</a>
+    <a href="#tools">Tools</a>
     <a href="#limits">Limits</a>
   </nav>
 
   <main id="main">
-    <section class="wrap hero">
-      <h1 class="display">Pay for the big model only where you need it.</h1>
-      <div class="hero-side">
+    <section class="hero">
+      <canvas class="glass" id="glass" aria-hidden="true"></canvas>
+      <div class="wrap hero-copy">
+        <h1 class="hero-title"><span class="wide">Stop paying <span class="word">big-model</span> prices</span> <span class="narrow">for <span class="word">small-model</span> work.</span></h1>
         <p class="lead">InferMizer finds the recurring tasks a smaller model already does well enough. You see the evidence and the saving before anything changes.</p>
-        <p class="actions"><a class="button primary" href="app.html">Open the workspace</a><a class="button" href="compare.html">Compare answers</a></p>
-        <p class="note small">No account needed. Your data stays in the browser.</p>
+        <p class="actions"><a class="button primary" href="app.html">Open the workspace</a><a class="button" href="live.html">Watch it run</a></p>
+        <p class="small hero-note">No account needed. Your usage file stays in the browser.</p>
       </div>
     </section>
 
-    <section class="wrap" aria-labelledby="demoTitle">
+    <section class="wrap demo" aria-labelledby="demoTitle">
       <div class="panel raised">
         <div class="panel-head">
           <div>
@@ -83,54 +85,39 @@
         <h2 class="title">From a usage file to a safe switch</h2>
         <p class="lead">InferMizer does the counting and shows its reasons. You choose what to check and when to switch.</p>
       </div>
-      <ol class="steps">
-        <li>
-          <div>
-            <h3 class="heading">Record usage</h3>
-            <p class="note">Open a CSV of daily totals per person and task. For OpenAI Responses API calls, an optional proxy on your computer can log token counts. It never logs prompts or answers.</p>
+      <div class="story">
+        <div class="story-view" aria-hidden="true">
+          <div class="panel raised scene">
+            <canvas id="scene"></canvas>
+            <div class="scene-text"><p class="scene-title" id="sceneTitle"></p><p class="note small" id="sceneNote"></p></div>
           </div>
-          <table class="mini">
-            <caption>Example record for one day</caption>
-            <thead><tr><th scope="col">Task</th><th scope="col">Requests</th><th scope="col">Large</th><th scope="col">Small</th></tr></thead>
-            <tbody><tr><td>Triage</td><td>220</td><td>$28.30</td><td>$7.55</td></tr></tbody>
-          </table>
-        </li>
-        <li>
-          <div>
-            <h3 class="heading">Check answers</h3>
-            <p class="note">Score the smaller model against answers you know are right. The included scorer handles structured results. A person should review free-form writing.</p>
-          </div>
-          <table class="mini">
-            <caption>Example checks for ticket routing</caption>
-            <thead><tr><th scope="col">Right answer</th><th scope="col">Smaller model</th><th scope="col">Result</th></tr></thead>
-            <tbody><tr><td>Billing</td><td>Billing</td><td>Pass</td></tr><tr><td>Refunds</td><td>Billing</td><td>Fail</td></tr></tbody>
-          </table>
-        </li>
-        <li>
-          <div>
-            <h3 class="heading">Prove quality</h3>
-            <p class="note">A task is ready only when it meets all four conditions. One critical failure blocks it, however high the pass rate.</p>
-          </div>
-          <ul class="conditions">
-            <li>At least 40 checked answers</li>
-            <li>No critical failures</li>
-            <li>95% lower bound of 90% or more</li>
-            <li>Lower cost for the same work</li>
-          </ul>
-        </li>
-        <li>
-          <div>
-            <h3 class="heading">Switch gradually</h3>
-            <p class="note">Move a small share of requests first. At each step, the rollout rules look at errors, response time and quality, then advise you to go on, wait or go back. The optional gateway can do these steps for you. <a href="live.html">See it running</a> with invented models, or <a href="setup.html">set it up</a>.</p>
-          </div>
-          <ul class="shares" aria-label="Share of requests on the smaller model at each step">
-            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="90" height="20"/><rect class="fill-saved" x="90" width="10" height="20"/></svg>10%</li>
-            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="75" height="20"/><rect class="fill-saved" x="75" width="25" height="20"/></svg>25%</li>
-            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="50" height="20"/><rect class="fill-saved" x="50" width="50" height="20"/></svg>50%</li>
-            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-saved" width="100" height="20"/></svg>100%</li>
-          </ul>
-        </li>
-      </ol>
+        </div>
+        <ol class="steps" id="storySteps">
+          <li>
+            <h3 class="step-title">Record usage</h3>
+            <p>Open a CSV of daily totals per person and task. For OpenAI Responses API calls, an optional proxy on your computer can log token counts. It never logs prompts or answers.</p>
+          </li>
+          <li>
+            <h3 class="step-title">Check answers</h3>
+            <p>Score the smaller model against answers you know are right. The included scorer handles structured results. A person should review free-form writing.</p>
+          </li>
+          <li>
+            <h3 class="step-title">Prove quality</h3>
+            <p>A task is ready only when it meets all four conditions. One critical failure blocks it, however high the pass rate.</p>
+            <ul class="conditions">
+              <li>At least 40 checked answers</li>
+              <li>No critical failures</li>
+              <li>95% lower bound of 90% or more</li>
+              <li>Lower cost for the same work</li>
+            </ul>
+          </li>
+          <li>
+            <h3 class="step-title">Switch gradually</h3>
+            <p>Move 10% of requests first, then 25%, 50% and all of them. At each step, the rollout rules look at errors, response time and quality, then advise you to go on, wait or go back.</p>
+            <p>The optional gateway can do these steps for you. <a href="live.html">See it running</a> with invented models, or <a href="setup.html">set it up</a>.</p>
+          </li>
+        </ol>
+      </div>
     </section>
 
     <section class="wrap part" id="proof">
@@ -190,6 +177,21 @@
       </div>
     </section>
 
+    <section class="wrap part" id="tools">
+      <div class="part-head">
+        <h2 class="title">Look inside before you trust it</h2>
+        <p class="lead">Every number comes from something you can open. Each page starts with sample data.</p>
+      </div>
+      <ul class="tools">
+        <li><a href="app.html"><strong>Workspace</strong><span>Every task with its evidence, its saving and what to do next.</span></a></li>
+        <li><a href="compare.html"><strong>Compare answers</strong><span>Put two answers side by side and see why one passes or fails.</span></a></li>
+        <li><a href="pairs.html"><strong>Answer log</strong><span>Read what both models said, and how fast and costly each was.</span></a></li>
+        <li><a href="judge.html"><strong>Check the judge</strong><span>Label some answers yourself to see how far to trust a judge model.</span></a></li>
+        <li><a href="live.html"><strong>Live gateway</strong><span>Watch traffic move to a smaller model, and come back when it fails.</span></a></li>
+        <li><a href="setup.html"><strong>Set up the gateway</strong><span>Fill in a form to make the config file for your own models.</span></a></li>
+      </ul>
+    </section>
+
     <section class="wrap part limits" id="limits">
       <h2 class="title">What it does not promise</h2>
       <dl>
@@ -202,21 +204,24 @@
     </section>
   </main>
 
-  <footer class="closing dark">
+  <footer class="closing">
+    <canvas class="glass" id="glassEnd" aria-hidden="true"></canvas>
     <div class="wrap">
       <div class="closing-call">
         <h2 class="title">Start with one task your team repeats every day.</h2>
         <a class="button primary" href="app.html">Open the workspace</a>
       </div>
       <div class="closing-foot">
-        <span class="brand"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</span>
+        <p class="small">Invented sample data on every page until you open your own.</p>
         <nav aria-label="Footer">
           <a href="app.html">Workspace</a>
           <a href="compare.html">Compare answers</a>
+          <a href="pairs.html">Answer log</a>
           <a href="live.html">Live gateway</a>
           <a href="https://github.com/PDGamerSG/InferMizer">Source on GitHub</a>
         </nav>
       </div>
+      <p class="wordmark" id="wordmark" aria-hidden="true">InferMizer</p>
     </div>
   </footer>
 
@@ -226,5 +231,11 @@
   <script src="src/ui.js"></script>
   <script src="src/landing-math.js"></script>
   <script src="src/landing.js"></script>
+  <script src="assets/gsap.min.js"></script>
+  <script src="assets/scroll-trigger.min.js"></script>
+  <script src="assets/lenis.min.js"></script>
+  <script src="src/glass.js"></script>
+  <script src="src/scene.js"></script>
+  <script src="src/landing-motion.js"></script>
 </body>
 </html>

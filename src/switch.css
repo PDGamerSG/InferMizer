@@ -14,7 +14,7 @@
 .switch-key.candidate { background: var(--saved); }
 
 .switch-bar { height: 1.25rem; background: var(--current); }
-/* Purple is close to the dark ground, so an outline marks the full length there. */
+/* Mulberry is close to the dark ground, so an outline marks the full length there. */
 .dark .switch-bar { outline: 1px solid var(--field); }
 .switch-bar i { display: block; height: 100%; background: var(--saved); }
 .switch-plan { list-style: none; padding: 0; border-bottom: 1px solid var(--line); }
