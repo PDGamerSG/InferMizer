@@ -80,7 +80,7 @@ function configure(input, env = process.env) {
     need(model.model === undefined || (typeof model.model === 'string' && model.model), 'models.' + name + '.model must be text');
     const listed = object(model.price, 'models.' + name + '.price', ['input', 'output', 'cachedInput', 'attachment', 'currency', 'usdPerUnit', 'until']);
     const price = usdPrice(listed, 'models.' + name + '.price');
-    const settings = object(model.settings ?? {}, 'models.' + name + '.settings', ['reasoning_effort', 'max_tokens', 'temperature']);
+    const settings = object(model.settings ?? {}, 'models.' + name + '.settings', ['reasoning_effort', 'max_tokens', 'max_completion_tokens', 'temperature']);
     for (const field of ['input', 'output']) need(between(price[field], 0, 1e6), 'models.' + name + '.price.' + field + ' must be a price per million tokens');
     need(price.cachedInput === undefined || between(price.cachedInput, 0, 1e6), 'models.' + name + '.price.cachedInput must be a price per million tokens');
     need(price.attachment === undefined || between(price.attachment, 0, 1e3), 'models.' + name + '.price.attachment must be the highest cost of one image, audio clip or file');

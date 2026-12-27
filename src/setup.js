@@ -59,7 +59,7 @@ const InferSetup = (() => {
       if (!object(model, path, ['provider', 'model', 'price', 'settings'])) continue;
       need(providers.has(model.provider), [...path, 'provider'], 'Choose a provider.');
       need(model.model === undefined || (typeof model.model === 'string' && model.model), [...path, 'model'], 'Enter the ID as text.');
-      object(model.settings ?? {}, [...path, 'settings'], ['reasoning_effort', 'max_tokens', 'temperature']);
+      object(model.settings ?? {}, [...path, 'settings'], ['reasoning_effort', 'max_tokens', 'max_completion_tokens', 'temperature']);
       if (object(model.price, [...path, 'price'], modelFields)) checkPrice(model.price, [...path, 'price'], need);
     }
     need(models.size, ['models'], 'Add at least one model.');

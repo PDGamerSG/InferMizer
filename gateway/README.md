@@ -36,6 +36,7 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 | --- | --- | --- |
 | `timeoutSeconds` | 120 | Longest wait for a whole reply, for the first part of a stream, and between its parts. Comments that only keep a connection open do not count. |
 | `providers.*.streamUsage` | true | Ask for token counts on labelled streams. Turn it off if the provider rejects `stream_options`. |
+| `models.*.settings` | none | Fixed `reasoning_effort`, `temperature`, `max_tokens` or `max_completion_tokens` for this model. A length limit here replaces both forms in the request. |
 | `models.*.price.attachment` | none | Highest cost of one image, audio clip or file. Without it, requests with attachments are not copied. |
 | `shadow.sample` | 0.1 | Share of labelled requests to copy |
 | `shadow.candidates` | none | Models to compare with each current model |
@@ -52,6 +53,19 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 | `policy.evidenceDays` | 30 | Supplied evidence counts for this long |
 
 Unknown settings are errors.
+
+## Check a real provider first
+
+```sh
+node gateway/check.js gateway/check-sarvam.json
+node gateway/check.js gateway/check-openai.json --max-usd 0.60
+```
+
+The command sends 48 invented support tickets through the gateway to a large and a small model of one provider, and compares both with the right answers. It asks for the key, does not show it and does not save it. It first tries one whole and one streamed answer from each model, and repeats the provider's own explanation if something fails.
+
+- **Limit:** `--max-usd` limits the whole test, 0.25 by default. A request is sent only if its highest likely cost still fits. The prices come from the config file, so check them first.
+- **Your own case:** copy a config, and give labelled tasks with `--tasks`. The [task format](../local/README.md#task-file) is the one for local models.
+- **Terms:** some providers restrict testing or comparing their models. Read their terms first. Section 10.5(a) of Sarvam's terms can be read that way, so ask them in writing before commercial use.
 
 ## Test an Indian-language model
 

@@ -1,0 +1,16 @@
+{
+  "providers": { "openai": { "url": "https://api.openai.com/v1", "keyEnv": "OPENAI_API_KEY" } },
+  "models": {
+    "large": {
+      "provider": "openai", "model": "gpt-6.3-astra",
+      "price": { "input": 8, "output": 40, "cachedInput": 0.4 },
+      "settings": { "reasoning_effort": "low", "max_completion_tokens": 1024 }
+    },
+    "small": {
+      "provider": "openai", "model": "gpt-6-luna",
+      "price": { "input": 0.1, "output": 0.5, "cachedInput": 0.01 },
+      "settings": { "reasoning_effort": "none", "max_completion_tokens": 1024 }
+    }
+  },
+  "shadow": { "candidates": { "large": ["small"] } }
+}
