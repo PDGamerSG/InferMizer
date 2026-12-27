@@ -1,137 +1,343 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const { make, usd, percent, plural, slug } = InferUI;
+  const { make, usd, percent, plural, slug, day, drawCut, showCurrentLink } = InferUI;
+  const { route: readRoute, stages, views } = InferWorkloads;
+  const base = InferEngine.policy, page = 50, targets = Array.from({ length: 20 }, (_, i) => (80 + i) / 100);
+  // The details panel sits beside the table only when both fit.
+  const wide = matchMedia('(min-width: 75rem)');
 
-  let rows = [], drift = new Map(), result;
-  const base = InferEngine.policy;
-  let open = '';
+  let rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
+  let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
+  let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;
 
-  function explain(item, proof, limits) {
-    const target = percent(limits.threshold);
-    if (item.critical) return [plural(item.critical, 'critical failure') + ' in ' + plural(item.checked, 'check') + '. Keep the current model.',
-      'A critical failure blocks the switch at any quality target. Review the failed answer first.'];
-    if (item.candidateCost >= item.cost) return ['The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save.',
-      'Keep the current model or compare a cheaper candidate.'];
-    if (!item.checked) return ['No answers from the candidate have been checked yet.', 'Check at least ' + limits.minimum + ' answers to get a first result.'];
-    const measured = item.passed + ' of ' + plural(item.checked, 'check') + ' passed (' + percent(proof.rate, 1) + '). ';
-    if (proof.stage === 'Ready') return [measured + 'The evidence supports a rate of at least ' + percent(proof.bound, 1) + ', above the ' + target + ' target.',
-      'Move a small share of requests first and keep checking answers.'];
-    if (proof.stage === 'Promising') return [measured + 'The rate is above ' + target + ', but the evidence is still thin.',
-      'About ' + plural(proof.needed, 'more check') + ' at the same pass rate would be enough.'];
-    return [measured + 'That is too low for the ' + target + ' target.', 'More checks at this rate would not change the result. Keep the current model.'];
+  const headingOf = view => document.querySelector('[data-view="' + view + '"] h1');
+  const date = value => day(value).replace(' ', '\u00a0');
+  const period = () => result.series.length > 1 ? 'between ' + date(result.series[0].date) + ' and ' + date(result.end) : 'on ' + date(result.end);
+  const link = ({ item, number }, ...children) => make('a', { href: '#workloads/' + number }, ...(children.length ? children : [item.task]));
+
+  function limits() {
+    const field = $('minimum'), valid = field.value !== '' && field.validity.valid;
+    field.setAttribute('aria-invalid', !valid);
+    $('minimumNote').textContent = valid ? 'The standard is ' + base.minimum + '.' : 'Enter a whole number from 1 to 1,000. Until then, ' + base.minimum + ' is used.';
+    return { threshold: Number($('threshold').value) / 100, minimum: valid ? Number(field.value) : base.minimum };
   }
 
-  function explainDrift({ status, recent, before }) {
-    if (status === 'Too few checks') return 'There are too few checks to tell whether quality has changed over time.';
-    const rate = part => percent(part.passed / part.checked, 1) + ' of ' + part.checked;
-    const figures = 'The latest checks passed ' + rate(recent) + ' (from ' + recent.from + '), against ' + rate(before) + ' before that.';
-    return { Worse: 'Quality has fallen. ' + figures + ' Find the cause before moving more requests.',
-      Better: 'Quality has improved. ' + figures, Steady: 'No clear change over time. ' + figures }[status];
+  function analyze() {
+    options = { days: Number($('days').value), employee: $('person').value, limits: limits() };
+    const signature = JSON.stringify(options);
+    if (signature === analyzed) return;
+    analyzed = signature;
+    result = InferEngine.analyze(rows, options);
+    entries = InferWorkloads.list(result, options.limits, drift);
   }
 
-  function workload(item, limits) {
-    const proof = InferPolicy.evidence(item, limits), change = drift.get(item.key), expanded = open === item.key;
-    const toggle = make('button', { type: 'button', 'aria-expanded': expanded, onclick: () => {
-      open = expanded ? '' : item.key;
-      render();
-      document.querySelector('[data-key="' + CSS.escape(item.key) + '"]')?.focus();
-    } }, make('strong', {}, item.task), make('span', {}, item.employee + ', ' + item.team));
-    toggle.dataset.key = item.key;
-    const list = [make('tr', { class: 'item' },
-      make('th', { scope: 'row' }, toggle),
-      make('td', { class: 'models' }, item.current + ' to ' + item.candidate),
-      make('td', { class: 'evidence' }, InferCharts.track(proof, limits)),
-      make('td', { class: 'number spend' }, usd(item.cost)),
-      make('td', { class: 'number saving' + (item.savings ? ' some' : '') }, item.savings ? usd(item.savings) : 'None'),
-      make('td', { class: 'stage ' + slug(proof.stage) }, proof.stage,
-        ...(change.status === 'Worse' ? [make('small', {}, 'Quality falling')] : [])))];
-    if (expanded) {
-      const [first, second] = explain(item, proof, limits);
-      list.push(make('tr', { class: 'detail' }, make('td', { colspan: 6 }, make('p', {}, first), make('p', {}, ...(change.status === 'Worse' && proof.stage === 'Ready' ? [] : [second])), make('p', {}, explainDrift(change)))));
-    }
-    return list;
-  }
+  function renderOverview() {
+    const count = result.recommendations.length, falling = entries.filter(e => e.falling && e.item.savings).length;
+    const { threshold, minimum } = options.limits, any = entries.length > 0;
+    $('headline').textContent = !any ? 'No usage matches these filters'
+      : count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
+    $('subline').textContent = !any ? 'Choose a longer period or another person.'
+      : count ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
+        + (falling ? ' Hold ' + falling + ' of them for now, because recent quality has fallen.' : '')
+      : 'Nothing meets a ' + percent(threshold) + ' target with at least ' + plural(minimum, 'check') + '. The steps below show what is missing.';
+    for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
+    const steps = InferWorkloads.actions(entries);
+    $('steps').replaceChildren(...steps.map(({ entry, title, reason }) => make('li', {},
+      link(entry, make('strong', {}, title), make('span', {}, reason)))));
+    if (!steps.length) $('steps').append(make('li', { class: 'note' }, any ? 'Nothing needs your attention. Keep the current models.' : 'Clear the filters to see next steps.'));
+    if (!any) return;
 
-  function person(item, top) {
-    const bar = make('div', { class: 'bar', 'aria-hidden': 'true' }, make('i', { class: 'kept' }), make('i', { class: 'saved' }));
-    bar.children[0].style.flexBasis = (item.cost - item.savings) / top * 100 + '%';
-    bar.children[1].style.flexBasis = item.savings / top * 100 + '%';
-    return make('li', {}, make('div', {}, make('strong', {}, item.employee), ' ', make('span', {}, item.team)), bar,
-      make('span', { class: 'total' }, item.savings ? usd(item.savings) + ' of ' + usd(item.cost) : usd(item.cost) + ', no saving'));
-  }
-
-  function render() {
-    const minimum = Number($('minimum').value);
-    const limits = { threshold: Number($('target').value) / 100, minimum: Number.isInteger(minimum) && minimum > 0 ? minimum : base.minimum };
-    const options = { days: Number($('days').value), employee: $('person').value };
-    const { after, savingsChange, added, removed } = InferPolicy.compare(rows, limits, { ...options, base });
-    result = after;
-    const count = result.recommendations.length;
-
-    $('targetValue').textContent = percent(limits.threshold);
-    $('headline').textContent = count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
-    $('subline').textContent = count
-      ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + (result.series.length > 1 ? ' between ' + result.series[0].date + ' and ' : ' on ') + result.end + '.'
-      : 'Nothing meets a ' + percent(limits.threshold) + ' target with at least ' + plural(limits.minimum, 'check') + '. Open a workload to see what is missing.';
-    $('kept').style.flexBasis = (result.cost ? result.projected / result.cost * 100 : 0) + '%';
-    $('saved').style.flexBasis = (result.cost ? result.savings / result.cost * 100 : 0) + '%';
-    $('legend').replaceChildren(make('span', {}, usd(result.projected) + ' still needed'), make('span', {}, usd(result.savings) + ' could be saved'));
-
-    const standard = limits.threshold === base.threshold && limits.minimum === base.minimum;
-    $('effect').textContent = standard ? '' : 'Compared with the standard policy (' + percent(base.threshold) + ', ' + base.minimum + ' checks): '
-      + (savingsChange === 0 ? 'same savings' : usd(Math.abs(savingsChange)) + (savingsChange > 0 ? ' more' : ' less') + ' savings')
-      + ', ' + added.length + ' added, ' + removed.length + ' removed.';
-
-    $('rows').replaceChildren(...result.workloads.flatMap(item => workload(item, limits)));
-    const targets = Array.from({ length: 20 }, (_, i) => (80 + i) / 100);
-    $('sweep').replaceChildren(InferCharts.sweep(InferPolicy.sweep(rows, targets, { ...options, base: limits }), limits));
+    const share = result.cost ? result.savings / result.cost : 0;
+    // The cut moves only when it changes, not every time the view opens.
+    if (share !== drawnShare) drawCut($('spendBar'), share, { animate: drawnShare !== undefined });
+    drawnShare = share;
+    $('keptText').textContent = usd(result.projected) + ' still needed';
+    $('savedText').textContent = result.savings ? usd(result.savings) + ' could be saved' : 'No saving yet';
+    const checked = entries.reduce((sum, e) => sum + e.item.checked, 0);
+    const figures = [['Spend', usd(result.cost), plural(result.series.length, 'day') + ' of usage'],
+      ['Possible saving', usd(result.savings), percent(share) + ' of spend'],
+      ['Ready workloads', count.toLocaleString('en-US'), 'of ' + entries.length.toLocaleString('en-US')],
+      ['Requests', result.requests.toLocaleString('en-US'), checked.toLocaleString('en-US') + ' answers checked']];
+    $('stats').replaceChildren(...figures.map(([name, value, note]) => make('div', {},
+      make('dt', {}, name), make('dd', { class: 'figure' }, value), make('dd', {}, note))));
     $('daily').replaceChildren(InferCharts.daily(result.series));
+  }
+
+  function row(entry) {
+    const { item, proof, number, falling } = entry;
+    const cell = (name, ...children) => make('td', { role: 'cell', class: name }, ...children);
+    const node = make('tr', { role: 'row' },
+      make('th', { role: 'rowheader', scope: 'row' }, link(entry, make('strong', {}, item.task)), make('span', {}, item.employee + ', ' + item.team)),
+      cell('models', item.current + ' to ' + item.candidate),
+      cell('evidence', InferCharts.track(proof, options.limits)),
+      cell('number spend', usd(item.cost)),
+      cell('number saving' + (item.savings ? ' some' : ''), item.savings ? usd(item.savings) : 'None'),
+      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : [])));
+    node.dataset.number = number;
+    return node;
+  }
+
+  function markSelected() {
+    for (const node of $('rows').children) {
+      const selected = Number(node.dataset.number) === route.number;
+      node.classList.toggle('selected', selected);
+      if (selected) node.querySelector('a').setAttribute('aria-current', 'true');
+      else node.querySelector('a').removeAttribute('aria-current');
+    }
+  }
+
+  function renderWorkloads() {
+    const query = $('query').value.trim(), found = InferWorkloads.search(entries, query);
+    for (const button of $('stages').children) {
+      const { value } = button.dataset, count = value ? found.filter(e => e.proof.stage === value).length : found.length;
+      button.setAttribute('aria-pressed', value === stage);
+      button.lastChild.textContent = count.toLocaleString('en-US');
+    }
+    for (const head of document.querySelectorAll('[data-sort]')) {
+      if (head.dataset.sort === sorting.column) head.setAttribute('aria-sort', sorting.descending ? 'descending' : 'ascending');
+      else head.removeAttribute('aria-sort');
+    }
+    const matching = InferWorkloads.sort(stage ? found.filter(e => e.proof.stage === stage) : found, sorting.column, sorting.descending);
+    const visible = matching.slice(0, shownRows);
+    $('rows').replaceChildren(...visible.map(row));
+    $('empty').hidden = matching.length > 0;
+    $('emptyText').textContent = !entries.length ? 'No usage matches the period and person above.'
+      : 'No ' + (stage ? stage.toLowerCase() + ' ' : '') + 'workload matches' + (query ? ' “' + query + '”' : ' this stage') + '.';
+    $('showAll').hidden = !entries.length;
+    $('more').hidden = visible.length === matching.length;
+    $('tableStatus').textContent = 'Showing ' + visible.length.toLocaleString('en-US') + ' of ' + plural(entries.length, 'workload');
+    $('keyTarget').textContent = percent(options.limits.threshold);
+    // An example built by the real rule, so the key always matches the rows.
+    const example = { checked: 200, passed: 192, critical: 0, cost: 2, candidateCost: 1 };
+    $('keyTrack').replaceChildren(InferCharts.track(InferPolicy.evidence(example, base), base));
+    markSelected();
+  }
+
+  const close = () => { location.hash = '#workloads'; };
+
+  function renderDetails() {
+    const panel = $('details');
+    $('split').classList.toggle('open', route.number > 0);
+    if (!route.number) {
+      if (panel.open) panel.close();
+      panel.replaceChildren();
+      detailed = '';
+      return;
+    }
+    const signature = route.number + analyzed;
+    if (signature !== detailed) {
+      detailed = signature;
+      const entry = entries.find(e => e.number === route.number);
+      panel.replaceChildren(...(entry ? InferDetails.view(entry, { rows, options, days: result.series.length, onclose: close }) : InferDetails.missing(close)));
+      panel.scrollTop = 0;
+    }
+    if (!panel.open) wide.matches ? panel.show() : panel.showModal();
+  }
+
+  function renderTarget() {
+    const { threshold, minimum } = options.limits, small = InferWorkloads.totals(result);
+    const { savingsChange, added, removed } = InferPolicy.compare(small, options.limits, { base });
+    const standard = threshold === base.threshold && minimum === base.minimum;
+    $('targetValue').textContent = percent(threshold);
+    $('threshold').setAttribute('aria-valuetext', percent(threshold));
+    $('outcome').textContent = usd(result.savings);
+    $('outcomeNote').textContent = plural(result.recommendations.length, 'workload') + ' of ' + entries.length.toLocaleString('en-US') + ' ready, from ' + usd(result.cost) + ' of spend.';
+    $('effect').textContent = standard ? 'This is the standard policy.'
+      : (savingsChange === 0 ? 'The same saving as' : usd(Math.abs(savingsChange)) + (savingsChange > 0 ? ' more than' : ' less than'))
+        + ' the standard policy (' + percent(base.threshold) + ', ' + plural(base.minimum, 'check') + ').';
+
+    // The chart changes with every setting, but its points do not depend on the chosen target.
+    const signature = analyzed.replace(/"threshold":[\d.]+/, '');
+    if (signature !== swept) { renderTarget.points = InferPolicy.sweep(small, targets, { base: options.limits }); swept = signature; }
+    $('sweep').replaceChildren(InferCharts.sweep(renderTarget.points, options.limits, { onpick: value => {
+      $('threshold').value = Math.round(value * 100);
+      render();
+    } }));
+
+    const byKey = new Map(entries.map(e => [e.item.key, e]));
+    const list = (title, items, none, amount) => make('div', {}, make('h3', {}, title + ' (' + items.length + ')'),
+      items.length ? make('ul', { class: 'ruled' }, ...items.slice(0, 8).map(item => make('li', {}, make('p', {}, link(byKey.get(item.key)), ' ' + item.employee), make('span', {}, amount(item)))),
+        ...(items.length > 8 ? [make('li', { class: 'note' }, 'and ' + (items.length - 8).toLocaleString('en-US') + ' more')] : []))
+        : make('p', { class: 'note' }, none));
+    $('changes').replaceChildren(
+      list('Added', added, standard ? 'Change the policy to see which workloads it adds.' : 'No workload becomes ready.', item => 'saves ' + usd(item.savings)),
+      list('Removed', removed, standard ? 'Change the policy to see which workloads it removes.' : 'No workload stops being ready.', item => 'gives up ' + usd(item.savings)));
+  }
+
+  function renderPeople() {
     const top = Math.max(...result.people.map(p => p.cost), 1);
-    $('people').replaceChildren(...result.people.map(item => person(item, top)));
-    InferPlanner.update(result);
+    $('peopleList').replaceChildren(...result.people.slice(0, shownPeople).map(person => {
+      const kept = make('i'), saved = make('i', { class: 'saved' }), left = person.cost - person.savings;
+      const bar = make('span', { class: 'pieces', 'aria-hidden': 'true' }, ...(left || !person.savings ? [kept] : []), ...(person.savings ? [saved] : []));
+      bar.style.width = person.cost / top * 100 + '%';
+      kept.style.flexGrow = left;
+      saved.style.flexGrow = person.savings;
+      return make('li', {}, make('button', { type: 'button', onclick: () => {
+        $('person').value = person.employee;
+        resetList();
+        location.hash = '#workloads';
+      } }, make('span', { class: 'who' }, make('strong', {}, person.employee), make('span', {}, person.team)),
+      make('span', { class: 'length' }, bar),
+      make('span', { class: 'total' }, make('strong', {}, person.savings ? usd(person.savings) + ' of ' + usd(person.cost) : usd(person.cost) + ', no saving'),
+        make('span', {}, person.suggested + ' of ' + plural(person.workloads, 'workload') + ' ready'))));
+    }));
+    if (!result.people.length) $('peopleList').append(make('li', { class: 'note' }, 'No usage matches the period and person above.'));
+    $('morePeople').hidden = result.people.length <= shownPeople;
+  }
+
+  const renderers = { overview: renderOverview, workloads: renderWorkloads, target: renderTarget, plan: () => InferPlanner.update(result), people: renderPeople };
+
+  // Only the open view is drawn, so hidden charts cost nothing.
+  function render() {
+    analyze();
+    const { threshold, minimum } = options.limits;
+    $('count').textContent = entries.length.toLocaleString('en-US');
+    $('policyText').textContent = 'Ready means at least ' + percent(threshold) + ' passed, over ' + plural(minimum, 'check') + ' or more.';
+    $('activePolicy').hidden = route.view === 'target';
+    $('clear').hidden = !options.days && !options.employee;
+    for (const view of document.querySelectorAll('[data-view]')) view.hidden = view.dataset.view !== route.view;
+    renderers[route.view]();
+    renderDetails();
+  }
+
+  function navigate(moveFocus = true) {
+    const next = readRoute(location.hash), before = route;
+    if (!next && moveFocus) return;
+    route = next || { view: 'overview', number: 0 };
+    if (route.number > drift.size) route.number = 0;
+    for (const anchor of $('views').children) {
+      if (anchor.hash === '#' + route.view) anchor.setAttribute('aria-current', 'page');
+      else anchor.removeAttribute('aria-current');
+    }
+    showCurrentLink();
+    render();
+    const name = [...$('views').children][views.indexOf(route.view)].firstChild.textContent.trim();
+    document.title = (route.number ? $('detailsTitle').textContent : name) + ' | InferMizer';
+    if (!moveFocus) return;
+    if (route.view !== before.view) (route.number ? $('split') : wide.matches ? document.body : $('filters')).scrollIntoView();
+    const opener = before.number && !route.number && route.view === 'workloads' && $('rows').querySelector('[data-number="' + before.number + '"] a');
+    (route.number ? $('detailsTitle') : opener || headingOf(route.view)).focus({ preventScroll: !opener });
+  }
+
+  function resetList() {
+    stage = '';
+    shownRows = page;
+    $('query').value = '';
   }
 
   // Replace the data in one step. Filters reset because people and dates can differ.
   function load(next, label, sample) {
     rows = next;
     drift = InferDrift.detectAll(rows);
-    open = '';
-    $('source').textContent = label;
+    analyzed = swept = '';
+    shownPeople = page;
+    resetList();
+    const dates = rows.map(r => r.date).sort(), days = day(dates[0]) + (dates[0] === dates.at(-1) ? '' : ' to ' + day(dates.at(-1)));
+    $('source').replaceChildren(make('strong', {}, label), make('span', {}, sample ? 'Invented people and prices. Open your own file, or drop it on this page.'
+      : plural(rows.length, 'daily record') + ', ' + days + '. The file stays on this device.'));
+    $('source').classList.toggle('sample', sample);
     $('sample').hidden = sample;
     $('problem').hidden = true;
     $('person').replaceChildren(make('option', { value: '' }, 'Everyone'),
-      ...[...new Set(rows.map(row => row.employee))].sort().map(name => make('option', { value: name }, name)));
+      ...[...new Set(rows.map(r => r.employee))].sort().map(name => make('option', { value: name }, name)));
     $('days').value = '0';
     InferPlanner.reset();
-    render();
+    // A workload number belongs to the file it came from.
+    if (route.number) history.replaceState(null, '', '#workloads');
+    navigate(false);
   }
-  const loadSample = () => load(InferSample.rows(), 'Sample data with invented people and prices', true);
+  const loadSample = () => load(InferSample.rows(), 'Sample data', true);
 
-  function save(name, text) {
-    const link = make('a', { download: name, href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })) });
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  }
-
-  $('file').addEventListener('change', async event => {
-    const [file] = event.target.files;
-    event.target.value = '';
+  async function openFile(file) {
     if (!file) return;
     try {
       if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
-      const next = InferUsage.parse(await file.text());
-      load(next, file.name + ', ' + plural(next.length, 'daily record'), false);
+      load(InferUsage.parse(await file.text()), file.name, false);
     } catch (error) {
       $('problem').textContent = 'Could not open ' + file.name + '. ' + error.message + '. The previous data is still shown.';
       $('problem').hidden = false;
+      $('problem').scrollIntoView({ block: 'nearest' });
     }
+  }
+
+  $('file').addEventListener('change', event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    openFile(file);
   });
-  $('sample').addEventListener('click', loadSample);
-  $('template').addEventListener('click', () => save('infermizer-template.csv',
-    InferUsage.header + '\n2026-12-01,User A,Support,Triage,Large,Small,220,28.30,7.55,100,99,0\n'));
-  $('export').addEventListener('click', () => save('infermizer-decisions.csv', InferUsage.exportReport(result.workloads)));
-  $('controls').addEventListener('input', render);
-  $('controls').addEventListener('submit', event => event.preventDefault());
-  $('controls').addEventListener('reset', () => setTimeout(render));
+  const hasFiles = event => event.dataTransfer?.types.includes('Files');
+  addEventListener('dragover', event => {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    $('drop').hidden = false;
+  });
+  addEventListener('dragleave', event => { if (!event.relatedTarget) $('drop').hidden = true; });
+  addEventListener('drop', event => {
+    $('drop').hidden = true;
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    openFile(event.dataTransfer.files[0]);
+  });
+  $('sample').addEventListener('click', () => { loadSample(); headingOf(route.view).focus(); });
+  $('template').addEventListener('click', () => InferDetails.save('infermizer-template.csv',
+    InferUsage.header + '\n2026-12-01,User A,Support,Triage,Large,Small,220,28.30,7.55,100,99,0\n', 'text/csv'));
+  $('export').addEventListener('click', () => InferDetails.save('infermizer-decisions.csv', InferUsage.exportReport(result.workloads), 'text/csv'));
+
+  for (const id of ['filters', 'policy']) {
+    $(id).addEventListener('input', () => { shownRows = page; render(); });
+    $(id).addEventListener('submit', event => event.preventDefault());
+    $(id).addEventListener('reset', () => setTimeout(() => {
+      render();
+      if (id === 'filters') $('days').focus();
+    }));
+  }
+
+  for (const value of ['', ...stages]) {
+    const button = make('button', { type: 'button', onclick: () => { stage = value; shownRows = page; renderWorkloads(); } }, value || 'All', ' ', make('span', {}));
+    button.dataset.value = value;
+    $('stages').append(button);
+  }
+  $('query').addEventListener('input', () => { shownRows = page; renderWorkloads(); });
+  $('showAll').addEventListener('click', () => { resetList(); renderWorkloads(); $('query').focus(); });
+  for (const head of document.querySelectorAll('[data-sort]')) {
+    head.firstChild.addEventListener('click', () => {
+      const column = head.dataset.sort;
+      sorting = { column, descending: sorting.column === column ? !sorting.descending : column !== 'stage' };
+      renderWorkloads();
+    });
+  }
+  $('more').addEventListener('click', () => {
+    const first = shownRows;
+    shownRows += page;
+    renderWorkloads();
+    $('rows').children[first].querySelector('a').focus();
+  });
+  $('morePeople').addEventListener('click', () => {
+    const first = shownPeople;
+    shownPeople += page;
+    renderPeople();
+    $('peopleList').children[first].firstChild.focus();
+  });
+  // With a panel already open, another choice replaces it. Back then leaves the panel in one step.
+  $('rows').addEventListener('click', event => {
+    const anchor = event.target.closest('a');
+    if (!anchor || !route.number || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    history.replaceState(null, '', anchor.hash);
+    navigate();
+  });
+
+  $('details').addEventListener('cancel', event => { event.preventDefault(); close(); });
+  $('details').addEventListener('click', event => { if (event.target === $('details') && !wide.matches) close(); });
+  addEventListener('keydown', event => {
+    if (event.key === 'Escape' && route.number && wide.matches && !event.defaultPrevented
+        && !(event.target === $('query') && $('query').value)) close();
+  });
+  wide.addEventListener('change', () => {
+    if ($('details').open) $('details').close();
+    renderDetails();
+  });
+  $('skip').addEventListener('click', event => { event.preventDefault(); headingOf(route.view).focus(); });
+  addEventListener('hashchange', () => navigate());
   loadSample();
 })();

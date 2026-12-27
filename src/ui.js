@@ -22,6 +22,38 @@ const InferUI = (() => {
   // "2026-12-27" to "27 Dec"
   const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
-  return { make, usd, percent, plural, slug, day };
+  /**
+   * Spend as one bar with the saving cut from its end. `share` is the part saved. A possible
+   * saving is only marked with a dashed line, because nothing has been cut yet.
+   */
+  function drawCut(bar, share, { possible = false, animate = false } = {}) {
+    const cut = share > 0 && !possible, left = 1 - share;
+    const kept = make('span', { class: 'cut-kept' }), saved = make('span', { class: 'cut-saved' });
+    bar.className = 'cut' + (cut ? '' : ' whole') + (left > 0 ? '' : ' empty');
+    bar.replaceChildren(...(left > 0 || !cut ? [kept] : []), ...(cut ? [saved] : []));
+    // The slanted edge crosses the true value halfway up the bar.
+    if (cut && left > 0) kept.style.width = 'calc(' + left * 100 + '% + var(--slant) / 2)';
+    if (possible) {
+      const mark = make('span', { class: 'cut-mark' });
+      mark.style.left = left * 100 + '%';
+      bar.append(mark);
+    }
+    if (!cut) return;
+    void bar.offsetWidth; // Paint the whole bar first so the cut can be seen.
+    if (animate) bar.classList.add('moves');
+    bar.classList.add('is-cut');
+  }
+
+  // On small screens the navigation is a strip that scrolls. Center the current link in it
+  // without moving the page.
+  function showCurrentLink() {
+    const strip = document.querySelector('.side'), link = strip?.querySelector('[aria-current]');
+    if (!link) return;
+    const outer = strip.getBoundingClientRect(), inner = link.getBoundingClientRect();
+    strip.scrollLeft += inner.left + inner.width / 2 - outer.left - outer.width / 2;
+  }
+  if (typeof document !== 'undefined') for (const event of ['load', 'resize']) addEventListener(event, showCurrentLink);
+
+  return { make, usd, percent, plural, slug, day, drawCut, showCurrentLink };
 })();
 if (typeof module !== 'undefined') module.exports = InferUI;

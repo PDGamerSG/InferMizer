@@ -78,11 +78,11 @@ const InferPlanner = (() => {
   }
 
   function mount() {
-    const summary = document.querySelector('main > .summary');
-    if (!summary) return false;
-    const root = make('section', { class: 'planner', id: 'planner', 'aria-label': 'What-if savings planner' });
-    summary.after(root);
-    ui = { root, badge: make('span', { class: 'plan-badge' }), verdict: make('p', { class: 'plan-verdict', role: 'status' }),
+    const container = document.querySelector('#planner-view');
+    if (!container) return false;
+    const root = make('div', { class: 'planner panel raised', id: 'planner' });
+    container.append(root);
+    ui = { root, verdict: make('p', { class: 'plan-verdict', role: 'status' }),
       today: row('Today'), after: row('With this plan'), net: row('Net saving'),
       rollout: slider('Rollout, share of requests moved', 5), retries: slider('Fallback retries, share of moved requests', 0.5),
       evidence: make('p', { class: 'plan-hint' }), breakEven: make('p', { class: 'plan-hint' }),
@@ -113,19 +113,16 @@ const InferPlanner = (() => {
     ui.bulk = make('div', { class: 'plan-actions' }, make('button', { class: 'button', type: 'button', onclick: setAll(true) }, 'Select all'),
       make('button', { class: 'button', type: 'button', onclick: setAll(false) }, 'Clear selection'));
 
-    const title = make('span', { class: 'plan-title' }, make('strong', { role: 'heading', 'aria-level': 2 }, 'What-if savings planner'),
-      make('span', {}, 'Include rollout, retries and evaluation costs'));
     const assumptions = make('fieldset', {}, make('legend', {}, 'Assumptions'), ui.rollout.node, ui.retries.node,
       make('p', { class: 'plan-hint' }, 'Each retry pays for both the smaller model call and a second call to the current model.'),
       ui.evidence, ui.measured, ui.breakEven,
       make('label', { class: 'plan-cost' }, make('span', {}, 'Evaluation overhead in USD, total for ', ui.period), ui.overhead), ui.problem,
       make('button', { class: 'button', type: 'button', onclick: () => { reset(); calculate(); } }, 'Reset plan'));
     const workloads = make('fieldset', {}, make('legend', {}, 'Workloads to move'), ui.bulk, ui.list, ui.others);
-    root.append(make('details', {}, make('summary', {}, title, ui.badge),
-      make('div', { class: 'plan-body' }, ui.verdict,
-        make('div', { class: 'plan-chart' }, ui.today.node, ui.after.node, ui.net.node), legend,
-        make('div', { class: 'plan-inputs' }, assumptions, workloads),
-        make('p', { class: 'plan-hint' }, 'This is an estimate from recorded usage. It does not change any live traffic.'))));
+    root.append(make('div', { class: 'plan-body' }, ui.verdict,
+      make('div', { class: 'plan-chart' }, ui.today.node, ui.after.node, ui.net.node), legend,
+      make('div', { class: 'plan-inputs' }, assumptions, workloads),
+      make('p', { class: 'plan-hint' }, 'This is an estimate from recorded usage. It does not change any live traffic.')));
     reset();
     return true;
   }
@@ -168,7 +165,6 @@ const InferPlanner = (() => {
 
     ui.root.classList.toggle('plan-loss', loss);
     const outcome = loss ? 'Extra cost' : 'Net saving';
-    ui.badge.replaceChildren(outcome + ' ', make('strong', {}, usd(Math.abs(net))));
     ui.verdict.textContent = loss ? 'This plan costs ' + usd(-net) + ' more than today.'
       : net ? 'This plan saves ' + usd(net) + ', or ' + percent(net / before) + ' of current spend.'
       : selected.length && rollout ? 'This plan breaks even.' : 'Nothing moves in this plan, so there is no saving.';

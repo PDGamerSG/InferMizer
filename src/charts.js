@@ -209,7 +209,7 @@ const InferCharts = (() => {
     const target = [across('track-gap', at(limits.threshold), at(limits.threshold), 3, 29), across('track-target', at(limits.threshold), at(limits.threshold), 3, 29)];
     const node = make('svg', { class: 'track tone-' + slug(proof.stage), role: 'img', 'aria-label': label }, make('title', {}, label));
     if (rate === null) {
-      node.append(make('rect', { class: 'track-none', x: 0, y: 5, width: '100%', height: 22, rx: 4 }), make('text', { x: 10, y: 20.5 }, 'No checks yet'), ...target);
+      node.append(make('rect', { class: 'track-none', x: 0, y: 5, width: '100%', height: 22, rx: 4 }), make('text', { x: 10, y: 20.5 }, 'No checks yet'));
       return node;
     }
     node.append(across('track-base', '0%', '100%'), across('track-base', '0%', '0%', 12, 20), across('track-base', '100%', '100%', 12, 20));

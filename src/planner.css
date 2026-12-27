@@ -1,26 +1,11 @@
 /* Styles for src/planner.js. Shared rules are in theme.css. */
-main > section.planner { margin-top: 0; margin-bottom: 1.5rem; }
-.planner details { background: var(--sheet); border: 1.5px solid var(--ink); border-radius: var(--radius); overflow: clip; }
-.planner summary { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; padding: 1rem 1.25rem; background: var(--ink); color: var(--sheet); cursor: pointer; list-style: none; }
-.planner summary::-webkit-details-marker { display: none; }
-.planner summary::before { content: ""; width: .6rem; height: .6rem; margin: 0 .25rem; border: solid var(--mint); border-width: 0 2px 2px 0; transform: rotate(-45deg); transition: transform .2s var(--ease); }
-.planner details[open] summary::before { transform: rotate(45deg); }
-.planner summary:hover .plan-title strong { text-decoration: underline; text-underline-offset: 4px; }
-.planner summary:focus-visible { outline-color: var(--mint); outline-offset: -6px; border-radius: var(--radius); }
-.plan-title { flex: 1 1 14rem; display: grid; }
-.plan-title strong { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.015em; font-weight: 600; }
-.plan-title span { color: #c7dbd3; }
-.plan-badge { padding: .25rem .75rem; border-radius: var(--radius-small); color: var(--mint); }
-.plan-badge strong { font-size: 1.25rem; font-weight: 700; }
-.plan-loss .plan-badge { background: var(--sheet); color: var(--stop); }
-
-.plan-body { display: grid; gap: 1.5rem; padding: 1.5rem 1.25rem; }
+.plan-body { display: grid; gap: 1.5rem; padding: clamp(1.25rem, 2.5vw, 2rem); }
 .plan-verdict { font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: -.025em; color: var(--ready); text-wrap: balance; }
 .plan-chart { display: grid; gap: .5rem; }
 .plan-row { display: grid; grid-template-columns: 8rem 1fr minmax(6.5rem, auto); gap: 1rem; align-items: center; }
 .plan-value { text-align: right; font-weight: 600; }
 .plan-row:last-child .plan-value { color: var(--ready); }
-.plan-bar { display: flex; height: 2.25rem; overflow: hidden; background: var(--tint); forced-color-adjust: none; }
+.plan-bar { display: flex; height: 2.25rem; overflow: hidden; border-radius: 4px; background: var(--tint); forced-color-adjust: none; }
 .plan-bar i { flex: none; transition: width .25s var(--ease), margin-left .25s var(--ease); }
 .plan-row:last-child .plan-bar { height: 1.25rem; }
 .plan-row:last-child .plan-bar i { background: var(--saved); }
@@ -47,7 +32,7 @@ main > section.planner { margin-top: 0; margin-bottom: 1.5rem; }
 .plan-cost input[aria-invalid=true] { border-color: var(--stop); }
 .plan-hint { color: var(--quiet); font-size: .9375rem; max-width: 68ch; }
 .plan-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-.plan-list { list-style: none; width: 100%; margin: 0; padding: 0; }
+.plan-list { list-style: none; width: 100%; max-height: 40rem; margin: 0; padding: 0; overflow: auto; }
 .plan-list li { border-top: 1px solid var(--line); }
 .plan-list label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: .6rem 0; cursor: pointer; }
 .plan-list input { width: 1.25rem; height: 1.25rem; margin: 0 .25rem; accent-color: var(--ready); }
@@ -64,6 +49,6 @@ main > section.planner { margin-top: 0; margin-bottom: 1.5rem; }
   .plan-row .plan-bar { grid-row: 2; grid-column: 1 / -1; }
 }
 @media (max-width: 30rem) {
-  .planner summary, .plan-body { padding-inline: 1rem; }
+  .plan-body { padding-inline: 1rem; }
   .plan-parts { grid-template-columns: 1fr 1fr; gap: .75rem; }
 }
