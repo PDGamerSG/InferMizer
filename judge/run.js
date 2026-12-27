@@ -21,6 +21,9 @@ Grades pairs of answers with a language model. Each pair is graded in both order
   --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
   --max-tokens N     Longest grade in tokens (default 1000)
   --csv FILE         Write a usage CSV for the dashboard
+  --labels FILE      Labels downloaded from judge.html. They replace the judge's grades for those pairs
+  --gateway URL      Send the results to a gateway on this computer, as evidence for a promotion.
+                     Needs --labels and the environment variable INFERMIZER_ADMIN_TOKEN
 `;
 
 const local = host => ['127.0.0.1', 'localhost', '[::1]'].includes(host);
@@ -109,6 +112,27 @@ async function grade(pairs, ask, { model, money = budget({ input: 0, output: 0 }
   return { stopped };
 }
 
+// One result per task and model pair, over all people and days.
+function evidence(rows) {
+  const totals = new Map();
+  for (const { task, current, candidate, ...row } of rows) {
+    const key = JSON.stringify([task, current, candidate]);
+    if (!totals.has(key)) totals.set(key, { task, current, candidate, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
+    for (const field of ['cost', 'candidateCost', 'checked', 'passed', 'critical']) totals.get(key)[field] += row[field];
+  }
+  return [...totals.values()];
+}
+
+async function sendEvidence(url, token, items, transport = fetch) {
+  for (const item of items) {
+    const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
+    const reply = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error('The gateway refused the result for ' + item.task + ': ' + (reply.error?.message ?? 'status ' + response.status));
+    console.log('Gateway, ' + item.task + ': ' + reply.status);
+  }
+}
+
 function number(text, name, fallback, low = 0, high = Infinity) {
   if (text === undefined) return fallback;
   const value = Number(text);
@@ -117,7 +141,7 @@ function number(text, name, fallback, low = 0, high = Infinity) {
 }
 
 async function main(args) {
-  const names = ['pairs', 'out', 'model', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv'];
+  const names = ['pairs', 'out', 'model', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway'];
   const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' },
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (options.help) return void process.stdout.write(help);
@@ -136,6 +160,15 @@ async function main(args) {
   const maxTokens = number(options['max-tokens'], 'max-tokens', 1000, 50, 32000);
   const parallel = Math.floor(number(options.parallel, 'parallel', 4, 1, 16));
 
+  // Check everything that can be wrong before any paid call.
+  const labels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
+  const token = process.env.INFERMIZER_ADMIN_TOKEN;
+  if (options.gateway) {
+    if (!local(new URL(options.gateway).hostname)) throw new Error('The gateway must run on this computer');
+    if (!options.labels) throw new Error('Give --labels. A judge that nobody checked cannot support a promotion');
+    if (!token) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
+  }
+
   const pairs = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
   if (pairs.some(pair => [pair.currentModel, pair.candidateModel].includes(options.model))) throw new Error('The judge must not grade its own answers. Choose another model');
   const done = new Map(fs.existsSync(options.out) && fs.statSync(options.out).size
@@ -150,7 +183,7 @@ async function main(args) {
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
-  const report = judge.audit(results), rows = judge.usageRows(results);
+  const report = judge.audit(results, labels), rows = judge.usageRows(judge.applyLabels(results, labels));
   const tasks = new Map();
   for (const row of rows) {
     const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0 };
@@ -169,7 +202,11 @@ async function main(args) {
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
     console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
   }
+  if (options.gateway) {
+    if (!['Checked', 'Use with care'].includes(report.status)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    await sendEvidence(options.gateway, token, evidence(rows));
+  }
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { client, budget, grade };
+module.exports = { client, budget, grade, evidence, sendEvidence };
