@@ -1,0 +1,145 @@
+'use strict';
+
+const { isDeepStrictEqual } = require('node:util');
+const { createInterface } = require('node:readline');
+
+const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
+
+function validate(ok, message) {
+  if (!ok) throw new Error(message);
+}
+
+function label(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 80 &&
+    value === value.trim() && !/^[=+@-]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+}
+
+function micros(amount) {
+  // Require decimal strings so model costs never pass through floating point.
+  validate(typeof amount === 'string' && /^\d{1,10}(?:\.\d{1,6})?$/.test(amount), 'invalid USD amount');
+  const [whole, fraction = ''] = amount.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+function dollars(value) {
+  return (value / 1000000n) + '.' + String(value % 1000000n).padStart(6, '0');
+}
+
+function validJSONValue(value, depth = 0) {
+  if (depth > 64) return false;
+  if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
+  if (value && typeof value === 'object') {
+    return Object.values(value).every(child => validJSONValue(child, depth + 1));
+  }
+  return value !== undefined;
+}
+
+function quote(text) {
+  return /[",]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
+}
+
+// Input contract: one distinct, independently labeled example per JSON line.
+// Keep only IDs, labels and aggregate counts after each comparison.
+async function evaluate(lines) {
+  const seen = new Set();
+  const teams = new Map();
+  const groups = new Map();
+  let lineNumber = 0;
+  let total = 0n;
+  for await (const line of lines) {
+    lineNumber++;
+    if (!line.trim()) continue;
+    try {
+      let pair;
+      try { pair = JSON.parse(line); }
+      catch { throw new Error('invalid JSON'); }
+      validate(pair && typeof pair === 'object' && !Array.isArray(pair), 'expected a paired record');
+      const { id, date, employee, team, task, current, candidate, critical } = pair;
+      validate([id, employee, team, task, current, candidate].every(label), 'invalid ID or label');
+      validate(typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date), 'invalid date');
+      validate(current !== candidate, 'models must differ');
+      validate(typeof critical === 'boolean', 'expected boolean critical flag');
+      validate(!seen.has(id), 'duplicate example ID');
+      seen.add(id);
+      validate(!teams.has(employee) || teams.get(employee) === team, 'inconsistent employee team');
+      teams.set(employee, team);
+      for (const field of ['expected', 'current_result', 'candidate_result']) {
+        validate(Object.hasOwn(pair, field) && validJSONValue(pair[field]), 'invalid or missing result');
+      }
+      const key = JSON.stringify([date, employee, task, current]);
+      if (!groups.has(key)) {
+        validate(groups.size < 50000, 'too many daily workloads');
+        groups.set(key, { date, employee, team, task, current, candidate, cost: 0n, candidateCost: 0n,
+          bothPass: 0, bothFail: 0, gains: 0, regressions: 0, critical: 0 });
+      }
+      const row = groups.get(key);
+      validate(row.candidate === candidate, 'conflicting candidates for one daily workload');
+      const baselineCost = micros(pair.cost_usd);
+      const trialCost = micros(pair.candidate_usd);
+      total += baselineCost + trialCost;
+      row.cost += baselineCost;
+      row.candidateCost += trialCost;
+      validate(total <= BigInt(Number.MAX_SAFE_INTEGER) && row.cost < 10n**15n && row.candidateCost < 10n**15n,
+        'cost exceeds safe range');
+      const baselineOK = isDeepStrictEqual(pair.expected, pair.current_result);
+      const candidateOK = isDeepStrictEqual(pair.expected, pair.candidate_result);
+      if (baselineOK && candidateOK) row.bothPass++;
+      else if (baselineOK) row.regressions++;
+      else if (candidateOK) row.gains++;
+      else row.bothFail++;
+      if (!candidateOK && critical) row.critical++;
+    } catch (error) {
+      // JSON parser diagnostics can echo private text. Only our static errors leave the process.
+      throw new Error('Line ' + lineNumber + ' — ' + error.message);
+    }
+  }
+  validate(groups.size, 'No evaluation records');
+  return Array.from(groups.values(), ({ cost, candidateCost, ...group }) => ({
+    ...group, cost_usd: dollars(cost), candidate_usd: dollars(candidateCost),
+    checked: group.bothPass + group.bothFail + group.gains + group.regressions,
+    passed: group.bothPass + group.gains
+  }));
+}
+
+function csv(groups) {
+  const lines = groups.map(row => [
+    row.date, ...[row.employee, row.team, row.task, row.current, row.candidate].map(quote),
+    row.checked, row.cost_usd, row.candidate_usd, row.checked, row.passed, row.critical
+  ].join(','));
+  const output = [header, ...lines].join('\n') + '\n';
+  validate(Buffer.byteLength(output) <= 8 * 1024 * 1024, 'CSV exceeds 8 MiB');
+  return output;
+}
+
+function* demo() {
+  for (const task of ['Ticket routing', 'Invoice extraction', 'Account changes']) {
+    for (let i = 1; i <= 100; i++) {
+      const critical = task === 'Account changes';
+      const fail = task === 'Invoice extraction' ? i <= 10 : i === 1;
+      const expected = { record: i, accepted: i % 2 === 0 };
+      const wrong = { record: i, accepted: !expected.accepted };
+      yield JSON.stringify({
+        id: task + i, date: '2026-12-01', employee: 'Operator 1', team: 'Operations', task,
+        current: 'Demo Large', candidate: 'Demo Small', cost_usd: '0.025', candidate_usd: '0.005',
+        expected, current_result: i === 2 ? wrong : expected, candidate_result: fail ? wrong : expected,
+        critical
+      });
+    }
+  }
+}
+
+async function main(args) {
+  validate(args.every(x => ['--demo', '--report'].includes(x)), 'Usage: node evaluation/score.js [--demo] [--report]');
+  const lines = args.includes('--demo') ? demo() : createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const rows = await evaluate(lines);
+  process.stdout.write(args.includes('--report') ? JSON.stringify(rows, null, 2) + '\n' : csv(rows));
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+module.exports = { evaluate, csv, demo };
