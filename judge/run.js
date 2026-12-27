@@ -5,6 +5,7 @@ const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { lowerBound } = require('../src/engine');
+const { byScript } = require('../src/language');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -183,7 +184,8 @@ async function main(args) {
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
-  const report = judge.audit(results, labels), rows = judge.usageRows(judge.applyLabels(results, labels));
+  const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels), rows = judge.usageRows(decided);
+  const scripts = byScript(decided);
   const tasks = new Map();
   for (const row of rows) {
     const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0 };
@@ -192,6 +194,12 @@ async function main(args) {
   }
   for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', at least ' + (lowerBound(t.passed, t.checked) * 100).toFixed(1) + '% supported, '
     + t.critical + ' critical, ' + t.unscored + ' not graded');
+  // Written languages are shown apart when a task uses more than one.
+  for (const item of scripts) {
+    if (scripts.some(other => other.task === item.task && other.script !== item.script)) {
+      console.log(item.task + ', ' + item.script + ' script: passed ' + item.passed + ' of ' + item.checked + ', ' + item.state);
+    }
+  }
   console.log('Judge: ' + report.status);
   for (const check of report.checks) console.log('  ' + check.name + ': ' + check.text);
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
@@ -204,7 +212,16 @@ async function main(args) {
   }
   if (options.gateway) {
     if (!['Checked', 'Use with care'].includes(report.status)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
-    await sendEvidence(options.gateway, token, evidence(rows));
+    const items = evidence(rows);
+    for (const item of items) {
+      const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
+        other.task === item.task && other.current === item.current && other.candidate === item.candidate);
+      if (!weak) continue;
+      // The gateway keeps one result per task, so a script that fails must stand for the whole task.
+      Object.assign(item, { checked: weak.checked, passed: weak.passed });
+      console.log(item.task + ' fails for ' + weak.script + ' script. That result is sent for the whole task');
+    }
+    await sendEvidence(options.gateway, token, items);
   }
 }
 

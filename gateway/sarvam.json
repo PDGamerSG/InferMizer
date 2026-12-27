@@ -1,0 +1,15 @@
+{
+  "providers": {
+    "hosted": { "url": "https://api.example.com/v1", "keyEnv": "HOSTED_API_KEY" },
+    "sarvam": { "url": "https://api.sarvam.ai/v2", "keyEnv": "SARVAM_API_KEY" }
+  },
+  "models": {
+    "large": { "provider": "hosted", "model": "provider-model-id", "price": { "input": 3, "output": 15 } },
+    "indic": {
+      "provider": "sarvam", "model": "sarvam-105b",
+      "price": { "input": 10, "output": 25, "cachedInput": 0.25, "currency": "INR", "usdPerUnit": 0.0106, "until": "2026-12-31" },
+      "settings": { "reasoning_effort": null, "max_tokens": 2048 }
+    }
+  },
+  "shadow": { "sample": 0.1, "candidates": { "large": ["indic"] }, "dailyCapUsd": 1 }
+}

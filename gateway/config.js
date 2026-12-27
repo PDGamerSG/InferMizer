@@ -38,6 +38,19 @@ function providerURL(text, name) {
   return url.href.replace(/\/+$/, '');
 }
 
+/**
+ * Prices are compared in USD. A price list in another currency needs an exchange rate, and a
+ * temporary price needs its last day, so that nobody switches because of an expired offer.
+ */
+function usdPrice(price, name) {
+  const { currency = 'USD', usdPerUnit = 1, until, ...amounts } = price;
+  need(/^[A-Z]{3}$/.test(currency), name + '.currency must be a code such as INR');
+  need((currency === 'USD') === (price.usdPerUnit === undefined), name + '.usdPerUnit is needed for a currency other than USD, and only then');
+  need(between(usdPerUnit, 1e-6, 1e4), name + '.usdPerUnit must be the value of one unit in USD');
+  need(until === undefined || (/^\d{4}-\d{2}-\d{2}$/.test(until) && Number.isFinite(Date.parse(until))), name + '.until must be a date such as 2026-12-31');
+  return { ...Object.fromEntries(Object.entries(amounts).map(([field, value]) => [field, typeof value === 'number' ? value * usdPerUnit : value])), ...(until && { until }) };
+}
+
 /** Check a parsed config, fill in defaults and read each provider key from the environment. */
 function configure(input, env = process.env) {
   object(input, 'config', ['port', 'dataDir', 'timeoutSeconds', 'providers', 'models', 'shadow', 'rollout', 'policy']);
@@ -61,14 +74,16 @@ function configure(input, env = process.env) {
       'key', { value: keyEnv ? env[keyEnv] : '' }));
   }
   for (const [name, model] of Object.entries(object(input.models, 'models'))) {
-    object(model, 'models.' + name, ['provider', 'model', 'price']);
+    object(model, 'models.' + name, ['provider', 'model', 'price', 'settings']);
     need(label(name), 'model names need 1 to 80 plain characters');
     need(providers.has(model.provider), 'models.' + name + '.provider is not in providers');
     need(model.model === undefined || (typeof model.model === 'string' && model.model), 'models.' + name + '.model must be text');
-    const price = object(model.price, 'models.' + name + '.price', ['input', 'output', 'cachedInput']);
-    for (const field of ['input', 'output']) need(between(price[field], 0, 1e6), 'models.' + name + '.price.' + field + ' must be USD per million tokens');
-    need(price.cachedInput === undefined || between(price.cachedInput, 0, 1e6), 'models.' + name + '.price.cachedInput must be USD per million tokens');
-    models.set(name, { name, upstream: model.model ?? name, provider: providers.get(model.provider), price });
+    const listed = object(model.price, 'models.' + name + '.price', ['input', 'output', 'cachedInput', 'currency', 'usdPerUnit', 'until']);
+    const price = usdPrice(listed, 'models.' + name + '.price');
+    const settings = object(model.settings ?? {}, 'models.' + name + '.settings', ['reasoning_effort', 'max_tokens', 'temperature']);
+    for (const field of ['input', 'output']) need(between(price[field], 0, 1e6), 'models.' + name + '.price.' + field + ' must be a price per million tokens');
+    need(price.cachedInput === undefined || between(price.cachedInput, 0, 1e6), 'models.' + name + '.price.cachedInput must be a price per million tokens');
+    models.set(name, { name, upstream: model.model ?? name, provider: providers.get(model.provider), price, settings });
   }
   need(models.size, 'add at least one model');
 

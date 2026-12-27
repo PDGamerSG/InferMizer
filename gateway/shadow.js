@@ -48,7 +48,7 @@ function shadow({ settings, models, timeout, budget, onPair, random = Math.rando
   async function run({ tags, request, size, model, candidate, answer }) {
     const target = models.get(candidate);
     // One token is at least one byte, so the request size is a safe upper limit for its tokens.
-    const longest = request.max_completion_tokens ?? request.max_tokens;
+    const longest = Math.max(request.max_completion_tokens ?? 0, target.settings?.max_tokens ?? request.max_tokens ?? 0);
     const output = Number.isSafeInteger(longest) && longest > 0 ? longest : 4096;
     const ticket = budget.reserve(Math.ceil(Buffer.byteLength(JSON.stringify(request)) * target.price.input + output * target.price.output));
     if (!ticket) { counts.overBudget++; return; }

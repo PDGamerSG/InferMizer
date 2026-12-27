@@ -71,4 +71,12 @@ test('a written task goes from copied traffic to a promotion', async t => {
   assert.equal(sent.code, 0, sent.text);
   assert.match(sent.text, /Gateway, Replies: Recommend/);
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 200);
+  // The same grades cannot promote the task when most Hindi answers are rejected by a person.
+  const lines = fs.readFileSync(file('graded'), 'utf8').trim().split('\n').map(JSON.parse);
+  const hindi = lines.slice(0, 20).map(pair => pair.id);
+  fs.writeFileSync(file('graded'), lines.map(pair => JSON.stringify(hindi.includes(pair.id) ? { ...pair, messages:[{ role:'user', content:'आशा को जवाब लिखो' }] } : pair)).join('\n'));
+  fs.writeFileSync(file('labels'), ids.map(id => JSON.stringify({ id, choice:hindi.slice(0, 5).includes(id) ? 'current' : 'same' })).join('\n'));
+  const mixed = await cli('--labels', file('labels'), '--gateway', base);
+  assert.match(mixed.text, /Devanagari script: passed 15 of 20, (unproven|failing)/);
+  assert.match(mixed.text, /Gateway, Replies: More samples needed/);
 });
