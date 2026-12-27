@@ -1,0 +1,16 @@
+/* Styles for src/charts.js. */
+.track { display: block; width: 100%; height: 2rem; overflow: visible; }
+.track .base { stroke: var(--line); stroke-width: 2; }
+.track .limit { stroke: var(--ink); stroke-width: 2; }
+.track .span { stroke-width: 9; }
+.chart { display: block; width: 100%; height: auto; margin-top: 1rem; }
+.chart text { font-size: 13px; fill: var(--quiet); }
+.chart .axis { stroke: var(--line); }
+.chart .curve { fill: none; stroke: var(--ready); stroke-width: 3; }
+.chart .marker { stroke: var(--ink); stroke-width: 2; }
+.chart .kept-bar { fill: var(--current); }
+.chart .saved-bar { fill: var(--saved); }
+.track .ready { stroke: var(--ready); }
+.track .promising { stroke: var(--promising); }
+.track .not-ready { stroke: var(--stop); }
+.track .not-tested { stroke: var(--quiet); }

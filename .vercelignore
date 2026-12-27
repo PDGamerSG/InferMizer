@@ -4,3 +4,6 @@ README.md
 package.json
 .env*
 .git
+evaluation/
+docs/
+DESIGN.md
