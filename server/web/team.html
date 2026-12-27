@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <title>Team | InferMizer</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4f7">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="team.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <main class="door" id="door" hidden>
+    <p class="brand"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</p>
+    <h1 class="title" tabindex="-1">Team workspace</h1>
+    <p class="lead">See what your team spends on each model, and which tasks can move to a smaller one.</p>
+    <p class="problem" id="doorProblem" role="alert" hidden></p>
+    <button class="button primary" type="button" id="signIn">Sign in with a passkey</button>
+    <p class="note">New here, or a new device? Ask an owner of your team for a link.</p>
+  </main>
+  <div class="shell" id="shell" hidden>
+  <header class="side">
+    <a class="brand" href="team.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+    <nav aria-label="Workspace">
+      <a href="team.html" aria-current="page">Team</a>
+      <a href="app.html#overview">Workspace</a>
+      <a href="compare.html">Compare answers</a>
+      <a href="pairs.html">Answer log</a>
+      <a href="judge.html">Check the judge</a>
+      <a href="setup.html">Set up the gateway</a>
+    </nav>
+    <p class="side-foot">Your team's data stays on this server.</p>
+  </header>
+  <main class="work" id="main">
+    <div class="account"><span id="who"></span><button class="button" type="button" id="signOut">Sign out</button></div>
+    <div class="intro">
+      <h1 class="title" id="headline" tabindex="-1">Loading your team's data</h1>
+      <p class="lead" id="lead"></p>
+      <a class="button primary" id="openWorkspace" href="app.html#overview" hidden>Open the workspace</a>
+    </div>
+    <p class="problem" id="problem" role="alert" hidden></p>
+    <p class="done" id="done" role="status"></p>
+
+    <section id="importing" aria-labelledby="importTitle" hidden>
+      <h2 class="heading" id="importTitle">Add usage</h2>
+      <p class="note">Import a usage CSV. Names of people become codes before they are saved. The same file can be imported again without counting twice.</p>
+      <label class="button">Import usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
+    </section>
+
+    <section aria-labelledby="workloadsTitle">
+      <h2 class="heading" id="workloadsTitle">Workloads and decisions</h2>
+      <p class="note" id="workloadsNote"></p>
+      <div class="scroll" id="workloadsTable" hidden><table>
+        <thead><tr><th scope="col">Task</th><th scope="col">Models</th><th scope="col">Evidence</th><th scope="col">Saving</th><th scope="col">Decision</th><td></td></tr></thead>
+        <tbody id="workloads"></tbody>
+      </table></div>
+      <button class="button" type="button" id="more" hidden>Show more</button>
+    </section>
+
+    <section id="gateway" aria-labelledby="gatewayTitle">
+      <h2 class="heading" id="gatewayTitle">Gateway</h2>
+      <p class="note" id="gatewayNote"></p>
+      <ol class="log" id="switches"></ol>
+    </section>
+
+    <section id="members" aria-labelledby="membersTitle" hidden>
+      <h2 class="heading" id="membersTitle">Members</h2>
+      <p class="note">Viewers read. Admins also import usage and record decisions. Owners also manage members.</p>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col" id="manageHead">Manage</th></tr></thead>
+        <tbody id="memberRows"></tbody>
+      </table></div>
+      <form class="add" id="add" hidden>
+        <label>Name <input id="newName" required maxlength="80" autocomplete="off"></label>
+        <label>Role <select id="newRole"><option value="viewer">Viewer</option><option value="admin">Admin</option><option value="owner">Owner</option></select></label>
+        <button class="button" type="submit">Create a link</button>
+      </form>
+    </section>
+
+    <section id="activity" hidden>
+      <details id="activityBox"><summary>Activity log</summary><ol class="log" id="activityRows"></ol></details>
+    </section>
+    <dialog class="panel window" id="window" aria-labelledby="windowTitle"></dialog>
+  </main>
+  </div>
+  <noscript>This page needs JavaScript.</noscript>
+  <script src="passkeys.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="team-api.js"></script>
+  <script src="team.js"></script>
+</body>
+</html>

@@ -2,7 +2,9 @@
 
 InferMizer runs in a browser and needs no database. This optional part lets a company keep usage and decisions for several teams in Postgres, for example on [Neon](https://neon.com). A Neo4j graph can be added to find related work.
 
-**There is no web login yet.** This is a command line for a trusted operator. Anyone who has the database address can act as any tenant. The separation of tenants protects against mistakes in code, not against someone who holds that address. The user name you pass is checked against the member list, but nobody proves that it is theirs.
+People use it on a web page and sign in with a passkey. A trusted operator sets it up on the command line.
+
+**Protect the database address.** Anyone who has it can act as any tenant and any member, because the command line does not ask who you are. The separation of tenants protects against mistakes in code, not against someone who holds that address.
 
 ## Set up
 
@@ -33,6 +35,30 @@ node cli.js tenant --name "Example company" --owner you
 ```
 
 Do not create the app role in the Neon console. Roles made there can bypass the separation of tenants, and the program refuses them.
+
+## Web page
+
+```sh
+export INFERMIZER_WEB_ORIGIN=https://team.example.com
+node cli.js invite --user you
+npm start
+```
+
+`invite` prints a link for the first owner. The owner invites everybody else on the page. The server also needs `DATABASE_URL` and `INFERMIZER_PSEUDONYM_KEY`, and never `DATABASE_ADMIN_URL`. To try it on your own computer, use `http://localhost:8795` as the address.
+
+| Role | Can do |
+| --- | --- |
+| Viewer | Read usage, recommendations, decisions, switches and savings |
+| Admin | Also import usage, record decisions and see the member list |
+| Owner | Also invite, change and remove members, and read the activity log |
+
+- **Passkeys only:** people sign in with a fingerprint, a face or the PIN of their device. No password and no e-mail address is stored.
+- **Links:** each works once, for 48 hours. Whoever opens it first becomes that member, so send it in a private message.
+- **Lost device:** an owner creates a new link. The old passkey and every open session of that person end at once. If the only owner loses the device, run `invite` again.
+- **Sessions:** they end after 12 hours, or after 2 hours without use. A changed role or a removed member takes effect with the next request.
+- **Workspace:** the page opens the usual [workspace](../app.html) with the stored data. People appear as codes.
+
+Settings: `PORT` (8795), `HOST` (127.0.0.1) and `INFERMIZER_PROXY=1` if exactly one proxy in front adds the visitor's address to `X-Forwarded-For`. The server speaks plain HTTP, so put a proxy with HTTPS in front of it. Run one process only: a sign-in must finish on the process that began it.
 
 ## Use it
 
@@ -91,12 +117,14 @@ Changes wait in Postgres until Neo4j has saved them. If Neo4j is not available, 
 
 ## Privacy
 
+- Stored for sign-in: the names of members, public keys, and hashes of links and sessions.
 - Stored: pseudonyms, team, task and model names, daily totals, decisions, gateway results and an audit log. Gateway results hold no people, not even a pseudonym. Not stored: employee labels, prompts and answers. Do not put personal details into team or task names or into reasons.
 - A pseudonym is still personal data, because someone with the key can link it to a person.
 - The graph holds no employee, not even a pseudonym.
 - `erase` deletes a person's workloads, usage and decisions, and removes them from the graph. Their pseudonym stays on a block list, so that an old file cannot bring them back.
 - Old copies can remain in database history and backups. After you restore one, run `erase` again for everyone erased since then. Keep that list outside the database.
 - `retain` also deletes people without recent usage, together with their decisions, and older gateway counts. The log of switches stays.
+- The app role can add and remove members, because owners do that on the page. It cannot create companies.
 - The app role can add to the audit log but cannot change or delete entries. The database owner can. Export the log if you need stronger proof.
 
 Employee usage data can fall under labour and data protection law. Get legal advice before you use it for staff.
@@ -113,6 +141,9 @@ The tests start Postgres 18 and Neo4j in temporary containers named `infermizer-
 
 ## Limits
 
+- Each member has one passkey. Apple, Google and most password managers copy it to the person's other devices. A second, separate passkey is not possible yet.
+- There is no sign-in through a company account (OpenID Connect or SAML) yet.
+- The sign-in was tested in Chromium with a virtual device, not yet with Safari, Firefox or a real fingerprint reader.
 - Tested with local databases. Not yet tested on Neon, on Aura or through Neon's connection pooler.
 - An import has at most 50,000 rows and 8 MiB.
 - If the pseudonym key is changed, existing people no longer match new imports or erasure requests.

@@ -11,6 +11,8 @@ InferMizer helps a team lead decide which recurring tasks can move to a smaller 
 - `setup.html` builds a gateway config from a form. It asks only for names of environment variables, never for a key. Its checks in `src/setup.js` repeat `gateway/config.js`, and a test fails when the two disagree.
 - `live.html` shows a running gateway. It is the only page that uses the network, and its own security policy allows only requests to its own site.
 
+The team server adds `server/web/team.html` and `server/web/join.html`. They use the same rules and are not part of the public site.
+
 Shared rules live in `src/theme.css`. Page rules live in a stylesheet per page. Shared helpers are in `src/ui.js` and every chart is in `src/charts.js`.
 
 ## Meaning of colour

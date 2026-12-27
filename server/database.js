@@ -31,6 +31,9 @@ async function connect(url, { max = 5 } = {}) {
     if (!uuid.test(tenant)) throw new Error('Invalid tenant ID');
     const client = await pool.connect();
     let broken;
+    // The pool does not watch a connection in use. Losing it must fail this request, not the program.
+    const lost = error => { broken = error; };
+    client.on('error', lost);
     try {
       await client.query('BEGIN');
       await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
@@ -40,7 +43,7 @@ async function connect(url, { max = 5 } = {}) {
     } catch (error) {
       await client.query('ROLLBACK').catch(failure => { broken = failure; });
       throw error;
-    } finally { client.release(broken); }
+    } finally { client.off('error', lost); client.release(broken); }
   }
 
   return { pool, withTenant, close: () => pool.end() };

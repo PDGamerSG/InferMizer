@@ -85,3 +85,8 @@ test('reject assumptions outside their range', () => {
   for (const options of [{ rollout: 1.1 }, { rollout: NaN }, { retries: -0.1 }, { overhead: -1 }, { overhead: 0.5 }])
     assert.throws(() => plan(analysis, options), RangeError);
 });
+test('the importer accepts the built-in sample data', () => {
+  const { header, parse } = require('../src/usage'), cell = value => /[",]/.test(value) ? '"' + value + '"' : value, usd = micros => (micros / 1e6).toFixed(6);
+  const list = rows(), text = [header, ...list.map(r => [r.date, r.employee, r.team, r.task, r.current, r.candidate, r.requests, usd(r.cost), usd(r.candidateCost), r.checked, r.passed, r.critical].map(cell).join(','))].join('\n');
+  assert.deepEqual(parse(text), list);
+});

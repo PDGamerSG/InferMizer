@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <title>Join your team | InferMizer</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4f7">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="team.css">
+</head>
+<body>
+  <main class="door" id="main">
+    <p class="brand"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</p>
+    <h1 class="title" id="title" tabindex="-1">Join your team</h1>
+    <p class="lead" id="lead">Checking your link.</p>
+    <p class="problem" id="problem" role="alert" hidden></p>
+    <button class="button primary" type="button" id="create" hidden>Create a passkey</button>
+    <p class="note">A passkey uses your fingerprint, your face or the PIN of your device. There is no password, and your fingerprint or face never leaves the device.</p>
+  </main>
+  <noscript>This page needs JavaScript.</noscript>
+  <script src="passkeys.js"></script>
+  <script src="team-api.js"></script>
+  <script src="join.js"></script>
+</body>
+</html>

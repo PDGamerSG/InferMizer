@@ -1,0 +1,39 @@
+/* Sign-in, join and team page. Shared rules are in theme.css. */
+.door { display: grid; gap: 1.25rem; align-content: center; justify-items: start; max-width: 34rem; min-height: 100dvh; margin-inline: auto; padding: 2rem 1.25rem; }
+.door .brand { margin-bottom: 1.5rem; }
+.door .lead, .intro .lead { color: var(--quiet); }
+.door .title:focus, .title:focus { outline: none; }
+
+.shell[hidden], .door[hidden] { display: none; }
+.work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.75rem; align-content: start; }
+.work > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; justify-items: start; }
+.work > [hidden], .done:empty { display: none; }
+.intro { display: grid; gap: .75rem; justify-items: start; }
+.problem { width: 100%; padding: .75rem 1rem; border: 1.5px solid var(--stop); border-radius: var(--radius-small); background: var(--stop-soft); overflow-wrap: anywhere; }
+.done { padding: .75rem 1rem; border-radius: var(--radius-small); color: var(--ready); background: var(--saved-soft); font-weight: 500; overflow-wrap: anywhere; }
+.account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-bottom: -1.25rem; color: var(--quiet); font-size: .9375rem; }
+
+.scroll { width: 100%; overflow-x: auto; border: var(--edge); border-radius: var(--radius); background: var(--sheet); }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: .75rem 1rem; vertical-align: top; font-weight: 400; }
+tbody tr { border-top: 1px solid var(--line); }
+thead th { color: var(--quiet); font-size: .875rem; white-space: nowrap; }
+tbody th { min-width: 11rem; font-weight: 580; overflow-wrap: anywhere; }
+td { min-width: 6.5rem; }
+td small, th small { display: block; color: var(--quiet); font-size: .875rem; font-weight: 400; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.row .button, .row select { margin: 0; }
+
+.log { display: grid; width: 100%; padding: 0; margin: 0; list-style: none; }
+.log li { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: .1rem 1rem; padding: .7rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.log time { color: var(--quiet); }
+details { width: 100%; }
+
+.add { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1rem; }
+.add label, .window label { display: grid; gap: .3rem; color: var(--quiet); font-size: .9375rem; }
+.window { width: min(34rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); overflow: auto; }
+.window::backdrop { background: var(--veil); }
+.window .panel-body { display: grid; gap: 1rem; }
+.window input, .window select { width: 100%; }
+.window-foot { display: flex; flex-wrap: wrap; justify-content: end; gap: .75rem; }
+@media (max-width: 45rem) { .log li { grid-template-columns: minmax(0, 1fr); } }

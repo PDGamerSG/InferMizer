@@ -1,0 +1,284 @@
+'use strict';
+
+// Sign-in, roles and pages against a real Postgres. Start it with "npm test" in server/.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { randomBytes } = require('node:crypto');
+const { Client } = require('pg');
+const { missing, start, until, stop } = require('./support');
+const { device } = require('./passkey');
+const { migrate, createTenant, setMember, inviteMember } = require('../migrate');
+const { connect } = require('../database');
+const { createServer, siteAddress } = require('../web');
+const { header } = require('../../src/usage');
+
+const password = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex');
+const csv = (checked = 100) => header + '\n2026-12-01,Asha Rao,Support,Reply,Large,Small,100,9.000000,1.000000,' + checked + ',' + checked + ',0';
+
+test('only a safe site address is accepted', () => {
+  assert.equal(siteAddress('https://team.example.com/'), 'https://team.example.com');
+  for (const bad of ['', 'team.example.com', 'http://team.example.com', 'https://team.example.com/x', 'https://a:b@team.example.com', 'ftp://localhost']) assert.throws(() => siteAddress(bad), /INFERMIZER_WEB_ORIGIN/);
+});
+
+test('team web server', { skip: missing, timeout: 180000 }, async t => {
+  let database, app, adminUrl, superUrl, origin, port;
+  const query = async (text, values) => { const client = new Client({ connectionString: adminUrl }); await client.connect(); try { return (await client.query(text, values)).rows; } finally { await client.end(); } };
+
+  // One browser: it keeps cookies and sends the site as its origin.
+  let browsers = 0;
+  function browser() {
+    const jar = new Map(), address = '10.0.0.' + ++browsers;
+    const call = (method, path, body, { headers = {}, type = 'application/json' } = {}) => new Promise((resolve, reject) => {
+      const sent = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+      const request = http.request({ port, host: '127.0.0.1', method, path, headers: { host: new URL(origin).host, 'x-forwarded-for': 'invented, ' + address, ...(method === 'POST' && { origin, 'content-type': type }), cookie: [...jar].map(([name, value]) => name + '=' + value).join('; '), ...headers } }, async response => {
+        const parts = [];
+        for await (const part of response) parts.push(part);
+        for (const line of response.headers['set-cookie'] ?? []) { const [, name, value] = /^([^=]+)=([^;]*)/.exec(line); if (value) jar.set(name, value); else jar.delete(name); }
+        const text = Buffer.concat(parts).toString();
+        resolve({ status: response.statusCode, headers: response.headers, text, body: response.headers['content-type'] === 'application/json' ? JSON.parse(text) : null });
+      }).on('error', reject);
+      request.end(sent);
+    });
+    return { jar, get: path => call('GET', '/api/' + path), post: (path, body, options) => call('POST', '/api/' + path, body ?? {}, options), call,
+      async join(link, passkey = device({ origin })) {
+        const { body, status } = await this.post('join/options', { link });
+        if (status !== 200) return { status, body };
+        return { passkey, ...await this.post('join', { link, response: passkey.create(body.options) }) };
+      },
+      async signIn(passkey, changes) { const { body } = await this.post('sign-in/options'); return this.post('sign-in', { response: passkey.get(body, changes) }); } };
+  }
+  const company = async (name, owner) => { const id = await createTenant(adminUrl, name, owner), page = browser(), { passkey, status } = await page.join(await inviteMember(adminUrl, id, owner)); assert.equal(status, 200); return { id, page, passkey }; };
+
+  try {
+    const pgPort = start('postgres', 5432, '-e', 'POSTGRES_PASSWORD=' + password);
+    superUrl = `postgres://postgres:${password}@127.0.0.1:${pgPort}/postgres`;
+    adminUrl = superUrl;
+    await until(() => query('SELECT 1'));
+    await query(`CREATE ROLE platform_owner LOGIN CREATEROLE CREATEDB BYPASSRLS PASSWORD '${password}'`);
+    await query('CREATE DATABASE team OWNER platform_owner');
+    adminUrl = `postgres://platform_owner:${password}@127.0.0.1:${pgPort}/team`;
+    const appUrl = `postgres://infermizer_app:${password}@127.0.0.1:${pgPort}/team`;
+    await migrate(adminUrl, appUrl);
+    database = await connect(appUrl, { max: 4 });
+    origin = 'http://localhost:8795';
+    const faults = [];
+    app = createServer(database, { origin, key, proxy: true, log: text => faults.push(text) });
+    port = await app.listen();
+    const alpha = await company('Alpha', 'mira');
+
+    await t.test('an invite works once, and the passkey then signs in', async () => {
+      assert.deepEqual((await alpha.page.get('me')).body, { user: 'mira', role: 'owner', company: 'Alpha' });
+      const other = browser();
+      assert.equal((await other.get('me')).status, 401);
+      assert.equal((await other.signIn(alpha.passkey)).status, 200);
+      assert.equal((await other.get('me')).body.user, 'mira');
+      const link = (await alpha.page.post('members/add', { user: 'dev', role: 'viewer' })).body.link.split('#')[1];
+      const both = await Promise.all([browser().join(link), browser().join(link)]);
+      assert.deepEqual(both.map(result => result.status).sort(), [200, 401]);
+      assert.equal((await browser().join(link)).status, 401);
+      await alpha.page.post('members/remove', { user: 'dev' });
+    });
+
+    await t.test('a forged, repeated, old or unverified sign-in fails', async () => {
+      const page = browser(), wrong = async (passkey, changes) => { const result = await page.signIn(passkey, changes); assert.equal(result.status, 401); assert.equal((await page.get('me')).status, 401); return result.body.error; };
+      const stranger = device({ origin });
+      stranger.create({ user: { id: alpha.passkey.handle }, challenge: 'x' });
+      await wrong(stranger); // The right person, but another key.
+      await wrong(alpha.passkey, { signature: Buffer.from('3006020101020101', 'hex').toString('base64url') });
+      await wrong(alpha.passkey, { userHandle: randomBytes(32).toString('base64url') });
+      await wrong(alpha.passkey, { userHandle: 'short' });
+      const first = (await page.post('sign-in/options')).body, answer = alpha.passkey.get(first);
+      assert.equal((await browser().post('sign-in', { response: answer })).status, 401, 'another browser cannot use the challenge');
+      assert.equal((await page.post('sign-in', { response: answer })).status, 200);
+      await page.post('sign-out');
+      assert.equal((await page.post('sign-in', { response: answer })).status, 401, 'an answer works once');
+      alpha.passkey.rewind();
+      await wrong(alpha.passkey); // A copied device has an older counter.
+      for (let i = 0; i < 12; i++) alpha.passkey.get({ challenge: 'x' });
+      const elsewhere = device({ origin: 'http://localhost:1' }), weak = device({ origin, verified: false });
+      for (const passkey of [elsewhere, weak]) {
+        const link = await inviteMember(adminUrl, (await company('Try ' + randomBytes(3).toString('hex'), 'x')).id, 'x');
+        assert.equal((await browser().join(link, passkey)).status, 401);
+      }
+      for (const body of [{}, { response: null }, { response: { id: 5 } }, { response: { id: 'a', response: { userHandle: 5 } } }]) { await page.post('sign-in/options'); assert.equal((await page.post('sign-in', body)).status, 401); }
+    });
+
+    await t.test('each role can do its part and nothing more', async () => {
+      const team = { owner: alpha.page };
+      for (const role of ['viewer', 'admin']) { team[role] = browser(); await team[role].join((await alpha.page.post('members/add', { user: role, role })).body.link.split('#')[1]); }
+      assert.equal((await team.viewer.post('import', csv(), { type: 'text/csv' })).status, 403);
+      assert.deepEqual((await team.admin.post('import', csv(), { type: 'text/csv' })).body, { rows: 1, changed: 1, skipped: 0, repeated: false });
+      const [item] = (await team.viewer.get('recommendations')).body.workloads;
+      assert.equal(item.status, 'Recommend');
+      const decision = { workload: item.id, action: 'move' };
+      const status = async (method, path, body) => Promise.all(['viewer', 'admin', 'owner'].map(async role => (await team[role][method](path, body)).status));
+      assert.deepEqual(await status('post', 'decide', decision), [403, 200, 200]);
+      assert.deepEqual(await status('get', 'usage'), [200, 200, 200]);
+      assert.deepEqual(await status('get', 'members'), [403, 200, 200]);
+      assert.deepEqual(await status('get', 'activity'), [403, 403, 200]);
+      for (const [path, body] of [['members/add', { user: 'x', role: 'owner' }], ['members/reset', { user: 'mira' }], ['members/role', { user: 'viewer', role: 'owner' }], ['members/remove', { user: 'mira' }]]) {
+        assert.deepEqual([(await team.viewer.post(path, body)).status, (await team.admin.post(path, body)).status], [403, 403], path);
+      }
+      const seen = (await team.viewer.get('recommendations')).body.workloads[0];
+      assert.equal(seen.decision.action, 'move');
+      assert.ok(['admin', 'mira'].includes(seen.decision.actor));
+      const everything = (await team.owner.get('usage')).text + (await team.owner.get('recommendations')).text + (await team.owner.get('activity')).text;
+      assert.doesNotMatch(everything, /Asha/);
+
+      // A new role works at once, without signing in again.
+      await alpha.page.post('members/role', { user: 'viewer', role: 'admin' });
+      assert.equal((await team.viewer.get('members')).status, 200);
+      await alpha.page.post('members/remove', { user: 'viewer' });
+      assert.equal((await team.viewer.get('me')).status, 401);
+      assert.equal((await alpha.page.get('recommendations')).body.workloads[0].decision.action, 'move');
+    });
+
+    await t.test('a team always keeps an owner, also when two act at once', async () => {
+      const { page } = await company('Owners', 'one');
+      for (const [path, body] of [['members/role', { user: 'one', role: 'viewer' }], ['members/remove', { user: 'one' }]]) assert.match((await page.post(path, body)).body.error, /last owner/);
+      assert.match((await page.post('members/reset', { user: 'one' })).body.error, /another owner/);
+      const second = browser();
+      await second.join((await page.post('members/add', { user: 'two', role: 'owner' })).body.link.split('#')[1]);
+      const results = await Promise.all([page.post('members/remove', { user: 'two' }), second.post('members/remove', { user: 'one' })]);
+      assert.equal(results.filter(result => result.status === 200).length, 1);
+      for (const body of [{ user: '', role: 'viewer' }, { user: ' x', role: 'viewer' }, { user: 'x\ny', role: 'viewer' }, { user: 'x', role: 'root' }, { user: 5, role: 'viewer' }, {}]) {
+        const left = results[0].status === 200 ? page : second;
+        assert.equal((await left.post('members/add', body)).status, 400, JSON.stringify(body));
+      }
+    });
+
+    await t.test('companies stay separate, also for people with the same name', async () => {
+      const beta = await company('Beta', 'mira');
+      assert.deepEqual((await beta.page.get('usage')).body, []);
+      const { id: workload } = (await alpha.page.get('recommendations')).body.workloads[0];
+      assert.match((await beta.page.post('decide', { workload, action: 'keep' })).body.error, /not found/);
+      const [tenant, token] = beta.page.jar.get('session').split('.'), mixed = browser();
+      assert.notEqual(tenant, alpha.id);
+      mixed.jar.set('session', alpha.id + '.' + token);
+      assert.equal((await mixed.get('me')).status, 401);
+      // The setup role can read every company, so a reset must still touch only one.
+      await inviteMember(adminUrl, beta.id, 'mira');
+      assert.equal((await beta.page.get('me')).status, 401);
+      assert.equal((await alpha.page.get('me')).status, 200);
+      assert.equal((await browser().signIn(beta.passkey)).status, 401);
+      assert.equal((await browser().signIn(alpha.passkey)).status, 200);
+    });
+
+    await t.test('a reset, a long pause and time end the access', async () => {
+      const person = browser(), link = async path => (await alpha.page.post(path, { user: 'lena', role: 'viewer' })).body.link.split('#')[1];
+      const old = await link('members/add'), fresh = await link('members/reset');
+      assert.equal((await person.join(old)).status, 401, 'a new link replaces the old one');
+      const { passkey } = await person.join(fresh);
+      await link('members/reset');
+      assert.equal((await person.get('me')).status, 401);
+      assert.equal((await person.signIn(passkey)).status, 401);
+      const late = await link('members/reset');
+      await query("UPDATE invites SET expires_at = now() - interval '1 second'");
+      assert.equal((await person.join(late)).status, 401);
+      await person.join(await link('members/reset'));
+      await query("UPDATE sessions SET seen_at = now() - interval '119 minutes' WHERE user_id = 'lena'");
+      assert.equal((await person.get('me')).status, 200);
+      await query("UPDATE sessions SET seen_at = now() - interval '121 minutes' WHERE user_id = 'lena'");
+      assert.equal((await person.get('me')).status, 401);
+      const stored = JSON.stringify([await query('SELECT * FROM invites'), await query('SELECT * FROM sessions')]);
+      assert.ok(![late, fresh, alpha.page.jar.get('session')].some(value => stored.includes(value.split('.')[1])));
+      const cookie = alpha.page.jar.get('session');
+      await alpha.page.post('sign-out');
+      alpha.page.jar.set('session', cookie);
+      assert.equal((await alpha.page.get('me')).status, 401, 'signing out ends the session on the server');
+      await alpha.page.signIn(alpha.passkey);
+    });
+
+    await t.test('a reset wins against somebody who uses the old link at the same moment', async () => {
+      const { page } = await company('Race', 'boss'), add = async (path, body) => (await page.post(path, body)).body.link.split('#')[1];
+      let link = await add('members/add', { user: 'kim', role: 'admin' }), used = 0;
+      for (let i = 0; i < 40; i++) {
+        const thief = browser(), passkey = device({ origin }), { body } = await thief.post('join/options', { link }), response = passkey.create(body.options);
+        const joining = thief.post('join', { link, response });
+        await new Promise(resolve => setTimeout(resolve, i % 7));
+        const { body: { link: next } } = await page.post('members/reset', { user: 'kim' });
+        used += (await joining).status === 200;
+        assert.equal((await thief.get('me')).status, 401, 'round ' + i);
+        assert.equal((await thief.signIn(passkey)).status, 401);
+        link = next.split('#')[1];
+      }
+      assert.ok(used > 0, 'the race happened');
+      const links = await Promise.all([1, 2, 3].map(() => add('members/reset', { user: 'kim' })));
+      const results = [];
+      for (const item of links) results.push((await browser().post('join/options', { link: item })).status);
+      assert.equal(results.filter(status => status === 200).length, 1, 'only the newest link works');
+    });
+
+    await t.test('links of a removed owner stop working, and a number is not a name', async () => {
+      const { page } = await company('Leavers', '1001'), bob = browser(), take = async (from, path, body) => (await from.post(path, body)).body.link.split('#')[1];
+      for (const [path, body] of [['members/remove', { user: 1001 }], ['members/role', { user: 1001, role: 'viewer' }], ['members/reset', { user: 1001 }], ['members/remove', { user: ['1001'] }]]) assert.equal((await page.post(path, body)).status, 400, path);
+      assert.equal((await page.get('me')).body.role, 'owner');
+      for (const [path, body] of [['members/remove', { user: 'bob' }], ['members/role', { user: 'bob', role: 'admin' }], ['members/reset', { user: 'bob' }]]) {
+        await bob.join(await take(page, 'members/add', { user: 'bob', role: 'owner' }));
+        const spare = await take(bob, 'members/add', { user: 'spare', role: 'owner' });
+        assert.equal((await page.post(path, body)).status, 200);
+        assert.equal((await browser().join(spare)).status, 401, path);
+        for (const user of ['spare', 'bob']) await page.post('members/remove', { user });
+      }
+    });
+
+    await t.test('a lost database connection fails one request and not the server', async () => {
+      const end = async pid => { const client = new Client({ connectionString: superUrl }); await client.connect(); try { await client.query('SELECT pg_terminate_backend($1::int)', [pid]); } finally { await client.end(); } };
+      const work = (...queries) => database.withTenant(alpha.id, async client => {
+        const { rows: [{ id }] } = await client.query('SELECT pg_backend_pid() AS id');
+        const next = queries.map(text => client.query(text));
+        await Promise.all([...next, end(id).then(() => new Promise(resolve => setTimeout(resolve, 100)))]);
+      });
+      await assert.rejects(work('SELECT pg_sleep(5)'));
+      await assert.rejects(work()); // Between two queries.
+      assert.equal((await alpha.page.get('me')).status, 200);
+    });
+
+    await t.test('other sites, wrong forms and floods are refused', async () => {
+      const { page } = alpha, body = { user: 'evil', role: 'owner' };
+      for (const headers of [{ origin: 'https://evil.example' }, { origin: 'null' }]) assert.equal((await page.post('members/add', body, { headers })).status, 403);
+      assert.equal((await page.call('POST', '/api/members/add', body, { headers: { origin: undefined } }).catch(() => ({ status: 403 }))).status, 403);
+      assert.equal((await page.post('members/add', JSON.stringify(body), { type: 'text/plain' })).status, 415);
+      assert.equal((await page.call('GET', '/api/me', undefined, { headers: { host: 'evil.example' } })).status, 421);
+      assert.equal((await page.call('GET', '/api/members/add')).status, 404);
+      for (const text of ['[]', 'null', '{', '"x"']) assert.equal((await page.post('members/add', text)).status, 400);
+      assert.equal((await page.post('members/add', { user: 'x'.repeat(70000) })).status, 413);
+      assert.equal((await page.post('decide', { workload: 'x', action: 'move' })).status, 400);
+      assert.equal((await page.post('decide', { workload: 'x', action: 'DROP' })).status, 400);
+      assert.match((await page.post('import', 'nonsense', { type: 'text/csv' })).body.error, /./);
+      assert.equal((await page.get('switches?days=0')).status, 400);
+      const { headers } = await page.post('sign-in/options');
+      assert.match(headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
+      assert.equal(headers['cache-control'], 'no-store');
+      const flood = browser();
+      let last;
+      for (let i = 0; i < 70; i++) last = await flood.post('sign-in/options');
+      assert.equal(last.status, 429);
+      assert.equal((await browser().post('sign-in/options')).status, 200, 'a flood locks out only its own network');
+      for (const link of [{ toString: 1 }, 5, ['a.b'], null]) assert.equal((await browser().post('join/options', { link })).status, 401);
+      assert.equal((await page.call('GET', '//')).status, 404);
+      assert.deepEqual(faults, []);
+    });
+
+    await t.test('pages are public, files of the server are not, and https cookies are locked', async () => {
+      const page = browser(), read = path => page.call('GET', path);
+      for (const path of ['/', '/team.html', '/join.html', '/app.html', '/team.js', '/passkeys.js', '/src/engine.js', '/assets/icon.svg', '/healthz']) assert.equal((await read(path)).status, 200, path);
+      for (const path of ['/web.js', '/accounts.js', '/package.json', '/migrations/003_accounts.sql', '/..%2fweb.js', '/__proto__', '/server/web.js']) assert.equal((await read(path)).status, 404, path);
+      const workspace = await read('/app.html');
+      assert.match(workspace.text, /href="team\.html">Team<[^]*workspace-data\.js[^]*src\/app\.js/);
+      assert.match(workspace.headers['content-security-policy'], /connect-src 'self'/);
+      assert.doesNotMatch((await read('/team.html')).text + (await read('/join.html')).text, /<script>|style=|onclick=/);
+      const safe = createServer(database, { origin: 'https://team.example.com', key }), safePort = await safe.listen();
+      try {
+        const answer = await new Promise(resolve => http.request({ port: safePort, method: 'POST', path: '/api/sign-in/options', headers: { host: 'team.example.com', origin: 'https://team.example.com', 'content-type': 'application/json' } }, response => { response.resume(); resolve(response); }).end('{}'));
+        assert.match(answer.headers['set-cookie'][0], /^__Host-challenge=.*; Secure$/);
+        assert.match(answer.headers['strict-transport-security'], /max-age/);
+      } finally { safe.close(); }
+    });
+  } finally {
+    app?.close();
+    await database?.close();
+    stop();
+  }
+});

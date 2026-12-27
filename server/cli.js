@@ -2,7 +2,8 @@
 
 const fs = require('node:fs');
 const { parseArgs } = require('node:util');
-const { migrate, createTenant, setMember } = require('./migrate');
+const { migrate, createTenant, setMember, inviteMember } = require('./migrate');
+const { siteAddress } = require('./web');
 const { connect } = require('./database');
 const { store } = require('./store');
 const { readGateway, gatewayResults } = require('./gateway');
@@ -14,6 +15,7 @@ Setup, with DATABASE_ADMIN_URL and DATABASE_URL:
   migrate                                   Create or update the tables
   tenant --name NAME --owner USER           Create a tenant and print its ID
   member --user USER --role ROLE            Add a member (owner, admin or viewer)
+  invite --user USER                        Print a sign-in link. Replaces the passkeys of this member
 
 Daily work, with DATABASE_URL:
   import FILE                               Import a usage CSV
@@ -69,6 +71,12 @@ async function main(args) {
     if (!options.user || !options.role) throw new Error('Give --user and --role');
     await setMember(setting('DATABASE_ADMIN_URL'), tenant, options.user, options.role);
     return show({ user: options.user, role: options.role }, options.user + ' is now ' + options.role);
+  }
+
+  if (command === 'invite') {
+    if (!options.user) throw new Error('Give --user');
+    const origin = siteAddress(setting('INFERMIZER_WEB_ORIGIN')), link = origin + '/join.html#' + await inviteMember(setting('DATABASE_ADMIN_URL'), tenant, options.user);
+    return show({ link }, link + '\nThe link works once, for 48 hours.');
   }
 
   const database = await connect(setting('DATABASE_URL'));

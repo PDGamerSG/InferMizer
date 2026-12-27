@@ -6,6 +6,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { once } = require('node:events');
 const { createDemo } = require('./demo');
+const { limiter } = require('./limiter');
 
 const root = path.join(__dirname, '..');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
@@ -29,19 +30,6 @@ function securityHeaders() {
   const rules = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8')).headers
     .map(({ source, headers }) => ({ pattern: new RegExp('^' + source + '$'), headers }));
   return url => Object.fromEntries(rules.filter(rule => rule.pattern.test(url)).flatMap(rule => rule.headers.map(({ key, value }) => [key.toLowerCase(), value])));
-}
-
-function limiter(most, perAddress, now = Date.now) {
-  let minute = 0, total = 0, seen = new Map();
-  return address => {
-    const current = Math.floor(now() / 60000);
-    if (current !== minute) { minute = current; total = 0; seen = new Map(); }
-    const count = (seen.get(address) ?? 0) + 1;
-    if (total >= most || count > perAddress) return false;
-    total++;
-    seen.set(address, count);
-    return true;
-  };
 }
 
 async function createServer({ origins = [], demo } = {}) {
