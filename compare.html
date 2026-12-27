@@ -4,11 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Compare answers | InferMizer</title>
-  <meta name="description" content="See which recurring tasks a smaller language model can handle, with the evidence behind each recommendation.">
+  <meta name="description" content="Check one answer from a smaller language model against the answer from your current model, and see exactly why it passes or fails.">
   <meta name="theme-color" content="#e6eeea">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/charts.css">
+  <link rel="stylesheet" href="src/compare-ui.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -22,9 +24,111 @@
     <p class="side-foot">Everything runs in this page. No data is sent anywhere.</p>
   </header>
   <main class="work" id="main">
-    <h1 class="title">Compare answers</h1>
-    <p class="note">Check one answer from a smaller model against the answer from your current model.</p>
+    <div class="intro">
+      <h1 class="title">Compare answers</h1>
+      <p class="lead">Check one answer from a smaller model against the answer from your current model, and see exactly why it passes or fails.</p>
+    </div>
+    <noscript><p class="note">This page needs JavaScript to compare answers.</p></noscript>
+
+    <form class="panel raised checker" id="checker" autocomplete="off">
+      <div class="panel-head">
+        <p id="examplesLabel"><strong>Examples</strong> <span class="note">All invented</span></p>
+        <div class="segments examples" id="examples" role="group" aria-labelledby="examplesLabel"></div>
+      </div>
+      <div class="request">
+        <p id="request"></p>
+        <button class="button plain" type="button" id="clear">Clear everything</button>
+      </div>
+
+      <div class="sides">
+        <div class="side-by">
+          <h2><label class="model current" for="currentText">Current model</label></h2>
+          <textarea id="currentText" rows="8" spellcheck="false" placeholder="Paste the answer from your current model"></textarea>
+        </div>
+        <div class="side-by">
+          <h2><label class="model smaller" for="candidateText">Smaller model</label></h2>
+          <textarea id="candidateText" rows="8" spellcheck="false" placeholder="Paste the answer from the smaller model"></textarea>
+        </div>
+      </div>
+
+      <fieldset class="signals">
+        <legend>Review and call result, if you have them</legend>
+        <label class="score">Current model score
+          <input type="number" id="currentScore" min="1" max="10" step="any" inputmode="decimal" placeholder="1 to 10" aria-describedby="scoreHint"></label>
+        <label class="score">Smaller model score
+          <input type="number" id="candidateScore" min="1" max="10" step="any" inputmode="decimal" placeholder="1 to 10" aria-describedby="scoreHint"></label>
+        <label class="tolerance"><span>Allowed score gap <output id="toleranceValue" for="tolerance"></output></span>
+          <input type="range" id="tolerance" min="0" max="5" step="1"></label>
+        <div class="checks">
+          <label><input type="checkbox" id="critical"> Critical failure in the smaller model's answer</label>
+          <label><input type="checkbox" id="failed"> The smaller model's call failed</label>
+        </div>
+        <p class="hint" id="scoreHint"></p>
+      </fieldset>
+
+      <details class="tools" id="tools">
+        <summary>Tool calls <span id="toolCount"></span></summary>
+        <div class="sides">
+          <fieldset class="side-by"><legend class="model current">Current model</legend>
+            <div class="calls" id="currentTools"></div>
+            <button class="button" type="button" id="addCurrent" aria-label="Add a tool call for the current model">Add a tool call</button></fieldset>
+          <fieldset class="side-by"><legend class="model smaller">Smaller model</legend>
+            <div class="calls" id="candidateTools"></div>
+            <button class="button" type="button" id="addCandidate" aria-label="Add a tool call for the smaller model">Add a tool call</button></fieldset>
+        </div>
+      </details>
+
+      <div class="dark outcome" id="outcome">
+        <section aria-labelledby="verdict">
+          <h2 class="verdict" id="verdict"></h2>
+          <p class="lead" id="reason"></p>
+          <dl>
+            <dt>What to do next</dt><dd id="next"></dd>
+            <dt>As evidence</dt><dd id="counts"></dd>
+          </dl>
+        </section>
+        <section aria-labelledby="orderTitle">
+          <h2 class="heading" id="orderTitle">Steps run in order until one decides</h2>
+          <ol class="order" id="order"></ol>
+        </section>
+      </div>
+    </form>
+    <p class="unseen" id="announce" role="status"></p>
+
+    <section class="panel differences" aria-labelledby="diffTitle">
+      <div class="panel-head">
+        <h2 class="heading" id="diffTitle">Differences</h2>
+        <p class="note">For reading only. They do not decide the result.</p>
+      </div>
+      <div id="differences"></div>
+    </section>
+
+    <div class="why">
+      <section>
+        <h2 class="heading">Why shared words do not count</h2>
+        <p>Two answers can share almost every word and disagree. They can also share none and agree. InferMizer never measures word overlap. If the answers differ and nobody has reviewed them, it makes no decision.</p>
+        <dl class="phrases">
+          <dt>Current model</dt><dd>The refund was approved.</dd>
+          <dt>Similar words, opposite meaning</dt><dd>The refund was not approved.</dd>
+          <dt>New words, same meaning</dt><dd>Your money is coming back.</dd>
+        </dl>
+      </section>
+      <section>
+        <h2 class="heading">How one result becomes evidence</h2>
+        <p id="evidenceText"></p>
+        <ul class="proofs" id="proofs"></ul>
+        <p class="small note">Each bar runs from the lowest pass rate the evidence supports to the measured rate, on a scale from 50% to 100%. The upright line is the target.</p>
+        <p><a class="button" href="app.html">See evidence in the workspace</a></p>
+      </section>
+    </div>
   </main>
   </div>
+  <script src="src/engine.js"></script>
+  <script src="src/policy.js"></script>
+  <script src="src/compare.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/charts.js"></script>
+  <script src="src/compare-examples.js"></script>
+  <script src="src/compare-ui.js"></script>
 </body>
 </html>
