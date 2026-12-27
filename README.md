@@ -2,7 +2,7 @@
 
 InferMizer helps teams decide when a smaller language model can handle an employee's recurring task. It compares the cost of the same workload on two models and requires evidence of acceptable quality before recommending a switch.
 
-Open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Select a person and a task to inspect the evidence, then expand the savings planner to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
+Open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
 - [Compare approaches to model selection](docs/market.md) and review the remaining product gaps.
