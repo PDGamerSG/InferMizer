@@ -1,33 +1,11 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const { make, usd, percent, plural, slug } = InferUI;
+  const { make, usd, percent, plural, slug, drawCut } = InferUI;
   const limits = InferEngine.policy, target = percent(limits.threshold);
   const rate1 = value => percent(value, 1).replace('.0%', '%');
   // A bound just below the target must not round up to it.
   const least = value => rate1(value < limits.threshold ? Math.min(value, limits.threshold - 0.001) : value);
   const badge = (node, stage, text = stage) => { node.className = 'badge ' + slug(stage); node.textContent = text; };
-
-  /**
-   * Spend as one bar with the saving cut from its end. `share` is the part saved. A possible
-   * saving is only marked with a dashed line, because nothing has been cut yet.
-   */
-  function drawCut(bar, share, { possible = false, animate = false } = {}) {
-    const cut = share > 0 && !possible, left = 1 - share;
-    const kept = make('span', { class: 'cut-kept' }), saved = make('span', { class: 'cut-saved' });
-    bar.className = 'cut' + (cut ? '' : ' whole') + (left > 0 ? '' : ' empty');
-    bar.replaceChildren(...(left > 0 || !cut ? [kept] : []), ...(cut ? [saved] : []));
-    // The slanted edge crosses the true value halfway up the bar.
-    if (cut && left > 0) kept.style.width = 'calc(' + left * 100 + '% + var(--slant) / 2)';
-    if (possible) {
-      const mark = make('span', { class: 'cut-mark' });
-      mark.style.left = left * 100 + '%';
-      bar.append(mark);
-    }
-    if (!cut) return;
-    void bar.offsetWidth; // Paint the whole bar first so the cut can be seen.
-    if (animate) bar.classList.add('moves');
-    bar.classList.add('is-cut');
-  }
 
   // Four sample workloads that end in four different ways.
   const { workloads, series } = InferEngine.analyze(InferSample.rows());

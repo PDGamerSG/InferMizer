@@ -72,6 +72,19 @@ input[type=range] { height: 2.75rem; margin: 0; accent-color: var(--ready); }
 .stats dt { color: var(--quiet); font-size: .9375rem; }
 .stats dd:not(.figure) { color: var(--quiet); font-size: .875rem; }
 
+/* The cut bar. Both pieces share one slanted edge and the saving slides away from it. */
+.cut { --slant: 1.1rem; --gap: .6rem; position: relative; display: flex; height: 4.5rem; padding-right: var(--gap); }
+.cut-kept, .cut-saved { background: var(--current); }
+.cut-kept { flex: none; clip-path: polygon(0 0, 100% 0, calc(100% - var(--slant)) 100%, 0 100%); }
+.cut-saved { flex: 1; margin-left: calc(var(--slant) * -1); clip-path: polygon(var(--slant) 0, 100% 0, 100% 100%, 0 100%); }
+.cut.whole { padding-right: 0; }
+.cut.whole .cut-kept { flex: 1; clip-path: none; }
+.cut.empty .cut-saved { margin-left: 0; clip-path: none; }
+.cut.is-cut .cut-saved { background: var(--saved); transform: translateX(var(--gap)); }
+.cut.moves .cut-saved { transition: transform .45s var(--ease) .12s, background-color .2s linear .12s; }
+.cut-mark { position: absolute; inset-block: 0; border-left: 3px dashed var(--sheet); transform: skewX(-13.7deg); }
+.cut-legend { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; margin-top: .6rem; }
+
 /* Workspace shell: navigation at the side, or across the top on small screens. */
 .shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); min-height: 100dvh; }
 .side { position: sticky; top: 0; height: 100dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 1.25rem; padding: 1.25rem .85rem; border-right: 1px solid var(--line); background: var(--tint); }
@@ -87,11 +100,13 @@ input[type=range] { height: 2.75rem; margin: 0; accent-color: var(--ready); }
 @media (max-width: 60rem) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .side { position: sticky; z-index: 10; height: auto; flex-direction: row; align-items: center; gap: .75rem; padding: .5rem var(--gutter); border-right: 0; border-bottom: 1px solid var(--line); overflow: auto hidden; }
-  .side .brand { padding: 0; }
+  .side .brand { flex: none; min-height: 2.75rem; padding: 0; }
   .side nav { display: flex; }
   .side nav a { white-space: nowrap; }
   .side-foot { display: none; }
   .panel.raised { box-shadow: 6px 6px 0 var(--shade); }
 }
+/* The mark alone leaves room for the links. Its name stays readable for screen readers. */
+@media (max-width: 40rem) { .side .brand { gap: 0; font-size: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 @media print { .side, .skip { display: none; } .shell { display: block; } .panel.raised, .button { box-shadow: none; } }

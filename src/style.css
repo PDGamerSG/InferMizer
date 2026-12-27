@@ -27,14 +27,8 @@ main { padding-top: clamp(1.75rem, 3.5vw, 3rem); }
 #changes { display: grid; gap: 1.5rem; margin-top: .75rem; }
 .stats .figure { overflow-wrap: anywhere; }
 
-/* Spend is a solid bar. The saving is a separate piece cut from its end. */
-.cut { display: flex; gap: 10px; height: 4rem; }
-.cut i { flex: 1 1 0; min-width: 3px; border-radius: 4px; }
-.cut .kept { background: var(--current); transition: flex-grow .45s var(--ease); }
-.cut .saved { background: var(--saved); transition: flex-grow .45s var(--ease); }
-.cut.whole .saved { display: none; }
+#summary .cut-legend { font-weight: 600; }
 #savedText { margin-left: auto; }
-.cut-labels { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.5rem; margin-top: .6rem; font-weight: 600; }
 #summary .panel-body { padding-inline: 1.25rem; }
 #summary .stats { border-top: 1px solid var(--line); }
 
@@ -158,7 +152,9 @@ tbody tr.selected { background: var(--current-soft); }
 .people .total { text-align: right; }
 .people .total > * { display: block; font-weight: 600; }
 .people .total span { font-weight: 400; }
-.people .cut { gap: 5px; height: 1.5rem; }
+.pieces { display: flex; gap: 5px; height: 1.5rem; }
+.pieces i { flex: 1 1 0; min-width: 3px; background: var(--current); }
+.pieces .saved { background: var(--saved); }
 #morePeople { margin-top: 1rem; }
 
 footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: .9375rem; }
@@ -174,7 +170,7 @@ footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--l
   .filters select { width: 100%; max-width: none; }
   .key-track { grid-template-columns: minmax(0, 1fr); }
   .search { flex: 1 1 100%; }
-  .cut { height: 3rem; }
+  #spendBar { height: 3.5rem; }
   .people button { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 1rem; }
   .people .length { grid-area: 2 / 1 / auto / -1; }
   .details .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

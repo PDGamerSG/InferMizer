@@ -1,6 +1,6 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const { make, usd, percent, plural, slug, day } = InferUI;
+  const { make, usd, percent, plural, slug, day, drawCut, showCurrentLink } = InferUI;
   const { route: readRoute, stages, views } = InferWorkloads;
   const base = InferEngine.policy, page = 50, targets = Array.from({ length: 20 }, (_, i) => (80 + i) / 100);
   // The details panel sits beside the table only when both fit.
@@ -8,21 +8,12 @@
 
   let rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
   let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
-  let result, entries, options, analyzed = '', swept = '', detailed = '';
+  let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;
 
   const headingOf = view => document.querySelector('[data-view="' + view + '"] h1');
   const date = value => day(value).replace(' ', '\u00a0');
   const period = () => result.series.length > 1 ? 'between ' + date(result.series[0].date) + ' and ' + date(result.end) : 'on ' + date(result.end);
   const link = ({ item, number }, ...children) => make('a', { href: '#workloads/' + number }, ...(children.length ? children : [item.task]));
-
-  // The memorable element: spend as a solid bar with the saving cut away from its end.
-  function setCut(node, { cost, savings }, top = cost) {
-    node.style.width = (top ? cost / top * 100 : 100) + '%';
-    node.children[0].style.flexGrow = cost ? (cost - savings) / cost : 1;
-    node.children[1].style.flexGrow = cost ? savings / cost : 0;
-    node.classList.toggle('whole', !savings);
-    return node;
-  }
 
   function limits() {
     const field = $('minimum'), valid = field.value !== '' && field.validity.valid;
@@ -56,12 +47,15 @@
     if (!steps.length) $('steps').append(make('li', { class: 'note' }, any ? 'Nothing needs your attention. Keep the current models.' : 'Clear the filters to see next steps.'));
     if (!any) return;
 
-    setCut($('spendBar'), result);
+    const share = result.cost ? result.savings / result.cost : 0;
+    // The cut moves only when it changes, not every time the view opens.
+    if (share !== drawnShare) drawCut($('spendBar'), share, { animate: drawnShare !== undefined });
+    drawnShare = share;
     $('keptText').textContent = usd(result.projected) + ' still needed';
     $('savedText').textContent = result.savings ? usd(result.savings) + ' could be saved' : 'No saving yet';
     const checked = entries.reduce((sum, e) => sum + e.item.checked, 0);
     const figures = [['Spend', usd(result.cost), plural(result.series.length, 'day') + ' of usage'],
-      ['Possible saving', usd(result.savings), percent(result.cost ? result.savings / result.cost : 0) + ' of spend'],
+      ['Possible saving', usd(result.savings), percent(share) + ' of spend'],
       ['Ready workloads', count.toLocaleString('en-US'), 'of ' + entries.length.toLocaleString('en-US')],
       ['Requests', result.requests.toLocaleString('en-US'), checked.toLocaleString('en-US') + ' answers checked']];
     $('stats').replaceChildren(...figures.map(([name, value, note]) => make('div', {},
@@ -175,13 +169,17 @@
   function renderPeople() {
     const top = Math.max(...result.people.map(p => p.cost), 1);
     $('peopleList').replaceChildren(...result.people.slice(0, shownPeople).map(person => {
-      const bar = make('span', { class: 'cut', 'aria-hidden': 'true' }, make('i', { class: 'kept' }), make('i', { class: 'saved' }));
+      const kept = make('i'), saved = make('i', { class: 'saved' }), left = person.cost - person.savings;
+      const bar = make('span', { class: 'pieces', 'aria-hidden': 'true' }, ...(left || !person.savings ? [kept] : []), ...(person.savings ? [saved] : []));
+      bar.style.width = person.cost / top * 100 + '%';
+      kept.style.flexGrow = left;
+      saved.style.flexGrow = person.savings;
       return make('li', {}, make('button', { type: 'button', onclick: () => {
         $('person').value = person.employee;
         resetList();
         location.hash = '#workloads';
       } }, make('span', { class: 'who' }, make('strong', {}, person.employee), make('span', {}, person.team)),
-      make('span', { class: 'length' }, setCut(bar, person, top)),
+      make('span', { class: 'length' }, bar),
       make('span', { class: 'total' }, make('strong', {}, person.savings ? usd(person.savings) + ' of ' + usd(person.cost) : usd(person.cost) + ', no saving'),
         make('span', {}, person.suggested + ' of ' + plural(person.workloads, 'workload') + ' ready'))));
     }));
@@ -210,11 +208,10 @@
     route = next || { view: 'overview', number: 0 };
     if (route.number > drift.size) route.number = 0;
     for (const anchor of $('views').children) {
-      if (anchor.hash === '#' + route.view) {
-        anchor.setAttribute('aria-current', 'page');
-        anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      } else anchor.removeAttribute('aria-current');
+      if (anchor.hash === '#' + route.view) anchor.setAttribute('aria-current', 'page');
+      else anchor.removeAttribute('aria-current');
     }
+    showCurrentLink();
     render();
     const name = [...$('views').children][views.indexOf(route.view)].firstChild.textContent.trim();
     document.title = (route.number ? $('detailsTitle').textContent : name) + ' | InferMizer';
