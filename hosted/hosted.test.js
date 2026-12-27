@@ -45,7 +45,7 @@ test('a visitor sees a refusal, a switch and an automatic rollback', { timeout: 
   try {
     const { demo } = app;
     const find = async name => (await demo.state()).tasks.find(item => item.task === name);
-    assert.deepEqual((await demo.state()).tasks.map(item => item.checked), [60, 60, 60]);
+    assert.deepEqual((await demo.state()).tasks.map(item => item.checked), [120, 120, 120]);
     assert.equal((await demo.act({ action: 'break' })).ok, false, 'nothing live can fail yet');
     assert.match((await demo.act({ action: 'promote', task: 'Refund records' })).error, /Not enough evidence/);
     for (const bad of [{ action: 'promote', task: 'constructor' }, { action: 'erase', task: 'Ticket routing' }, {}]) assert.equal((await demo.act(bad)).ok, false);

@@ -9,9 +9,6 @@ docs/
 DESIGN.md
 judge/
 gateway/
-<<<<<<< HEAD
 hosted/
 render.yaml
-=======
 server/
->>>>>>> 2ba20e3 (Add team storage in Postgres with an optional Neo4j graph)

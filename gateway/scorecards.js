@@ -1,7 +1,7 @@
 'use strict';
 
 const { decide } = require('../src/compare');
-const { verdict, lowerBound } = require('../src/engine');
+const { verdict, sequence } = require('../src/engine');
 
 const keep = 30; // Days of history. Older pairs say little about the models in use now.
 const fields = ['pairs', 'passed', 'failed', 'unscored', 'cost', 'candidateCost', 'priced'];
@@ -36,7 +36,7 @@ function scorecards(saved = [], limits) {
     const row = passed => ({ cost: total.cost, candidateCost: total.candidateCost, checked: total.pairs, passed, critical: 0 });
     // An unscored pair never helps the candidate, so it counts as not passed for the verdict.
     // Known failures alone can prove that the target is missed.
-    const missed = total.pairs >= limits.minimum && lowerBound(total.pairs - total.failed, total.pairs) < limits.threshold;
+    const missed = total.pairs >= limits.minimum && sequence(total.pairs - total.failed, total.pairs).high < limits.threshold;
     const strict = verdict(row(total.passed), limits);
     return { task, current, candidate, ...total, missed,
       status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };

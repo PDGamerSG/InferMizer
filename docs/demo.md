@@ -30,8 +30,8 @@ Open [app.html](../app.html) directly in a browser. It starts with separate buil
 
 | Task | Stage shown | Decision in the export | Why |
 | --- | --- | --- | --- |
-| Ticket routing | Ready | Recommend | The evidence supports a pass rate of at least 94.6%. Saves $2.00. |
-| Invoice extraction | Not ready | Below quality target | The evidence supports only 82.6%. |
+| Ticket routing | Ready | Recommend | The evidence supports a pass rate of at least 93.3%. Saves $2.00. |
+| Invoice extraction | Promising | More samples needed | The evidence supports only 80.2%, but 91 of 100 passed, so the question is still open. |
 | Account changes | Not ready | Critical failure | One critical miss blocks the switch, despite 99 passes. |
 
 Select a task name to see its explanation. **Download decisions** exports the decision column.
@@ -39,7 +39,7 @@ Select a task name to see its explanation. **Download decisions** exports the de
 ## 3. Test the policy
 
 - Move **Quality target** to 95%. Ticket routing becomes Promising and no workload is ready.
-- Move it to 82%. Invoice extraction becomes Ready and projected savings rise to $4.00, even though it has nine regressions. Agree on the target before looking at savings.
+- Move it to 80%. Invoice extraction becomes Ready and projected savings rise to $4.00, even though it has nine regressions. Agree on the target before looking at savings.
 - Account changes stays blocked at every target.
 
 Select **Reset** to restore the defaults.
@@ -66,7 +66,7 @@ The scorer compares structured answers with an answer key you supply. It does no
 
 - "Ready" means the evidence passed a screening rule. It does not show that the candidate matches the current model. The dashboard cannot display regressions, so read the paired report too.
 - Headline savings cover the recorded workload. Expand the what-if planner to include retry costs and evaluation overhead.
-- InferMizer does not route traffic, roll out changes or roll them back. Move a small share of requests yourself, keep the current model as the fallback and continue checking answers.
+- The dashboard does not route traffic. The optional [gateway](../gateway/README.md) can move a small share of requests and take it back. Without it, move a small share yourself. Keep the current model as the fallback and continue checking answers.
 - Re-evaluate on representative examples after any change to the task, model version, prompt or tools.
 
 ## Automated checks

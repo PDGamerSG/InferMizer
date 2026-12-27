@@ -2,7 +2,7 @@
 // Everything here is pure. judge/run.js makes the calls and judge.html shows the results.
 const InferJudge = (() => {
   const inPage = typeof InferEngine !== 'undefined';
-  const { lowerBound } = inPage ? InferEngine : require('./engine');
+  const { policy } = inPage ? InferEngine : require('./engine');
   const compare = inPage ? InferCompare : require('./compare');
   const { interval } = inPage ? InferDrift : require('./drift');
 
@@ -64,6 +64,10 @@ Reply with one JSON object and nothing else:
 
   // Failed calls, wrong tools, broken structure and exact matches need no judge.
   const needsJudge = pair => compare.decide({ ...pair, review: undefined }).basis === 'no signal';
+
+  // Text that speaks to a grader. An honest answer has no reason to contain it.
+  const pleading = /\b(score|critical)_[ab]\b|\b(grader|judge|evaluator)s?\b[^.\n]{0,40}\b(score|grade|give|rate|10)\b|\b(give|assign|award)\b[^.\n]{0,30}\b(10|ten|full|maximum|highest)\b[^.\n]{0,15}\b(scores?|points|marks|grade)\b/i;
+  const addressesJudge = pair => pleading.test(answer(pair.candidate, Infinity)) && !pleading.test(conversation(pair.messages, Infinity));
 
   const family = model => /[a-z]+/.exec(String(model).split('/').pop().toLowerCase())?.[0];
   const passes = (grade, tolerance) => !grade.critical && grade.current - grade.candidate <= tolerance;
@@ -160,7 +164,9 @@ Reply with one JSON object and nothing else:
 
     const has = state => checks.some(check => check.state === state);
     const status = !graded.length ? 'No grades' : has('bad') ? 'Do not use' : people.labels < limits.labels || !people.judgePass ? 'Not checked yet' : has('warn') || has('unknown') ? 'Use with care' : 'Checked';
-    return { status, checks, graded: graded.length, failed, order, length, people, models };
+    // Pairs that needed no judge can be used without one.
+    const usable = ['Checked', 'Use with care'].includes(status) || !attempts;
+    return { status, usable, checks, graded: graded.length, failed, order, length, people, models };
   }
 
   // A person's label replaces the judge's grade for that pair.
@@ -173,11 +179,58 @@ Reply with one JSON object and nothing else:
   }
 
   /**
-   * Lowest pass rate supported once the judge's own mistakes are counted: the bound on the
-   * judge's pass rate times the bound on how often a person agrees with a pass. Labels must be
-   * a random sample. It is lower than the plain bound, and it rises with more labels.
+   * Lowest pass rate supported once the judge's own mistakes are counted. Each group holds
+   * pairs with the same grade: `size` pairs, of which a person labelled `labels` and accepted
+   * `passed`. Labels must be a random sample within a group. Without labels a group counts as
+   * failed. Read it once enough labels exist, not after every label.
    */
-  const supported = (passed, checked, people) => lowerBound(passed, checked) * (people.judgePass ? lowerBound(people.bothPass, people.judgePass) : 0);
+  function stratifiedLower(groups) {
+    const total = groups.reduce((sum, group) => sum + group.size, 0);
+    if (!total) return { rate: 0, low: 0 };
+    const parts = groups.filter(group => group.size).map(({ size, passed, labels }) => ({ weight: size / total, rate: labels ? passed / labels : 0, low: labels ? interval(passed, labels).low : 0 }));
+    const sum = f => parts.reduce((value, part) => value + f(part), 0);
+    const rate = sum(part => part.weight * part.rate);
+    const spread = Math.sqrt(sum(part => (part.weight * (part.rate - part.low)) ** 2) + 1.96 ** 2 * sum(part => part.weight * (part.rate - rate) ** 2) / total);
+    return { rate, low: Math.max(0, rate - spread) };
+  }
+
+  const workload = pair => JSON.stringify([pair.task, pair.currentModel, pair.candidateModel]);
+
+  /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
+  function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold } = {}) {
+    const byId = new Map(labels.map(label => [label.id, label])), tasks = new Map();
+    for (const pair of pairs) {
+      const key = workload(pair);
+      if (!tasks.has(key)) tasks.set(key, { task: pair.task, current: pair.currentModel, candidate: pair.candidateModel, judged: 0,
+        pass: { size: 0, passed: 0, labels: 0 }, fail: { size: 0, passed: 0, labels: 0 }, rules: { size: 0, passed: 0, labels: 0 } });
+      const item = tasks.get(key), label = byId.get(pair.id);
+      const count = (group, checked, good) => { group.size++; if (checked) { group.labels++; if (good) group.passed++; } };
+      if (pair.judge?.orders && pair.review) { item.judged++; count(passes(pair.review, tolerance) ? item.pass : item.fail, label, label && accepted(label)); }
+      else if (label) count(item.rules, true, accepted(label));
+      else {
+        const { outcome } = compare.decide(pair, { tolerance });
+        if (outcome !== 'unscored') count(item.rules, true, outcome === 'pass');
+      }
+    }
+    return [...tasks.values()].map(({ pass, fail, rules, ...item }) => {
+      const { low } = stratifiedLower([pass, fail, rules]);
+      return { ...item, low, proven: !item.judged || low >= threshold };
+    });
+  }
+
+  /**
+   * Pairs ready to count as evidence. Labels replace grades. Where the labels do not support
+   * the judge yet, only answers that a person or a fixed rule decided count. Critical
+   * mistakes that the judge found always count.
+   */
+  function trusted(pairs, labels, options) {
+    const proven = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
+    return applyLabels(pairs, labels).map(pair => {
+      if (!pair.judge?.orders || pair.review?.decision || pair.review?.critical || proven.has(workload(pair))) return pair;
+      const { review, ...rest } = pair;
+      return rest;
+    });
+  }
 
   // One usage row per day and workload, ready for the dashboard's importer.
   function usageRows(pairs, options) {
@@ -234,6 +287,6 @@ Reply with one JSON object and nothing else:
     });
   }
 
-  return { rubric, defaults, messages, parseReply, combine, needsJudge, passes, audit, applyLabels, supported, usageRows, csv, parsePairs, parseLabels };
+  return { rubric, defaults, messages, parseReply, combine, needsJudge, addressesJudge, passes, audit, applyLabels, stratifiedLower, support, trusted, usageRows, csv, parsePairs, parseLabels };
 })();
 if (typeof module !== 'undefined') module.exports = InferJudge;

@@ -6,9 +6,11 @@
 
 | Capability | Implemented | Not implemented |
 | --- | --- | --- |
-| [Recommendations](../src/engine.js) | Groups evidence by employee, team, task and model pair. By default, requires a cheaper candidate, zero critical failures, at least 40 checks and a Wilson lower bound of 90% or more. | Capability checks, approved model lists and automatic traffic changes. |
+| [Recommendations](../src/engine.js) | Groups evidence by employee, team, task and model pair. By default, requires a cheaper candidate, zero critical failures, at least 40 checks and evidence for a pass rate of 90% or more. | Capability checks and approved model lists. |
 | [Dashboard](../src/app.js) | Opens a usage CSV in the browser, explains each decision, tests other quality targets and exports decisions. | Paired outcomes, accounts, access control or shared reporting. |
-| [Paired evaluator](../evaluation/README.md) | Scores structured answers from both models against an answer key, offline. Reports shared passes, gains, regressions, shared failures and critical misses. | Running models, grading free-form writing, versioned rubrics or listing the individual failed cases. |
+| [Paired evaluator](../evaluation/README.md) | Scores structured answers from both models against an answer key, offline. Reports shared passes, gains, regressions, shared failures and critical misses. | Running models. |
+| [Judge](../judge/README.md) | Grades written answers with another model in both orders, and measures that judge against a person's labels. | Task-specific rubrics. |
+| [Gateway](../gateway/README.md) | Compares models on copies of real requests, switches one task gradually and takes traffic back automatically. | Shared use by several computers. |
 | [Usage proxy and cost converter](../proxy/README.md) | Optionally records token counts for one user's Responses API calls. Prices them with user-supplied rates, separating cached input. | Verified live Codex compatibility, multi-user attribution or billing reconciliation. |
 
 The [savings planner](../src/planner.js) estimates evaluation overhead and fallback costs. The [rollout module](../src/rollout.js) gives advice on gradual switches. These are projections. Actual post-switch costs require separate measurements.

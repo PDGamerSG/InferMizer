@@ -65,8 +65,8 @@ const InferReport = (() => {
         'Move to the next step only while error rate, response time and answer quality stay healthy.');
     }
     lines.push('', '## Method', '',
-      'A switch needs a lower cost, no critical failure, at least ' + count(limits.minimum, 'check') + ' and a 95% Wilson lower bound of at least '
-      + percent(limits.threshold, 0) + '. Checks that do not represent real use can still mislead. Savings are for the recorded requests and exclude the cost of checking.');
+      'A switch needs a lower cost, no critical failure, at least ' + count(limits.minimum, 'check') + ' and a supported pass rate of at least '
+      + percent(limits.threshold, 0) + ' at 95% confidence, which stays valid however often you look. Checks that do not represent real use can still mislead. Savings are for the recorded requests and exclude the cost of checking.');
     return lines.join('\n') + '\n';
   }
   return { markdown };

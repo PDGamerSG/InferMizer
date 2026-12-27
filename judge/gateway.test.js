@@ -43,7 +43,7 @@ test('a written task goes from copied traffic to a promotion', async t => {
   const call = (url, token, body, headers = {}) => fetch(base + url, { method:'POST', body:JSON.stringify(body),
     headers:{ 'content-type':'application/json', authorization:'Bearer ' + token, ...headers } });
   for (let i = 0; i < 60; i++) {
-    const response = await call('/v1/chat/completions', secrets.client, { model:'large', messages:[{ role:'user', content:'Reply to Asha' }] },
+    const response = await call('/v1/chat/completions', secrets.client, { model:'large', messages:[{ role:'user', content:'Reply to Asha about order ' + i }] },
       { 'x-infermizer-employee':'E' + i % 3, 'x-infermizer-team':'Support', 'x-infermizer-task':'Replies' });
     assert.equal(response.status, 200);
     await response.text();
@@ -72,9 +72,11 @@ test('a written task goes from copied traffic to a promotion', async t => {
   assert.match(sent.text, /Gateway, Replies: Recommend/);
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 200);
   // The same grades cannot promote the task when most Hindi answers are rejected by a person.
-  const lines = fs.readFileSync(file('graded'), 'utf8').trim().split('\n').map(JSON.parse);
-  const hindi = lines.slice(0, 20).map(pair => pair.id);
-  fs.writeFileSync(file('graded'), lines.map(pair => JSON.stringify(hindi.includes(pair.id) ? { ...pair, messages:[{ role:'user', content:'आशा को जवाब लिखो' }] } : pair)).join('\n'));
+  const hindi = ids.slice(0, 20);
+  for (const name of ['pairs.jsonl', 'graded']) {
+    const lines = fs.readFileSync(file(name), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    fs.writeFileSync(file(name), lines.map(pair => JSON.stringify(hindi.includes(pair.id) ? { ...pair, messages:[{ role:'user', content:'आशा को जवाब लिखो ' + pair.id }] } : pair)).join('\n'));
+  }
   fs.writeFileSync(file('labels'), ids.map(id => JSON.stringify({ id, choice:hindi.slice(0, 5).includes(id) ? 'current' : 'same' })).join('\n'));
   const mixed = await cli('--labels', file('labels'), '--gateway', base);
   assert.match(mixed.text, /Devanagari script: passed 15 of 20, (unproven|failing)/);

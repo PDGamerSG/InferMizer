@@ -8,7 +8,7 @@ const { spawn } = require('node:child_process');
 const { client, budget, grade } = require('./run');
 
 const pair = i => ({ id:'p' + i, date:'2026-12-01', employee:'E', team:'T', task:'Write', currentModel:'big', candidateModel:'tiny',
-  messages:[{ role:'user', content:'Q' }], current:{ text:'answer one', costMicros:100 }, candidate:{ text:'another reply', costMicros:10 } });
+  messages:[{ role:'user', content:'Q' + i }], current:{ text:'answer one', costMicros:100 }, candidate:{ text:'another reply', costMicros:10 } });
 const good = { text:'{"reason":"r","score_a":8,"score_b":8,"critical_a":false,"critical_b":false}', input:100, output:20 };
 const run = async (pairs, ask, options = {}) => { const saved = []; const result = await grade(pairs, ask, { model:'grader', save:p => saved.push(p), ...options }); return { saved, ...result }; };
 
@@ -79,14 +79,36 @@ test('command line: grade, continue, protect and export', async () => {
   try {
     fs.writeFileSync(file('in'), [1, 2].map(i => JSON.stringify(pair(i))).join('\n'));
     const first = await cli(...base, '--url', url, '--key-env', 'TEST_KEY', '--csv', file('csv'));
-    assert.equal(first.code, 0, first.text);
+    assert.equal(first.code, 1, 'nobody checked the judge');
+    assert.match(first.text, /No CSV was written[^]*Label at least 30/);
+    assert.equal(fs.existsSync(file('csv')), false);
     assert.match(first.text, /passed 2 of 2[^]*Judge: Not checked yet/);
     assert.equal(calls, 4);
     assert.equal(auth, 'Bearer k1');
-    assert.match(fs.readFileSync(file('csv'), 'utf8'), /big,tiny,2,0.000200,0.000020,2,2,0/);
     fs.appendFileSync(file('in'), '\n' + JSON.stringify(pair(3)));
     await cli(...base, '--url', url);
     assert.equal(calls, 6);
+
+    // A changed answer and a cut last line are graded again. Everything else is kept.
+    const changed = { ...pair(2), candidate:{ text:'a new reply', costMicros:10 } };
+    fs.writeFileSync(file('in'), [pair(1), changed, pair(3)].map(item => JSON.stringify(item)).join('\n'));
+    fs.writeFileSync(file('out'), fs.readFileSync(file('out'), 'utf8').trimEnd().slice(0, -20));
+    const again = await cli(...base, '--url', url);
+    assert.match(again.text, /1 pairs changed[^]*passed 3 of 3/);
+    assert.equal(calls, 10);
+    assert.equal(fs.readFileSync(file('out'), 'utf8').trim().split('\n').length, 3);
+
+    fs.writeFileSync(file('many'), Array.from({ length:40 }, (_, i) => JSON.stringify(pair(i))).join('\n'));
+    fs.writeFileSync(file('labels'), Array.from({ length:40 }, (_, i) => JSON.stringify({ id:'p' + i, choice:i ? 'same' : 'current' })).join('\n'));
+    const many = ['--pairs', file('many'), '--out', file('out2'), '--model', 'grader', '--url', url, '--labels', file('labels'), '--csv', file('csv')];
+    const full = await cli(...many);
+    assert.equal(full.code, 0, full.text);
+    assert.match(full.text, /Failed: p0\n/);
+    assert.match(fs.readFileSync(file('csv'), 'utf8'), /big,tiny,40,0.004000,0.000400,40,39,0/);
+    assert.match((await cli(...many)).text, /already exists/);
+    fs.appendFileSync(file('in'), '\n' + JSON.stringify({ ...pair(9), candidateModel:'micro' }));
+    assert.match((await cli(...base, '--url', url, '--csv', file('new'))).text, /one candidate[^]*--candidate/);
+    calls = 6;
     for (const [args, message] of [
       [[...base, '--url', 'https://api.example.com/v1'], /allow-remote/],
       [[...base, '--url', 'http://api.example.com/v1', '--allow-remote'], /https/],

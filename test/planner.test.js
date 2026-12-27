@@ -32,7 +32,7 @@ test('ineligible and unknown selections earn nothing', () => {
   assert.equal(result.items.length, 0);
 });
 test('a stricter policy removes a selected workload', () => {
-  const strict = analyze(list, { limits: { minimum: 40, threshold: 0.96 } });
+  const strict = analyze(list, { limits: { minimum: 40, threshold: 0.95 } });
   assert.deepEqual(eligible(strict).map(item => item.employee), ['Bea']);
   assert.equal(plan(strict, { selected: [key('Ana'), key('Bea')] }).net, 1500);
 });

@@ -65,7 +65,7 @@
       make('p', { class: 'text' }, pair.candidateModel + ': ' + text(pair.candidate)),
       make('p', {}, 'Judge: ' + (pair.judge.orders[0].reason || 'no reason given')))));
 
-    const tasks = new Map();
+    const tasks = new Map(), support = InferJudge.support(pairs, labels);
     for (const row of InferCompare.tally(InferJudge.applyLabels(pairs, labels))) {
       const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0 };
       for (const key of Object.keys(total)) total[key] += row[key];
@@ -73,9 +73,9 @@
     }
     $('results').replaceChildren(...[...tasks].map(([task, t]) => make('tr', {}, make('th', { scope: 'row' }, task), make('td', {}, t.passed + ' of ' + t.checked),
       make('td', {}, t.critical), make('td', {}, percent(InferEngine.lowerBound(t.passed, t.checked), 1)),
-      make('td', {}, people.labels < need ? 'Needs ' + plural(need - people.labels, 'more label') : percent(InferJudge.supported(t.passed, t.checked, people), 1)))));
+      make('td', {}, people.labels < need ? 'Needs ' + plural(need - people.labels, 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
     $('saveLabels').disabled = !labels.length;
-    $('saveUsage').disabled = report.status === 'Do not use' || report.status === 'No grades';
+    $('saveUsage').disabled = !pairs.length || !report.usable;
   }
 
   function save(name, content) {
@@ -122,7 +122,7 @@
   $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', labels.map(label => JSON.stringify(label)).join('\n') + '\n'));
   $('saveUsage').addEventListener('click', () => {
     try {
-      const content = InferJudge.csv(InferJudge.usageRows(InferJudge.applyLabels(pairs, labels)), InferUsage.header);
+      const content = InferJudge.csv(InferJudge.usageRows(InferJudge.trusted(pairs, labels)), InferUsage.header);
       InferUsage.parse(content);
       save('graded-usage.csv', content);
       $('saveNote').textContent = 'Saved. Open it under Recommendations.';

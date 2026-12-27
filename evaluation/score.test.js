@@ -105,5 +105,5 @@ test('the dashboard imports the demo and recommends only ticket routing', async 
   assert.equal(report.savings,2000000);
   assert.deepEqual(report.recommendations.map(row => row.task), ['Ticket routing']);
   assert.deepEqual(report.workloads.map(row => row.status).sort(),
-    ['Below quality target', 'Critical failure', 'Recommend']);
+    ['Critical failure', 'More samples needed', 'Recommend']);
 });
