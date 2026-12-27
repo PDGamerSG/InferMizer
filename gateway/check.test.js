@@ -66,12 +66,27 @@ test('a missing key is asked for, and the results file holds no key', async () =
   } finally { provider.close(); fs.rmSync(dir, { recursive: true }); }
 });
 
+test('a refused key is asked for again, and a failed check leaves no results file', async () => {
+  const provider = await mockProvider(() => ({ status: 403 })), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-check-test-')), code = process.exitCode;
+  try {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(input(provider.url)));
+    let asked = 0;
+    const out = path.join(dir, 'out.json'), lines = [];
+    await main([path.join(dir, 'config.json'), '--out', out], { env: {}, print: line => lines.push(line), ask: async () => 'key-' + ++asked });
+    assert.equal(asked, 3);
+    assert.equal(fs.existsSync(out), false);
+    assert.equal(new Set(provider.seen.map(({ headers }) => headers.authorization)).size, 3);
+    assert.match(lines.join('\n'), /Received 5 characters/);
+  } finally { process.exitCode = code; provider.close(); fs.rmSync(dir, { recursive: true }); }
+});
+
 test('typed keys are not shown', async () => {
   const typed = Object.assign(new EventEmitter(), { isTTY: true, setRawMode() { return this; }, setEncoding() { return this; }, resume() { return this; }, pause() { return this; } });
   let shown = '';
   const key = askHidden('Key: ', { input: typed, output: { write: text => { shown += text; } } });
   typed.emit('data', 'abX');
-  typed.emit('data', '\u007fc\r');
+  typed.emit('data', '\u007f\u001b[200~c\u001b[201~');
+  typed.emit('data', '\r');
   assert.equal(await key, 'abc');
   assert.equal(shown, 'Key: \n');
   const stopped = askHidden('', { input: typed, output: { write() {} } });

@@ -36,7 +36,8 @@ function askHidden(question, { input = process.stdin, output = process.stderr } 
     let key = '';
     const end = result => { input.setRawMode(false).pause(); input.off('data', read); output.write('\n'); result(); };
     const read = text => {
-      for (const letter of text) {
+      // Some terminals put these markers around pasted text.
+      for (const letter of text.replace(/\u001b\[20[01]~/g, '')) {
         if (letter === '\r' || letter === '\n') return end(() => resolve(key.trim()));
         if (letter === '\u0003') return end(() => reject(new Error('Stopped')));
         if (letter === '\u007f' || letter === '\b') key = key.slice(0, -1);
@@ -170,15 +171,26 @@ async function main(args, { env = process.env, print = console.log, ask = askHid
   let input;
   try { input = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('The config file is missing or is not JSON'); }
   const tasks = readTasks(fs.readFileSync(values.tasks ?? path.join(__dirname, '../local/tasks/ticket-routing.jsonl'), 'utf8')).slice(0, limit);
-  const keys = { ...env };
-  for (const [name, { keyEnv, url }] of Object.entries(input.providers ?? {})) {
-    if (keyEnv && !keys[keyEnv]) keys[keyEnv] = await ask('Key for ' + name + ' (sent only to ' + new URL(url).hostname + ', not shown): ');
-    if (keyEnv && !keys[keyEnv]) throw new Error('No key was given');
+  const keys = { ...env }, asked = Object.entries(input.providers ?? {}).filter(([, { keyEnv }]) => keyEnv && !env[keyEnv]);
+  async function askKeys() {
+    for (const [name, { keyEnv, url }] of asked) {
+      keys[keyEnv] = await ask('Key for ' + name + ' (sent only to ' + new URL(url).hostname + ', not shown): ');
+      if (!keys[keyEnv]) throw new Error('No key was given');
+      if (/[^\x21-\x7e]/.test(keys[keyEnv])) throw new Error('The key has characters that no key can have. Copy it again');
+      print('Received ' + keys[keyEnv].length + ' characters.');
+    }
   }
+  await askKeys();
   print('Up to ' + usd(cap) + ' for ' + tasks.length + ' tasks.');
-  const result = await check(input, tasks, { env: keys, cap, perMinute, print, pause });
+  const run = () => check(input, tasks, { env: keys, cap, perMinute, print, pause });
+  let result = await run();
+  for (let tries = 1; tries < 3 && asked.length && !result.ok && result.problems.every(text => /Status 40[13]/.test(text)); tries++) {
+    print('The provider refused this key. Check that it is complete, active and from the right account. Press Ctrl-C to stop.');
+    await askKeys();
+    result = await run();
+  }
   report(result, print);
-  if (values.out) {
+  if (values.out && result.ok) {
     fs.writeFileSync(values.out, JSON.stringify({ date: new Date().toISOString(), ...result }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     print('Results: ' + values.out);
   }
