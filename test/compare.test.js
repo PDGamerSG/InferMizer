@@ -1,0 +1,69 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { decide, tally } = require('../src/compare');
+const { analyze } = require('../src/engine');
+
+const text = (a, b, review) => ({ current:{ text:a }, candidate:{ text:b }, review });
+const call = (name, args) => ({ tools:[{ name, arguments:args }] });
+
+for (const [name, pair, outcome, basis] of [
+  ['ignore case and spacing', text('Hello  World', 'hello world\n'), 'pass', 'exact match'],
+  ['leave reworded answers unscored', text('It is ready', 'Everything is done'), 'unscored', 'no signal'],
+  ['leave two empty answers unscored', text('', ''), 'unscored', 'no signal'],
+  ['fail a candidate call error', { current:{ text:'a' }, candidate:{ text:'a', error:'timeout' } }, 'fail', 'call failed'],
+  ['accept reordered JSON in a code fence', text('{"a":1,"b":[" x"]}', '```json\n{"b":["x"],"a":1.0}\n```'), 'pass', 'exact match'],
+  ['reject a missing JSON key', text('{"a":1,"b":2}', '{"a":1}'), 'fail', 'JSON structure'],
+  ['reject a changed JSON type', text('{"a":1}', '{"a":"1"}'), 'fail', 'JSON structure'],
+  ['reject prose in place of JSON', text('{"a":1}', 'a is 1'), 'fail', 'JSON structure'],
+  ['reject a malformed later list item', text('[{"a":1}]', '[{"a":1},{"b":1}]'), 'fail', 'JSON structure'],
+  ['leave different JSON values for review', text('{"a":1}', '{"a":2}'), 'unscored', 'no signal'],
+  ['accept a review inside the tolerance', text('x', 'y', { current:9, candidate:8 }), 'pass', 'review'],
+  ['reject a review outside the tolerance', text('x', 'y', { current:9, candidate:7 }), 'fail', 'review'],
+  ['ignore out-of-range review scores', text('x', 'y', { current:0, candidate:99 }), 'unscored', 'no signal'],
+  ['structure failure outranks a good review', text('{"a":1}', 'no', { current:5, candidate:10 }), 'fail', 'JSON structure'],
+  ['reject a missing tool call', { current:call('send', {}), candidate:{ text:'Done' } }, 'fail', 'tool choice'],
+  ['reject a different tool', { current:call('send', {}), candidate:call('delete', {}) }, 'fail', 'tool choice'],
+  ['reject different tool arguments', { current:call('send', '{"to":1}'), candidate:call('send', '{"to":2}') }, 'fail', 'tool arguments'],
+  ['accept equal arguments in any key order', { current:call('send', '{"a":1,"b":2}'), candidate:call('send', { b:2, a:1 }) }, 'pass', 'exact match']
+]) test(name, () => {
+  const result = decide(pair);
+  assert.equal(result.outcome, outcome);
+  assert.equal(result.basis, basis);
+});
+
+test('a critical review always fails, even with equal text or high scores', () => {
+  for (const review of [{ critical:true }, { critical:true, current:5, candidate:10 }]) {
+    const result = decide(text('same', 'same', review));
+    assert.equal(result.outcome, 'fail');
+    assert.equal(result.critical, true);
+  }
+});
+test('tolerance is configurable', () => {
+  assert.equal(decide(text('x', 'y', { current:9, candidate:7 }), { tolerance:2 }).outcome, 'pass');
+  assert.equal(decide(text('x', 'y', { current:9, candidate:8 }), { tolerance:0 }).outcome, 'fail');
+});
+test('parallel tool calls match in any order but repeated calls must match in number', () => {
+  const tools = (...names) => ({ tools:names.map(name => ({ name, arguments:'{}' })) });
+  assert.equal(decide({ current:tools('a','b'), candidate:tools('b','a') }).outcome, 'pass');
+  assert.equal(decide({ current:tools('a','a','b'), candidate:tools('a','b','b') }).outcome, 'fail');
+});
+
+const info = { date:'2026-12-27', employee:'Ana', team:'Sales', task:'Email', currentModel:'Big', candidateModel:'Small' };
+test('tally separates people, excludes unscored pairs and keeps no answer text', () => {
+  const rows = tally([
+    { ...info, ...text('private', 'private') },
+    { ...info, ...text('private', 'secret') },
+    { ...info, ...text('{"a":1}', 'secret') },
+    { ...info, employee:'Bea', ...text('private', 'secret', { critical:true }) }
+  ]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0], { date:'2026-12-27', employee:'Ana', team:'Sales', task:'Email',
+    current:'Big', candidate:'Small', checked:2, passed:1, critical:0, unscored:1, reasons:{ 'JSON structure':1 } });
+  assert.equal(rows[1].critical, 1);
+  assert.ok(!/private|secret/.test(JSON.stringify(rows)));
+});
+test('counts feed the recommendation engine directly', () => {
+  const [counts] = tally(Array.from({ length:40 }, () => ({ ...info, ...text('ok', 'OK') })));
+  const usage = { requests:400, cost:900, candidateCost:100 };
+  assert.equal(analyze([{ ...counts, ...usage }]).savings, 800);
+});
