@@ -18,7 +18,7 @@
   const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
   const slug = stage => stage.toLowerCase().replace(' ', '-');
 
-  let rows = [], result;
+  let rows = [], drift = new Map(), result;
   const base = InferEngine.policy;
   let open = '';
 
@@ -37,6 +37,14 @@
     return [measured + 'That is too low for the ' + target + ' target.', 'More checks at this rate would not change the result. Keep the current model.'];
   }
 
+  function explainDrift({ status, recent, before }) {
+    if (status === 'Too few checks') return 'There are too few checks to tell whether quality has changed over time.';
+    const rate = part => percent(part.passed / part.checked, 1) + ' of ' + part.checked;
+    const figures = 'The latest checks passed ' + rate(recent) + ' (from ' + recent.from + '), against ' + rate(before) + ' before that.';
+    return { Worse: 'Quality has fallen. ' + figures + ' Find the cause before moving more requests.',
+      Better: 'Quality has improved. ' + figures, Steady: 'No clear change over time. ' + figures }[status];
+  }
+
   // Quality from 50% to 100%. Lower values sit at the left edge.
   function track(proof, limits) {
     const x = value => Math.max(0, Math.min(1, (value - 0.5) / 0.5)) * 200;
@@ -51,7 +59,7 @@
   }
 
   function workload(item, limits) {
-    const proof = InferPolicy.evidence(item, limits), expanded = open === item.key;
+    const proof = InferPolicy.evidence(item, limits), change = drift.get(item.key), expanded = open === item.key;
     const toggle = make('button', { type: 'button', 'aria-expanded': expanded, onclick: () => {
       open = expanded ? '' : item.key;
       render();
@@ -64,10 +72,11 @@
       make('td', { class: 'evidence' }, track(proof, limits)),
       make('td', { class: 'number spend' }, usd(item.cost)),
       make('td', { class: 'number saving' + (item.savings ? ' some' : '') }, item.savings ? usd(item.savings) : 'None'),
-      make('td', { class: 'stage ' + slug(proof.stage) }, proof.stage))];
+      make('td', { class: 'stage ' + slug(proof.stage) }, proof.stage,
+        ...(change.status === 'Worse' ? [make('small', {}, 'Quality falling')] : [])))];
     if (expanded) {
       const [first, second] = explain(item, proof, limits);
-      list.push(make('tr', { class: 'detail' }, make('td', { colspan: 6 }, make('p', {}, first), make('p', {}, second))));
+      list.push(make('tr', { class: 'detail' }, make('td', { colspan: 6 }, make('p', {}, first), make('p', {}, ...(change.status === 'Worse' && proof.stage === 'Ready' ? [] : [second])), make('p', {}, explainDrift(change)))));
     }
     return list;
   }
@@ -143,6 +152,7 @@
   // Replace the data in one step. Filters reset because people and dates can differ.
   function load(next, label, sample) {
     rows = next;
+    drift = InferDrift.detectAll(rows);
     open = '';
     $('source').textContent = label;
     $('sample').hidden = sample;

@@ -68,8 +68,10 @@ thead th { font-weight: 500; font-size: .9375rem; color: var(--quiet); border-bo
 .not-ready { color: var(--stop); stroke: var(--stop); }
 .not-tested { color: var(--quiet); stroke: var(--quiet); }
 td, .stage { stroke: none; }
+.stage small { display: block; font-size: .875rem; font-weight: 500; color: var(--stop); }
 .detail td { padding: 0 1rem 1.1rem; }
 .detail p { max-width: 68ch; }
+.detail p:empty { display: none; }
 .detail p + p { margin-top: .25rem; color: var(--quiet); }
 .empty { padding: 2rem 1rem; }
 

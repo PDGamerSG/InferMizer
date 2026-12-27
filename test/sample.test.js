@@ -23,3 +23,9 @@ test('the downloadable template opens without changes', () => {
   const example = app.match(/InferUsage\.header \+ '\\n(.+?)\\n'/)[1];
   assert.equal(parse(header + '\n' + example + '\n').length, 1);
 });
+test('sample data includes one ready workload with falling quality', () => {
+  const { detectAll } = require('../src/drift');
+  const list = rows(), found = detectAll(list);
+  const falling = analyze(list).workloads.filter(item => found.get(item.key).status === 'Worse');
+  assert.deepEqual(falling.map(item => [item.task, item.status]), [['Invoice extraction', 'Recommend']]);
+});
