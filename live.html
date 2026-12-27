@@ -9,6 +9,7 @@
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/pairs.css">
   <link rel="stylesheet" href="src/live.css">
 </head>
 <body>
@@ -98,15 +99,25 @@
 
     <section id="answers" aria-labelledby="answersTitle" hidden>
       <h2 class="heading" id="answersTitle">Read the answers</h2>
-      <p class="note">Download the last 200 answer pairs. Then open the file on the <a href="judge.html">Check the judge</a> page to label the customer replies yourself.</p>
-      <p><a class="button" href="api/live/pairs" download="sample-pairs.jsonl">Download answer pairs</a></p>
+      <p class="note">See the last 200 requests with both answers and the words that differ. To label the customer replies yourself, download the pairs and open the file on the <a href="judge.html">Check the judge</a> page.</p>
+      <div class="answer-actions">
+        <button class="button" type="button" id="loadAnswers">Show the answers</button>
+        <a class="button" href="api/live/pairs" download="sample-pairs.jsonl">Download answer pairs</a>
+      </div>
+      <p class="problem" id="answersProblem" role="alert" hidden></p>
+      <div id="answerLog"></div>
     </section>
     <dialog class="panel confirm" id="confirm" aria-labelledby="confirmTitle"></dialog>
   </main>
   </div>
   <noscript>This page needs JavaScript to show the live gateway.</noscript>
-  <script src="src/ui.js"></script>
   <script src="src/engine.js"></script>
+  <script src="src/compare.js"></script>
+  <script src="src/drift.js"></script>
+  <script src="src/judge.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/compare-ui.js"></script>
+  <script src="src/pairs.js"></script>
   <script src="src/live-recorded.js"></script>
   <script src="src/live.js"></script>
 </body>

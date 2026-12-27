@@ -61,3 +61,6 @@
 .confirm dt { font-weight: 600; }
 .confirm-foot { display: flex; flex-wrap: wrap; justify-content: end; gap: .75rem; margin-top: 1.5rem; }
 @media (max-width: 30rem) { .confirm dl { grid-template-columns: minmax(0, 1fr); gap: .15rem; } .confirm dd { margin-bottom: .6rem; } }
+
+.answer-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+#answerLog:not(:empty) { margin-top: .75rem; }
