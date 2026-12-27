@@ -61,15 +61,17 @@ node gateway/check.js gateway/check-sarvam.json
 node gateway/check.js gateway/check-openai.json --max-usd 0.60
 ```
 
-The command sends 48 invented support tickets through the gateway to a large and a small model of one provider, and compares both with the right answers. It asks for the key, does not show it and does not save it. It first tries one whole and one streamed answer from each model, and repeats the provider's own explanation if something fails.
+The command sends 48 invented support tickets through the gateway to one current model and its candidates, and compares each with the right answers. It asks for the key, does not show it and does not save it. It first tries one whole and one streamed answer from each model, and repeats the provider's own explanation if something fails.
 
 - **Limit:** `--max-usd` limits the whole test, 0.25 by default. A request is sent only if its highest likely cost still fits. The prices come from the config file, so check them first.
+- **Pace:** `--per-minute` is the number of tasks, and each task calls every model once. With several candidates, stay under your provider's limit.
+- **Languages:** [ticket-routing-indian-languages.jsonl](../local/tasks/ticket-routing-indian-languages.jsonl) holds 48 tickets in eight Indian languages. Tasks with a `language` field are also counted by language. No native speaker has reviewed these texts.
 - **Your own case:** copy a config, and give labelled tasks with `--tasks`. The [task format](../local/README.md#task-file) is the one for local models.
 - **Terms:** some providers restrict testing or comparing their models. Read their terms first. Section 10.5(a) of Sarvam's terms can be read that way, so ask them in writing before commercial use.
 
 ## Test an Indian-language model
 
-[sarvam.json](sarvam.json) compares your current model with Sarvam 105B, which targets Indian languages. Replace the first provider and set `SARVAM_API_KEY`. The configuration follows Sarvam's documentation, but nobody has run it with a real key yet.
+[sarvam.json](sarvam.json) compares your current model with Sarvam 105B, which targets Indian languages. Replace the first provider and set `SARVAM_API_KEY`. On 28 December 2026 the gateway was tested against Sarvam's API with a real key: whole and streamed answers, fixed JSON forms, token counts and copies all worked. That test used a different first model from the same provider.
 
 - **Price:** a price can be in another currency. Set `currency`, `usdPerUnit` (the value of one unit in USD) and, for an offer, `until`. After that day the cost is unknown and cannot support a switch. Sarvam lists ₹10 and ₹25 per million tokens as an introductory price until the end of 2026, without GST. Check the [price list](https://docs.sarvam.ai/api/getting-started/pricing) and the exchange rate before you use the file.
 - **Reasoning:** this model reasons by default, and those tokens are charged as output. `settings` turns that off. It can set `reasoning_effort`, `max_tokens` and `temperature` for any model.

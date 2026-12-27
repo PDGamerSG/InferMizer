@@ -44,4 +44,4 @@ Set `workers` to 1, because one computer answers few requests at once. Set the c
 
 ## Task file
 
-One JSON object per line: `id`, `task`, `prompt` and `expected`. Add `critical: true` where a mistake does harm, and `schema` for an answer with a fixed form. A text answer must match apart from capitals. A JSON answer must match exactly. Keep private tasks in `local-data/`, which Git ignores.
+One JSON object per line: `id`, `task`, `prompt` and `expected`. Add `critical: true` where a mistake does harm, and `schema` for an answer with a fixed form. `language` groups the results of the provider check. A text answer must match apart from capitals. A JSON answer must match exactly. Keep private tasks in `local-data/`, which Git ignores.

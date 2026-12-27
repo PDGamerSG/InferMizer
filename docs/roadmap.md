@@ -15,8 +15,8 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 ## Not proven yet
 
 - No connector has been used with a real vendor account.
-- No hosted model provider has been tested through the gateway. A local model has.
-- Sarvam models, Neon and Neo4j Aura have not been tried with real accounts.
+- The gateway has been tested with one hosted provider, Sarvam, on invented tasks only. No real switch has been made.
+- OpenAI, Neon and Neo4j Aura have not been tried with real accounts.
 - No company has used the product on its own traffic.
 
 These come before new features, because each one can change the design.
