@@ -186,6 +186,25 @@ const InferLive = (() => {
       render(frame.state);
     }
 
+    // The list changes only on request, so it never moves while somebody reads.
+    let answers;
+    async function loadAnswers() {
+      const button = $('loadAnswers'), problem = $('answersProblem');
+      button.disabled = true;
+      problem.hidden = true;
+      try {
+        const response = await fetch('api/live/pairs', { cache: 'no-store' });
+        if (!response.ok) throw new Error(response.status === 429 ? 'Too many requests. Try again in a minute.' : 'The demo server does not answer. Try again in a minute.');
+        const pairs = InferJudge.parsePairs(await response.text());
+        if (answers) answers.update(pairs);
+        else $('answerLog').append((answers = InferPairs.explorer(pairs)).node);
+        button.textContent = 'Load newer answers';
+      } catch (error) {
+        problem.textContent = error instanceof TypeError ? 'The demo server does not answer. Try again in a minute.' : error.message;
+        problem.hidden = false;
+      } finally { button.disabled = false; }
+    }
+
     // A switch is shown in full before it starts.
     function press(action, task) {
       const item = latest.tasks.find(row => row.task === task);
@@ -222,6 +241,7 @@ const InferLive = (() => {
     }
 
     $('break').addEventListener('click', () => act($('break').dataset.action));
+    $('loadAnswers').addEventListener('click', loadAnswers);
     $('policy').addEventListener('input', drawLab);
     $('policy').addEventListener('reset', () => setTimeout(drawLab));
     $('retry').addEventListener('click', async () => { $('state').textContent = 'Connecting to the demo server'; await refresh(); });
