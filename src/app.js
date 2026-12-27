@@ -192,7 +192,7 @@
     analyze();
     const { threshold, minimum } = options.limits;
     $('count').textContent = entries.length.toLocaleString('en-US');
-    $('policyText').textContent = 'Ready means at least ' + percent(threshold) + ' passed, over ' + plural(minimum, 'check') + ' or more.';
+    $('policyText').textContent = 'Ready means evidence for a pass rate of at least ' + percent(threshold) + ', from ' + plural(minimum, 'check') + ' or more.';
     $('activePolicy').hidden = route.view === 'target';
     $('clear').hidden = !options.days && !options.employee;
     for (const view of document.querySelectorAll('[data-view]')) view.hidden = view.dataset.view !== route.view;
