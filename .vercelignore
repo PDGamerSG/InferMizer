@@ -12,3 +12,6 @@ gateway/
 hosted/
 render.yaml
 server/
+connectors/
+SECURITY.md
+.github/

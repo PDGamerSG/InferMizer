@@ -1,0 +1,11 @@
+{
+  "tasks": {
+    "apikey_EXAMPLE": { "task": "Ticket routing", "team": "Support" },
+    "proj_EXAMPLE": { "task": "Contract review", "team": "Legal" }
+  },
+  "candidates": { "large-model": "small-model" },
+  "prices": {
+    "large-model": { "input": 3, "output": 15, "cachedInput": 0.3, "cacheWrite": 3.75, "cacheWriteLong": 6 },
+    "small-model": { "input": 0.2, "output": 1, "cachedInput": 0.02, "cacheWrite": 0.25, "cacheWriteLong": 0.4 }
+  }
+}
