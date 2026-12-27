@@ -17,3 +17,9 @@ test('sample data shows every stage', () => {
   const stages = new Set(analyze(rows()).workloads.map(item => evidence(item).stage));
   assert.deepEqual([...stages].sort(), ['Not ready','Not tested','Promising','Ready']);
 });
+test('the downloadable template opens without changes', () => {
+  const { parse, header } = require('../src/usage');
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/app.js'), 'utf8');
+  const example = app.match(/InferUsage\.header \+ '\\n(.+?)\\n'/)[1];
+  assert.equal(parse(header + '\n' + example + '\n').length, 1);
+});
