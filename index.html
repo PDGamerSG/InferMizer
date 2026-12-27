@@ -9,16 +9,221 @@
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/landing.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="wrap">
-    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+  <header class="bar">
+    <div class="wrap bar-row">
+      <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+      <a class="button" href="app.html">Open the workspace</a>
+    </div>
   </header>
-  <main class="wrap" id="main">
-    <h1 class="display">Pay for the big model only where you need it.</h1>
-    <p class="lead">InferMizer shows which recurring tasks a smaller model already handles well enough, and what moving them would save.</p>
-    <p><a class="button primary" href="app.html">Open the workspace</a></p>
+  <nav class="jump" aria-label="On this page">
+    <a href="#how">How it works</a>
+    <a href="#proof">Proof</a>
+    <a href="#savings">Savings</a>
+    <a href="#limits">Limits</a>
+  </nav>
+
+  <main id="main">
+    <section class="wrap hero">
+      <h1 class="display">Pay for the big model only where you need it.</h1>
+      <div class="hero-side">
+        <p class="lead">InferMizer finds the recurring tasks a smaller model already does well enough. You see the evidence and the saving before anything changes.</p>
+        <p class="actions"><a class="button primary" href="app.html">Open the workspace</a><a class="button" href="compare.html">Compare answers</a></p>
+        <p class="note small">No account needed. Your data stays in the browser.</p>
+      </div>
+    </section>
+
+    <section class="wrap" aria-labelledby="demoTitle">
+      <div class="panel raised">
+        <div class="panel-head">
+          <div>
+            <h2 class="demo-title" id="demoTitle">Which task can move?</h2>
+            <p class="note small">Sample data. The people and prices are invented.</p>
+          </div>
+          <div class="segments demo-choice" id="demoChoice" role="group" aria-label="Sample task"></div>
+        </div>
+        <div class="demo-facts">
+          <div class="panel-body">
+            <h3 class="demo-task" id="demoTask"></h3>
+            <p class="note" id="demoWho"></p>
+            <dl class="models">
+              <div><dt><i class="key current"></i>Current model</dt><dd id="demoCurrent"></dd></div>
+              <div><dt><i class="key saved"></i>Smaller model</dt><dd id="demoSmaller"></dd></div>
+            </dl>
+          </div>
+          <div class="panel-body">
+            <h3 class="demo-label">What the checks found</h3>
+            <p class="heading" id="demoChecks"></p>
+            <div class="range" aria-hidden="true">
+              <span class="range-target">90% target</span>
+              <span class="range-span" id="demoSpan"></span>
+              <span class="range-dot" id="demoDot"></span>
+            </div>
+            <p class="range-ends small" aria-hidden="true"><span>50% pass</span><span>100%</span></p>
+            <p class="note" id="demoEvidence"></p>
+          </div>
+        </div>
+        <div class="panel-body demo-result">
+          <div class="verdict" aria-live="polite">
+            <span class="badge" id="demoBadge"></span>
+            <p class="verdict-text" id="demoVerdict"></p>
+          </div>
+          <div class="cut" id="demoCut" aria-hidden="true"></div>
+          <p class="cut-legend"><span id="demoKept"></span><strong id="demoSaved"></strong></p>
+        </div>
+      </div>
+      <noscript><p class="note">The examples on this page need JavaScript.</p></noscript>
+    </section>
+
+    <section class="wrap part" id="how">
+      <div class="part-head">
+        <h2 class="title">From a usage file to a safe switch</h2>
+        <p class="lead">InferMizer does the counting and shows its reasons. You choose what to check and when to switch.</p>
+      </div>
+      <ol class="steps">
+        <li>
+          <div>
+            <h3 class="heading">Record usage</h3>
+            <p class="note">Open a CSV of daily totals per person and task. For OpenAI Responses API calls, an optional proxy on your computer can log token counts. It never logs prompts or answers.</p>
+          </div>
+          <table class="mini">
+            <caption>Example record for one day</caption>
+            <thead><tr><th scope="col">Task</th><th scope="col">Requests</th><th scope="col">Large</th><th scope="col">Small</th></tr></thead>
+            <tbody><tr><td>Triage</td><td>220</td><td>$28.30</td><td>$7.55</td></tr></tbody>
+          </table>
+        </li>
+        <li>
+          <div>
+            <h3 class="heading">Check answers</h3>
+            <p class="note">Score the smaller model against answers you know are right. The included scorer handles structured results. A person should review free-form writing.</p>
+          </div>
+          <table class="mini">
+            <caption>Example checks for ticket routing</caption>
+            <thead><tr><th scope="col">Right answer</th><th scope="col">Smaller model</th><th scope="col">Result</th></tr></thead>
+            <tbody><tr><td>Billing</td><td>Billing</td><td>Pass</td></tr><tr><td>Refunds</td><td>Billing</td><td>Fail</td></tr></tbody>
+          </table>
+        </li>
+        <li>
+          <div>
+            <h3 class="heading">Prove quality</h3>
+            <p class="note">A task is ready only when it meets all four conditions. One critical failure blocks it, however high the pass rate.</p>
+          </div>
+          <ul class="conditions">
+            <li>At least 40 checked answers</li>
+            <li>No critical failures</li>
+            <li>95% lower bound of 90% or more</li>
+            <li>Lower cost for the same work</li>
+          </ul>
+        </li>
+        <li>
+          <div>
+            <h3 class="heading">Switch gradually</h3>
+            <p class="note">Move a small share of requests first. At each step, the rollout rules look at errors, response time and quality, then advise you to go on, wait or go back.</p>
+          </div>
+          <ul class="shares" aria-label="Share of requests on the smaller model at each step">
+            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="90" height="20"/><rect class="fill-saved" x="90" width="10" height="20"/></svg>10%</li>
+            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="75" height="20"/><rect class="fill-saved" x="75" width="25" height="20"/></svg>25%</li>
+            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-current" width="50" height="20"/><rect class="fill-saved" x="50" width="50" height="20"/></svg>50%</li>
+            <li><svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><rect class="fill-saved" width="100" height="20"/></svg>100%</li>
+          </ul>
+        </li>
+      </ol>
+    </section>
+
+    <section class="wrap part" id="proof">
+      <div class="part-head">
+        <h2 class="title">Twenty perfect answers are not proof.</h2>
+        <p class="lead">A short run of good answers can be luck. InferMizer works out how low the real pass rate could plausibly be, and holds that number to the target.</p>
+      </div>
+      <div class="panel proof">
+        <form class="proof-controls panel-body" id="proofForm">
+          <label for="checks">Answers checked <output id="checksValue" for="checks"></output></label>
+          <input type="range" id="checks" min="10" max="200" step="1" value="20">
+          <label for="failures">Of those, failed <output id="failuresValue" for="failures"></output></label>
+          <input type="range" id="failures" min="0" max="20" step="1" value="0">
+          <dl class="proof-figures">
+            <div><dt>Measured pass rate</dt><dd class="figure" id="proofRate"></dd></div>
+            <div><dt>Supported by the evidence</dt><dd class="figure" id="proofBound"></dd></div>
+          </dl>
+          <div aria-live="polite">
+            <span class="badge" id="proofBadge"></span>
+            <p id="proofText"></p>
+          </div>
+        </form>
+        <figure class="panel-body">
+          <figcaption class="note small">Lowest pass rate the evidence supports, as you check more answers at the same measured rate</figcaption>
+          <div class="bound-chart" id="proofChart"></div>
+        </figure>
+      </div>
+    </section>
+
+    <section class="wrap part" id="savings">
+      <div class="part-head">
+        <h2 class="title">Estimate your own saving</h2>
+        <p class="lead">Start with your bill. The numbers here are examples, so replace them with yours.</p>
+      </div>
+      <div class="panel savings">
+        <form class="savings-form panel-body" id="savingsForm">
+          <label for="requests">Requests a month</label>
+          <input type="number" id="requests" min="0" max="100000000" step="any" value="200000" inputmode="numeric">
+          <label for="priceCurrent">Cost of 1,000 requests, current model (USD)</label>
+          <input type="number" id="priceCurrent" min="0" max="10000" step="any" value="14.50" inputmode="decimal">
+          <label for="priceSmaller">Cost of 1,000 requests, smaller model (USD)</label>
+          <input type="number" id="priceSmaller" min="0" max="10000" step="any" value="1.20" inputmode="decimal">
+          <label for="share">Requests in tasks that qualify <output id="shareValue" for="share"></output></label>
+          <input type="range" id="share" min="0" max="100" step="5" value="40">
+        </form>
+        <div class="panel-body savings-result">
+          <div aria-live="polite">
+            <p id="savingsLabel"></p>
+            <p class="savings-total" id="savingsTotal"></p>
+          </div>
+          <div>
+            <div class="cut" id="savingsCut" aria-hidden="true"></div>
+            <p class="cut-legend"><span id="savingsKept"></span><strong id="savingsSaved"></strong></p>
+          </div>
+          <p class="note small">This assumes every request costs the average and that volume stays the same. It leaves out the cost of checking answers. The workspace works out the qualifying share from your own evidence.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap part limits" id="limits">
+      <h2 class="title">What it does not promise</h2>
+      <dl>
+        <div><dt class="heading">A biased sample stays biased</dt><dd>If you only check easy answers, the result will look too good. Pick answers at random from real work.</dd></div>
+        <div><dt class="heading">Similar checks count for less</dt><dd>The maths assumes each check is independent. Twenty versions of one question are not twenty pieces of evidence.</dd></div>
+        <div><dt class="heading">Ready does not mean identical</dt><dd>A smaller model can meet the target and still make mistakes the larger one would not. Read the failures before you switch.</dd></div>
+        <div><dt class="heading">It never switches models for you</dt><dd>InferMizer only gives advice. Requests go where you, or the gateway you use, send them.</dd></div>
+        <div><dt class="heading">Your usage file stays with you</dt><dd>All calculations run in this browser. The site has no server for your data, and its security policy blocks the page from sending any.</dd></div>
+      </dl>
+    </section>
   </main>
+
+  <footer class="closing dark">
+    <div class="wrap">
+      <div class="closing-call">
+        <h2 class="title">Start with one task your team repeats every day.</h2>
+        <a class="button primary" href="app.html">Open the workspace</a>
+      </div>
+      <div class="closing-foot">
+        <span class="brand"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</span>
+        <nav aria-label="Footer">
+          <a href="app.html">Workspace</a>
+          <a href="compare.html">Compare answers</a>
+          <a href="https://github.com/PDGamerSG/InferMizer">Source on GitHub</a>
+        </nav>
+      </div>
+    </div>
+  </footer>
+
+  <script src="src/engine.js"></script>
+  <script src="src/policy.js"></script>
+  <script src="src/sample.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/landing-math.js"></script>
+  <script src="src/landing.js"></script>
 </body>
 </html>
