@@ -6,9 +6,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const { Client } = require('pg');
+const { missing, start, until, stop } = require('./support');
 const { migrate, createTenant, setMember } = require('../migrate');
 const { connect } = require('../database');
 const { store } = require('../store');
@@ -20,26 +21,7 @@ const { connectGraph, sync, graphQueries } = require('../graph');
 const { header, parse, demoCSV } = require('../../src/usage');
 const { analyze } = require('../../src/engine');
 
-const images = { postgres: process.env.TEST_POSTGRES_IMAGE ?? 'postgres:18', neo4j: process.env.TEST_NEO4J_IMAGE ?? 'neo4j:2026-community' };
-const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const missing = spawnSync('docker', ['info'], { stdio: 'ignore' }).status !== 0 && 'Docker is not running, so the storage checks were skipped';
-const names = [], password = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex');
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function start(kind, port, ...options) {
-  const name = 'infermizer-test-' + kind + '-' + randomBytes(4).toString('hex');
-  names.push(name);
-  docker('run', '-d', '--name', name, '-p', '127.0.0.1::' + port, ...options, images[kind]);
-  return Number(docker('port', name, String(port)).split(':').at(-1));
-}
-
-async function until(work) {
-  const end = Date.now() + 90000;
-  for (;;) {
-    try { return await work(); } catch (error) { if (Date.now() > end) throw error; await pause(500); }
-  }
-}
-
+const password = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex');
 const usd = micros => (micros / 1e6).toFixed(6);
 const csv = rows => [header, ...rows.map(r => [r.date, r.employee, r.team, r.task, r.current, r.candidate, r.requests, usd(r.cost), usd(r.candidateCost), r.checked, r.passed, r.critical].join(','))].join('\n');
 const row = (extra = {}) => ({ date: '2026-12-01', employee: 'Asha', team: 'Support', task: 'Reply', current: 'Large', candidate: 'Small',
@@ -74,7 +56,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
     appUrl = `postgres://infermizer_app:${password}@127.0.0.1:${pgPort}/team`;
 
     await t.test('migrations run once and detect changes', async () => {
-      const files = ['001_team_storage.sql', '002_gateway_results.sql'];
+      const files = ['001_team_storage.sql', '002_gateway_results.sql', '003_accounts.sql'];
       assert.deepEqual(await migrate(adminUrl, appUrl), files);
       assert.deepEqual(await migrate(adminUrl, appUrl), []);
       await assert.rejects(migrate(adminUrl, adminUrl), /infermizer_app/);
@@ -187,7 +169,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       assert.deepEqual(log.map(entry => entry.action), ['create tenant', 'import', 'decide', 'decide', 'import']);
       assert.ok(!JSON.stringify(log).includes('Pilot'));
       for (const text of ["UPDATE audit_log SET actor = 'x'", 'DELETE FROM audit_log', 'TRUNCATE audit_log', "UPDATE decisions SET action = 'keep'", 'DELETE FROM decisions',
-        'ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY', "INSERT INTO members (tenant_id, user_id, role) VALUES (current_tenant(), 'x', 'owner')"]) {
+        'ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY', "INSERT INTO tenants (name) VALUES ('x')", "UPDATE members SET user_id = 'x'", "UPDATE sessions SET expires_at = now()", "UPDATE passkeys SET public_key = ''"]) {
         await assert.rejects(database.withTenant(team.tenant, client => client.query(text)), { code: '42501' }, text);
       }
     });
@@ -367,6 +349,6 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
   } finally {
     await graph?.close();
     await database?.close();
-    for (const name of names) try { docker('rm', '-f', '-v', name); } catch { /* It never started. */ }
+    stop();
   }
 });

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { Client } = require('pg');
+const { invite, lockOut } = require('./accounts');
 
 const folder = path.join(__dirname, 'migrations');
 const role = 'infermizer_app';
@@ -74,4 +75,16 @@ const setMember = (adminUrl, tenant, user, level) => asOwner(adminUrl, tenant, a
   await client.query("INSERT INTO audit_log (tenant_id, actor, action, detail) VALUES ($1, 'database owner', 'set member', $2)", [tenant, { user, role: level }]);
 });
 
-module.exports = { migrate, createTenant, setMember };
+/** A sign-in link for a member, made by whoever runs the database. It also replaces lost passkeys. */
+async function inviteMember(adminUrl, tenant, user) {
+  let link;
+  await asOwner(adminUrl, tenant, async client => {
+    if (!(await client.query('SELECT 1 FROM members WHERE tenant_id = $1 AND user_id = $2', [tenant, user])).rowCount) throw new Error('This person is not a member');
+    await lockOut(client, tenant, user);
+    link = await invite(client, tenant, user, 'database owner');
+    await client.query("INSERT INTO audit_log (tenant_id, actor, action, detail) VALUES ($1, 'database owner', 'reset access', $2)", [tenant, { user }]);
+  });
+  return link;
+}
+
+module.exports = { migrate, createTenant, setMember, inviteMember };

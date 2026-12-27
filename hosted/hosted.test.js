@@ -41,6 +41,14 @@ test('the limits apply per address and in total, and end after a minute', () => 
   assert.equal(allow('a'), true);
 });
 
+test('all addresses of one IPv6 network share a limit', () => {
+  const { network } = require('./limiter');
+  for (const same of [['2001:db8:1:2::1', '2001:0db8:1:2:ffff:1:2:3', '2001:DB8:1:2::'], ['::1', '0:0:0:0::9'], ['10.0.0.1', '::ffff:10.0.0.1'], ['2001:db8::1', '2001:db8:0:0:5::']]) assert.equal(new Set(same.map(network)).size, 1, same[0]);
+  assert.notEqual(network('2001:db8:1:2::1'), network('2001:db8:1:3::1'));
+  const allow = limiter(Infinity, 2, () => 0);
+  assert.deepEqual(['2001:db8::1', '2001:db8::2', '2001:db8::3', '2001:db9::1'].map(allow), [true, true, false, true]);
+});
+
 test('requests that no program expects do not stop the demo', { timeout: 20000 }, async () => {
   const app = await createServer(), port = await app.listen();
   try {

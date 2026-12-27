@@ -29,8 +29,9 @@ const InferSample = (() => {
       for (let day = 0; day < days; day++) {
         const date = new Date(end - (days - 1 - day) * 86400000);
         const weekend = date.getUTCDay() % 6 === 0;
-        const requests = Math.max(1, Math.round(volume * (weekend ? 0.15 : 0.85 + random() * 0.3)));
         const checked = share(checks, day), failures = checks - passes;
+        // Nobody can check more answers than were given.
+        const requests = Math.max(1, checked, Math.round(volume * (weekend ? 0.15 : 0.85 + random() * 0.3)));
         const failed = task === falling ? (day >= days - failures ? 1 : 0) : share(failures, day);
         list.push({ date: date.toISOString().slice(0, 10), employee, team, task, current, candidate, requests,
           cost: requests * price, candidateCost: requests * cheaper, checked,

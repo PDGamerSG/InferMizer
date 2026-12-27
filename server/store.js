@@ -95,12 +95,21 @@ function store(database, { tenant, actor, key }) {
     return rows;
   }
 
+  /** All stored usage in the form of the dashboard's records, for the workspace page. */
+  const records = () => inside('viewer', async client => (await usage(client)).map(({ workload, ...row }) => row));
+
   /** The dashboard's own calculation, with the stored ID of each workload added. */
   const recommendations = (options = {}) => inside('viewer', async client => {
     const rows = await usage(client);
     const ids = new Map(rows.map(row => [JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]), row.workload]));
     const result = analyze(rows, options);
-    for (const item of result.workloads) item.id = ids.get(item.key);
+    const { rows: latest } = await client.query(`SELECT DISTINCT ON (workload_id) workload_id AS id, action, override_reason AS reason, actor, created_at AS at
+      FROM decisions ORDER BY workload_id, id DESC`);
+    const decided = new Map(latest.map(({ id, ...decision }) => [id, decision]));
+    for (const item of result.workloads) {
+      item.id = ids.get(item.key);
+      item.decision = decided.get(item.id) ?? null;
+    }
     return result;
   });
 
@@ -170,7 +179,7 @@ function store(database, { tenant, actor, key }) {
     await audit(client, 'set fallback', { model, fallback: fallback || null });
   });
 
-  return { tenant, inside, audit, importCSV, recommendations, decide, erase, retain, setTraits, setFallback };
+  return { tenant, inside, audit, importCSV, records, recommendations, decide, erase, retain, setTraits, setFallback };
 }
 
 module.exports = { store };

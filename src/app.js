@@ -226,7 +226,7 @@
   }
 
   // Replace the data in one step. Filters reset because people and dates can differ.
-  function load(next, label, sample) {
+  function load(next, label, sample, note = 'The file stays on this device.') {
     rows = next;
     drift = InferDrift.detectAll(rows);
     analyzed = swept = '';
@@ -234,7 +234,7 @@
     resetList();
     const dates = rows.map(r => r.date).sort(), days = day(dates[0]) + (dates[0] === dates.at(-1) ? '' : ' to ' + day(dates.at(-1)));
     $('source').replaceChildren(make('strong', {}, label), make('span', {}, sample ? 'Invented people and prices. Open your own file, or drop it on this page.'
-      : plural(rows.length, 'daily record') + ', ' + days + '. The file stays on this device.'));
+      : plural(rows.length, 'daily record') + ', ' + days + '. ' + note));
     $('source').classList.toggle('sample', sample);
     $('sample').hidden = sample;
     $('problem').hidden = true;
@@ -339,5 +339,7 @@
   });
   $('skip').addEventListener('click', event => { event.preventDefault(); headingOf(route.view).focus(); });
   addEventListener('hashchange', () => navigate());
-  loadSample();
+  // The team server adds this script. Everywhere else the page starts with sample data.
+  if (typeof InferTeamData !== 'undefined') InferTeamData.open(load);
+  else loadSample();
 })();

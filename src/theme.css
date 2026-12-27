@@ -150,7 +150,7 @@ details[open] > summary::before { transform: none; }
 .side nav [href$="#workloads"] { --icon: -20px; }
 .side nav [href$="#target"] { --icon: -40px; }
 .side nav [href$="#plan"] { --icon: -60px; }
-.side nav [href$="#people"] { --icon: -80px; }
+.side nav :is([href$="#people"], [href="team.html"]) { --icon: -80px; }
 .side nav [href$="compare.html"] { --icon: -100px; }
 .side nav [href$="pairs.html"] { --icon: -120px; }
 .side nav [href$="judge.html"] { --icon: -140px; }

@@ -4,12 +4,15 @@
   "private": true,
   "description": "Team storage for InferMizer",
   "scripts": {
-    "test": "node --test checks/storage.js"
+    "start": "node web.js",
+    "test": "node --test checks/storage.js checks/web.js"
   },
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "neo4j-driver": "^6.3.2",
     "pg": "^8.23.1"
   }
