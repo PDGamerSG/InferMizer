@@ -1,0 +1,78 @@
+# Demo: from paired answers to a switch decision
+
+This walkthrough scores synthetic paired answers offline, then opens the result in the dashboard. It needs Node.js 22 or later and a browser. There is nothing to install, no server to start and no API key. All demo figures are invented and say nothing about real models.
+
+## 1. Score the pairs
+
+From the repository root:
+
+```sh
+node evaluation/score.js --demo > evaluation.csv
+node evaluation/score.js --demo --report
+```
+
+The first command overwrites any existing `evaluation.csv` in that folder. Git ignores CSV files here. The second prints the paired counts as JSON:
+
+| Task | `passed` / `checked` | `regressions` | `gains` | `bothFail` | `critical` |
+| --- | --- | --- | --- | --- | --- |
+| Ticket routing | 99 / 100 | 1 | 1 | 0 | 0 |
+| Invoice extraction | 90 / 100 | 9 | 0 | 1 | 0 |
+| Account changes | 99 / 100 | 1 | 1 | 0 | 1 |
+
+A regression is a case the current model got right and the candidate got wrong.
+
+## 2. Open the result in the dashboard
+
+Open [app.html](../app.html) directly in a browser. It starts with separate built-in sample data. Choose **Open usage CSV** and select `evaluation.csv`. With the default policy (90% target, 40 checks), expect:
+
+> **1 workload can move to a smaller model**
+> That would have saved $2.00 of $7.50 on 2026-12-01.
+
+| Task | Stage shown | Decision in the export | Why |
+| --- | --- | --- | --- |
+| Ticket routing | Ready | Recommend | The evidence supports a pass rate of at least 94.6%. Saves $2.00. |
+| Invoice extraction | Not ready | Below quality target | The evidence supports only 82.6%. |
+| Account changes | Not ready | Critical failure | One critical miss blocks the switch, despite 99 passes. |
+
+Select a task name to see its explanation. **Download decisions** exports the decision column.
+
+## 3. Test the policy
+
+- Move **Quality target** to 95%. Ticket routing becomes Promising and no workload is ready.
+- Move it to 82%. Invoice extraction becomes Ready and projected savings rise to $4.00, even though it has nine regressions. Agree on the target before looking at savings.
+- Account changes stays blocked at every target.
+
+Select **Reset** to restore the defaults.
+
+## Use your own results
+
+Follow the [input format and labeling rules](../evaluation/README.md#use-local-paired-results), save the pairs as `local-data/pairs.jsonl`, then run:
+
+```sh
+node evaluation/score.js --report < local-data/pairs.jsonl
+node evaluation/score.js < local-data/pairs.jsonl > local-data/evaluation.csv
+```
+
+The scorer compares structured answers with an answer key you supply. It does not call models or grade free-form writing.
+
+## Privacy
+
+- The scorer and dashboard process files locally and send no data.
+- Scorer output omits answers, expected results and example IDs. It still includes employee, team and task labels, as do dashboard exports. Use pseudonyms and keep request text out of labels.
+- `local-data/` is ignored by Git. It is not encrypted or access-controlled.
+- The optional [usage proxy](../proxy/README.md) is different: it sends full requests to OpenAI. This demo does not use it.
+
+## Before a real switch
+
+- "Ready" means the evidence passed a screening rule. It does not show that the candidate matches the current model. The dashboard cannot display regressions, so read the paired report too.
+- Headline savings cover the recorded workload. Expand the what-if planner to include retry costs and evaluation overhead.
+- InferMizer does not route traffic, roll out changes or roll them back. Move a small share of requests yourself, keep the current model as the fallback and continue checking answers.
+- Re-evaluate on representative examples after any change to the task, model version, prompt or tools.
+
+## Automated checks
+
+```sh
+node --test evaluation/score.test.js
+```
+
+The [tests](../evaluation/score.test.js) cover the counts in step 1 and confirm that the default policy recommends only ticket routing, with $2.00 in savings. They do not exercise the browser interface.

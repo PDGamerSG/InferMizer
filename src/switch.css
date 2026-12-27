@@ -1,0 +1,54 @@
+/* Styles for src/switch.js. It fits the width of its container, not of the window. */
+.switch { container: switch / inline-size; }
+.switch-body, .switch-body > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.switch-body { gap: 2.25rem; }
+.switch .heading + .note { margin-top: -.75rem; }
+.switch-body > section + section { padding-top: 1.75rem; border-top: 1px solid var(--line); }
+
+.switch-wait { padding: .85rem 1rem; border-radius: var(--radius-small); background: var(--promising-soft); }
+.switch-wait strong { color: var(--promising); }
+.switch-models { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; font-size: .9375rem; }
+.switch-models > span, .switch legend > span { display: inline-flex; align-items: baseline; gap: .5rem; color: var(--quiet); }
+.switch-models strong, .switch legend strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.switch-key { flex: none; width: .75rem; height: .75rem; background: var(--current); }
+.switch-key.candidate { background: var(--saved); }
+
+.switch-bar { height: 1.25rem; background: var(--current); }
+/* Purple is close to the dark ground, so an outline marks the full length there. */
+.dark .switch-bar { outline: 1px solid var(--field); }
+.switch-bar i { display: block; height: 100%; background: var(--saved); }
+.switch-plan { list-style: none; padding: 0; border-bottom: 1px solid var(--line); }
+.switch-plan li { display: grid; grid-template-columns: 4rem minmax(0, 1fr); align-items: center; gap: .5rem .75rem; padding-block: .85rem; border-top: 1px solid var(--line); }
+.switch-share strong { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.03em; }
+.switch-share span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.switch-plan dl { grid-column: 1 / -1; display: grid; grid-template-columns: 5fr 4fr 3fr; gap: .75rem; }
+.switch-plan dl > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.switch-plan dd { font-weight: 600; }
+.switch-plan dt { color: var(--quiet); font-size: .875rem; line-height: 1.35; }
+
+.switch-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(4rem, 1fr)); }
+.segments.switch-choice > button { min-height: 2.75rem; }
+.switch fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.switch legend { padding: 0; margin-bottom: .35rem; }
+.switch-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.switch-fields label { display: grid; gap: .2rem; font-size: .875rem; color: var(--quiet); }
+.switch-fields input { width: 100%; min-width: 0; font-size: 1rem; }
+.switch-fields input[aria-invalid=true] { border-color: var(--stop); background: var(--stop-soft); }
+.switch-problem { display: grid; margin-top: .4rem; color: var(--stop); font-size: .9375rem; font-weight: 500; }
+.switch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.switch-sample { font-size: .9375rem; font-weight: 600; color: var(--promising); }
+
+.switch-result { display: grid; justify-items: start; align-content: start; gap: .5rem; padding: 1.1rem; border-radius: var(--radius-small); }
+.switch-result h4 { margin: 0; font-size: 1.375rem; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
+.switch-result .badge + h4 { margin-top: .35rem; }
+.switch-done { color: #fff; background: var(--ready); }
+.switch-after { width: 100%; margin-block: .5rem; }
+.switch-after p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .5rem; margin-top: .4rem; font-size: .875rem; }
+
+@container switch (min-width: 25rem) {
+  .switch-plan li { grid-template-columns: 4.75rem minmax(0, 1fr); }
+  .switch-plan dl { grid-column: 2; }
+  .switch-share { align-self: start; }
+  .switch-share strong { font-size: 1.625rem; line-height: 1.25rem; }
+  .switch-result { padding: 1.4rem; }
+}
