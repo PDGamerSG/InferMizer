@@ -28,8 +28,8 @@ const InferDetails = (() => {
         make('button', { class: 'button', type: 'button', onclick: () => save(name, text(), 'text/markdown') }, 'Download report')), status);
   }
 
-  const head = (title, onclose, ...children) => make('header', { class: 'panel-head' },
-    make('div', {}, make('h2', { class: 'heading', id: 'detailsTitle', tabindex: -1 }, title), ...children),
+  const head = (title, onclose) => make('header', { class: 'panel-head' },
+    make('h2', { class: 'heading', id: 'detailsTitle', tabindex: -1 }, title),
     make('button', { class: 'button close', type: 'button', onclick: onclose }, 'Close'));
 
   /**
@@ -39,9 +39,10 @@ const InferDetails = (() => {
   function view(entry, { rows, options, days, onclose }) {
     const { item, proof, change, falling } = entry, { limits } = options;
     const plan = InferSwitch.view({ item, days, drift: change.status });
-    return [head(item.task, onclose, make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '.')),
+    return [head(item.task, onclose),
       make('div', { class: 'panel-body' },
-        make('div', { class: 'verdict' }, make('p', {}, make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [' ', make('span', { class: 'falling' }, 'Quality falling')] : [])),
+        make('div', { class: 'verdict' }, make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '.'),
+          make('p', {}, make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [' ', make('span', { class: 'falling' }, 'Quality falling')] : [])),
           make('p', { class: 'heading' }, verdict(entry))),
         InferCharts.evidence(item, limits)),
       make('dl', { class: 'stats' },

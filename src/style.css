@@ -3,7 +3,8 @@ h3 { font-size: 1rem; line-height: 1.4; font-weight: 600; }
 .count { margin-left: .4rem; color: var(--quiet); font-size: .875rem; font-weight: 500; }
 .view, .data, .filters, .work footer { overflow-wrap: anywhere; }
 h1:focus, #detailsTitle:focus { outline: none; }
-#detailsTitle { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.025em; }
+/* The header stays in place, so a long name must not fill the panel. */
+#detailsTitle { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 1.5rem; line-height: 1.2; letter-spacing: -.025em; }
 
 /* Which file is open, and the filters that apply to every view. */
 .data { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
@@ -89,7 +90,7 @@ tbody tr.selected { background: var(--current-soft); }
 .stage .falling { display: block; margin-top: .15rem; padding-left: .2rem; }
 .empty { display: grid; justify-items: start; gap: 1rem; padding: 2rem 1.25rem; }
 .more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .85rem; min-height: 2.75rem; }
-@container (max-width: 56rem) { .models { display: none; } .evidence { width: 9rem; } }
+@container (max-width: 56rem) { .models { display: none; } .evidence { width: 10.5rem; } }
 @container (max-width: 40rem) {
   table, tbody { display: block; }
   thead { display: block; background: var(--tint); }
@@ -109,7 +110,7 @@ tbody tr.selected { background: var(--current-soft); }
 /* One workload: beside the list when both fit, otherwise over the page. */
 .details { width: min(38rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); margin: auto; padding: 0; color: var(--ink); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
 .details::backdrop { background: rgb(15 47 41 / .55); }
-.details .panel-head { position: sticky; top: 0; z-index: 1; flex-wrap: nowrap; align-items: start; }
+.details .panel-head { position: sticky; top: 0; z-index: 1; flex-wrap: nowrap; }
 .details .close { flex: none; }
 .details .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line); }
 .details .stats > * { padding: .75rem 1rem; }
