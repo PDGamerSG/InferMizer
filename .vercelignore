@@ -1,0 +1,6 @@
+proxy/
+test/
+README.md
+package.json
+.env*
+.git
