@@ -15,7 +15,7 @@ Setup, with DATABASE_ADMIN_URL and DATABASE_URL:
   migrate                                   Create or update the tables
   tenant --name NAME --owner USER           Create a tenant and print its ID
   member --user USER --role ROLE            Add a member (owner, admin or viewer)
-  invite --user USER                        Print a sign-in link. Replaces the passkeys of this member
+  invite --user USER                        Print a private link. Signs out the devices of this member
 
 Daily work, with DATABASE_URL:
   import FILE                               Import a usage CSV

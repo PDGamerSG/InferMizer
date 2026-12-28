@@ -2,7 +2,7 @@
 
 InferMizer runs in a browser and needs no database. This optional part lets a company keep usage and decisions for several teams in Postgres, for example on [Neon](https://neon.com). A Neo4j graph can be added to find related work.
 
-People use it on a web page and sign in with a passkey. A trusted operator sets it up on the command line.
+People use it on a web page. It opens without a sign-in form and shows sample data. Members open a private link once, and their device then shows the team's data. A trusted operator sets it up on the command line.
 
 **Protect the database address.** Anyone who has it can act as any tenant and any member, because the command line does not ask who you are. The separation of tenants protects against mistakes in code, not against someone who holds that address.
 
@@ -19,7 +19,7 @@ node server/setup.js --company "Example company" --owner you --origin https://te
 ```
 
 3. Start the web server with the settings that it saved in `local-data/team.env`, or paste them into your host. [render.yaml](render.yaml) describes the server for Render.
-4. Open the sign-in link and create your passkey.
+4. Open your private link. This device then stays signed in.
 
 The free plans of Neon and Render are enough for a trial. The free Render server sleeps after 15 minutes without a visitor and needs about a minute to wake up.
 
@@ -61,7 +61,7 @@ node cli.js invite --user you
 npm start
 ```
 
-`invite` prints a link for the first owner. The owner invites everybody else on the page. The server also needs `DATABASE_URL` and `INFERMIZER_PSEUDONYM_KEY`, and never `DATABASE_ADMIN_URL`. To try it on your own computer, use `http://localhost:8795` as the address.
+`invite` prints a private link for the first owner. The owner invites everybody else on the page. The server also needs `DATABASE_URL` and `INFERMIZER_PSEUDONYM_KEY`, and never `DATABASE_ADMIN_URL`. To try it on your own computer, use `http://localhost:8795` as the address.
 
 | Role | Can do |
 | --- | --- |
@@ -69,13 +69,14 @@ npm start
 | Admin | Also import usage, record decisions and see the member list |
 | Owner | Also invite, change and remove members, and read the activity log |
 
-- **Passkeys only:** people sign in with a fingerprint, a face or the PIN of their device. No password and no e-mail address is stored.
-- **Links:** each works once, for 48 hours. Whoever opens it first becomes that member, so send it in a private message.
-- **Lost device:** an owner creates a new link. The old passkey and every open session of that person end at once. If the only owner loses the device, run `invite` again.
-- **Sessions:** they end after 12 hours, or after 2 hours without use. A changed role or a removed member takes effect with the next request.
+- **No sign-in form:** the address opens the workspace with sample data for everybody. Team data appears only on a member's device. There is no user name to type and no password.
+- **Links:** each works once, for 48 hours. Whoever uses it first becomes that member, so send it in a private message.
+- **More devices:** "Add a device" on the team page makes a link for another device of the same person. It works once, for 15 minutes.
+- **Lost device:** an owner creates a new link. All devices of that person are signed out at once. If the only owner loses every device, run `invite` again.
+- **Signed-in devices:** they stay signed in for a year, or until 90 days pass without use. Anyone who can use the unlocked device can see the team's data, so lock your screen and use "Sign out" on a shared computer. A changed role or a removed member takes effect with the next request.
 - **Workspace:** the page opens the usual [workspace](../app.html) with the stored data. People appear as codes.
 
-Settings: `PORT` (8795), `HOST` (127.0.0.1) and `INFERMIZER_ADDRESS_HEADER`, the header in which your proxy names the visitor: `cf-connecting-ip` behind Cloudflare or on Render, or `x-forwarded-for` behind a single proxy that adds the address at the end. It is needed to limit floods per visitor. Leave it out without a proxy. The server speaks plain HTTP, so put a proxy with HTTPS in front of it. Run one process only: a sign-in must finish on the process that began it.
+Settings: `PORT` (8795), `HOST` (127.0.0.1) and `INFERMIZER_ADDRESS_HEADER`, the header in which your proxy names the visitor: `cf-connecting-ip` behind Cloudflare or on Render, or `x-forwarded-for` behind a single proxy that adds the address at the end. It is needed to limit floods per visitor. Leave it out without a proxy. The server speaks plain HTTP, so put a proxy with HTTPS in front of it. Each process counts requests for itself, so several processes allow more requests per visitor.
 
 ## Use it
 
@@ -134,7 +135,7 @@ Changes wait in Postgres until Neo4j has saved them. If Neo4j is not available, 
 
 ## Privacy
 
-- Stored for sign-in: the names of members, public keys, and hashes of links and sessions.
+- Stored for access: the names of members, and hashes of links and sessions.
 - Stored: pseudonyms, team, task and model names, daily totals, decisions, gateway results and an audit log. Gateway results hold no people, not even a pseudonym. Not stored: employee labels, prompts and answers. Do not put personal details into team or task names or into reasons.
 - A pseudonym is still personal data, because someone with the key can link it to a person.
 - The graph holds no employee, not even a pseudonym.
@@ -158,10 +159,8 @@ The tests start Postgres 18 and Neo4j in temporary containers named `infermizer-
 
 ## Limits
 
-- Each member has one passkey. Apple, Google and most password managers copy it to the person's other devices. A second, separate passkey is not possible yet.
-- There is no sign-in through a company account (OpenID Connect or SAML) yet.
-- The sign-in was tested in Chromium with a virtual device, not yet with Safari, Firefox or a real fingerprint reader.
-- Tested with local databases. Not yet tested on Neon, on Aura or through Neon's connection pooler.
+- A private link is the only proof of who somebody is. There is no second check, and no sign-in through a company account (OpenID Connect or SAML) yet.
+- The setup and the web server were tried on Neon through its connection pooler. All other tests use local databases. Aura is not tested yet.
 - An import has at most 50,000 rows and 8 MiB.
 - If the pseudonym key is changed, existing people no longer match new imports or erasure requests.
 - One tenant's graph is rebuilt in a single transaction, which needs memory. 5,000 workloads took about 2 seconds on a laptop.

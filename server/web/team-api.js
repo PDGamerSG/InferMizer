@@ -10,13 +10,6 @@ const InferTeamAPI = (() => {
     return value;
   }
 
-  // The browser explains a failed passkey in technical words.
-  function reason(error) {
-    if (error.status) return error.message;
-    if (error.name === 'NotAllowedError') return 'No passkey was used. Try again, or ask an owner for a new link';
-    if (error.name === 'InvalidStateError') return 'This device has a passkey for you already. Sign in with it';
-    if (['NotSupportedError', 'SecurityError', 'AbortError'].includes(error.name)) return 'This browser could not use a passkey here. Try another browser or device';
-    return error.message;
-  }
+  const reason = error => error.message;
   return { call, reason };
 })();

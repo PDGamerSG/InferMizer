@@ -56,7 +56,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
     appUrl = `postgres://infermizer_app:${password}@127.0.0.1:${pgPort}/team`;
 
     await t.test('migrations run once and detect changes', async () => {
-      const files = ['001_team_storage.sql', '002_gateway_results.sql', '003_accounts.sql'];
+      const files = ['001_team_storage.sql', '002_gateway_results.sql', '003_accounts.sql', '004_no_passkeys.sql'];
       assert.deepEqual(await migrate(adminUrl, appUrl), files);
       assert.deepEqual(await migrate(adminUrl, appUrl), []);
       await assert.rejects(migrate(adminUrl, adminUrl), /infermizer_app/);
@@ -169,7 +169,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       assert.deepEqual(log.map(entry => entry.action), ['create tenant', 'import', 'decide', 'decide', 'import']);
       assert.ok(!JSON.stringify(log).includes('Pilot'));
       for (const text of ["UPDATE audit_log SET actor = 'x'", 'DELETE FROM audit_log', 'TRUNCATE audit_log', "UPDATE decisions SET action = 'keep'", 'DELETE FROM decisions',
-        'ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY', "INSERT INTO tenants (name) VALUES ('x')", "UPDATE members SET user_id = 'x'", "UPDATE sessions SET expires_at = now()", "UPDATE passkeys SET public_key = ''"]) {
+        'ALTER TABLE audit_log DISABLE ROW LEVEL SECURITY', "INSERT INTO tenants (name) VALUES ('x')", "UPDATE members SET user_id = 'x'", "UPDATE sessions SET expires_at = now()"]) {
         await assert.rejects(database.withTenant(team.tenant, client => client.query(text)), { code: '42501' }, text);
       }
     });

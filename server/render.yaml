@@ -18,7 +18,7 @@ services:
         value: 0.0.0.0
       - key: INFERMIZER_ADDRESS_HEADER
         value: cf-connecting-ip
-      # The final address of the page, with https. Passkeys work only on this address.
+      # The address of the page, with https.
       - key: INFERMIZER_WEB_ORIGIN
         sync: false
       - key: DATABASE_URL

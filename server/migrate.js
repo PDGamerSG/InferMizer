@@ -75,7 +75,7 @@ const setMember = (adminUrl, tenant, user, level) => asOwner(adminUrl, tenant, a
   await client.query("INSERT INTO audit_log (tenant_id, actor, action, detail) VALUES ($1, 'database owner', 'set member', $2)", [tenant, { user, role: level }]);
 });
 
-/** A sign-in link for a member, made by whoever runs the database. It also replaces lost passkeys. */
+/** A private link for a member, made by whoever runs the database. It signs out the devices of this member. */
 async function inviteMember(adminUrl, tenant, user) {
   let link;
   await asOwner(adminUrl, tenant, async client => {

@@ -1,19 +1,16 @@
 'use strict';
 
 const { createHash, randomBytes } = require('node:crypto');
-const { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } = require('@simplewebauthn/server');
 const { uuid } = require('./database');
 
 const hash = token => createHash('sha256').update(token).digest('hex');
 const secret = () => randomBytes(32).toString('base64url');
-const bytes = id => Buffer.from(id.replaceAll('-', ''), 'hex');
-const text = part => part.toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
 const roles = ['viewer', 'admin', 'owner'];
-const algorithms = [-8, -7, -257]; // Ed25519, ES256 and RS256. Every common device has one of them.
-const limits = { invite: '48 hours', session: '12 hours', idle: '2 hours', challenge: 5 * 60e3, waiting: 10000 };
+// A device stays signed in, so that nobody needs a password.
+const limits = { invite: '48 hours', device: '15 minutes', session: '365 days', idle: '90 days' };
 
-// Every reason for a failed sign-in looks the same from outside.
-class SignIn extends Error { constructor(message = 'This passkey is not known here') { super(message); } }
+// Every reason for a refused link looks the same from outside.
+class SignIn extends Error { constructor() { super('This link is not valid any more. Ask an owner for a new one'); } }
 
 /** A link's or cookie's value: the tenant and a random secret. */
 function split(value) {
@@ -32,39 +29,24 @@ const level = role => { if (!roles.includes(role)) throw new Error('Choose the r
 // So they always name the tenant.
 
 /** One new link for a member. Older unused links stop working. */
-async function invite(client, tenant, user, by) {
+async function invite(client, tenant, user, by, time = limits.invite) {
   const token = secret();
   await client.query('DELETE FROM invites WHERE tenant_id = $1 AND user_id = $2', [tenant, user]);
-  await client.query(`INSERT INTO invites (tenant_id, token_hash, user_id, created_by, expires_at) VALUES ($1, $2, $3, $4, now() + interval '${limits.invite}')`, [tenant, hash(token), user, by]);
+  await client.query(`INSERT INTO invites (tenant_id, token_hash, user_id, created_by, expires_at) VALUES ($1, $2, $3, $4, now() + interval '${time}')`, [tenant, hash(token), user, by]);
   return tenant + '.' + token;
 }
 /**
- * For a lost device: its passkeys and every open session end at once. The first line makes two
+ * For a lost device: every device of this person is signed out at once. The first line makes two
  * resets wait for each other. Links go first: that waits for somebody who is using one right
- * now, so their new passkey is seen and deleted as well.
+ * now, so their new session is seen and deleted as well.
  */
 async function lockOut(client, tenant, user) {
   await client.query('SELECT 1 FROM members WHERE tenant_id = $1 AND user_id = $2 FOR NO KEY UPDATE', [tenant, user]);
-  for (const table of ['invites', 'passkeys', 'sessions']) await client.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND user_id = $2`, [tenant, user]);
+  for (const table of ['invites', 'sessions']) await client.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND user_id = $2`, [tenant, user]);
 }
 
-function accounts(database, { origin, now = Date.now }) {
-  const rpID = new URL(origin).hostname, rpName = 'InferMizer';
-  const waiting = new Map(); // Challenges that were sent out. Each can be used once.
+function accounts(database) {
   const audit = (client, tenant, actor, action, detail = {}) => client.query('INSERT INTO audit_log (tenant_id, actor, action, detail) VALUES ($1, $2, $3, $4)', [tenant, actor, action, detail]);
-
-  function remember(challenge, purpose) {
-    for (const [id, item] of waiting) { if (item.until > now() && waiting.size < limits.waiting) break; waiting.delete(id); }
-    const id = secret();
-    waiting.set(id, { challenge, purpose, until: now() + limits.challenge });
-    return id;
-  }
-  function recall(id, purpose) {
-    const item = waiting.get(id);
-    waiting.delete(id);
-    if (!item || item.until <= now() || item.purpose !== purpose) throw new SignIn('This took too long. Try again');
-    return item.challenge;
-  }
 
   async function open(client, tenant, user, action) {
     const token = secret();
@@ -74,53 +56,33 @@ function accounts(database, { origin, now = Date.now }) {
     return tenant + '.' + token;
   }
 
-  const findInvite = async (client, token) => (await client.query(`SELECT i.user_id AS user, m.handle, t.name AS tenant FROM invites i JOIN members m ON m.user_id = i.user_id, tenants t
+  const findInvite = async (client, token) => (await client.query(`SELECT i.user_id AS user, t.name AS tenant FROM invites i JOIN members m ON m.user_id = i.user_id, tenants t
     WHERE i.token_hash = $1 AND i.expires_at > now()`, [hash(token)])).rows[0];
-  const expired = () => new SignIn('This link is not valid any more. Ask an owner for a new one');
-
-  async function joinOptions(link) {
-    const { tenant, token } = split(link) ?? (() => { throw expired(); })();
-    const found = await database.withTenant(tenant, client => findInvite(client, token));
-    if (!found) throw expired();
-    const options = await generateRegistrationOptions({ rpName, rpID, userName: found.user + ' at ' + found.tenant, userDisplayName: found.user, userID: new Uint8Array(Buffer.concat([bytes(tenant), bytes(found.handle)])),
-      attestationType: 'none', supportedAlgorithmIDs: algorithms, authenticatorSelection: { residentKey: 'required', userVerification: 'required' } });
-    return { options, user: found.user, tenant: found.tenant, challenge: remember(options.challenge, 'join ' + hash(token)) };
+  async function invited(link) {
+    const value = split(link), found = value && await database.withTenant(value.tenant, client => findInvite(client, value.token));
+    if (!found) throw new SignIn();
+    return { user: found.user, company: found.tenant };
   }
 
-  async function join(link, response, challenge) {
-    const { tenant, token } = split(link) ?? (() => { throw expired(); })();
-    const expectedChallenge = recall(challenge, 'join ' + hash(token));
-    const { verified, registrationInfo } = await verifyRegistrationResponse({ response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, supportedAlgorithmIDs: algorithms, requireUserVerification: true }).catch(() => ({}));
-    if (!verified) throw new SignIn('The passkey could not be checked. Try again');
-    const { id, publicKey, counter, transports = [] } = registrationInfo.credential;
-    return database.withTenant(tenant, async client => {
+  async function join(link) {
+    const value = split(link);
+    if (!value) throw new SignIn();
+    return database.withTenant(value.tenant, async client => {
       // Deleting the link first makes it work once, also when two people use it at the same moment.
-      const { rows: [used] } = await client.query('DELETE FROM invites WHERE token_hash = $1 AND expires_at > now() RETURNING user_id AS user', [hash(token)]);
-      if (!used) throw expired();
-      await client.query('INSERT INTO passkeys (tenant_id, id, user_id, public_key, counter, transports, used_at) VALUES ($1, $2, $3, $4, $5, $6, now())', [tenant, id, used.user, Buffer.from(publicKey), counter, transports]);
-      return open(client, tenant, used.user, 'add passkey');
+      const { rows: [used] } = await client.query('DELETE FROM invites WHERE token_hash = $1 AND expires_at > now() RETURNING user_id AS user', [hash(value.token)]);
+      if (!used) throw new SignIn();
+      return open(client, value.tenant, used.user, 'sign in');
     });
   }
 
-  async function signInOptions() {
-    const options = await generateAuthenticationOptions({ rpID, allowCredentials: [], userVerification: 'required' });
-    return { options, challenge: remember(options.challenge, 'sign in') };
-  }
-
-  async function signIn(response, challenge) {
-    const expectedChallenge = recall(challenge, 'sign in');
-    const owner = Buffer.from(String(response?.response?.userHandle ?? ''), 'base64url');
-    if (owner.length !== 32 || typeof response.id !== 'string') throw new SignIn();
-    const tenant = text(owner.subarray(0, 16)), handle = text(owner.subarray(16));
+  /** A link for one more device of the same person. */
+  async function addDevice({ tenant, user }, cookie) {
     return database.withTenant(tenant, async client => {
-      const { rows: [key] } = await client.query(`SELECT p.id, p.user_id AS user, p.public_key, p.counter, p.transports FROM passkeys p JOIN members m ON m.user_id = p.user_id
-        WHERE p.id = $1 AND m.handle = $2 FOR UPDATE OF p`, [response.id, handle]);
-      if (!key) throw new SignIn();
-      const { verified, authenticationInfo } = await verifyAuthenticationResponse({ response, expectedChallenge, expectedOrigin: origin, expectedRPID: rpID, requireUserVerification: true,
-        credential: { id: key.id, publicKey: new Uint8Array(key.public_key), counter: key.counter, transports: key.transports } }).catch(() => ({}));
-      if (!verified) throw new SignIn();
-      await client.query('UPDATE passkeys SET counter = $2, used_at = now() WHERE id = $1', [key.id, authenticationInfo.newCounter]);
-      return open(client, tenant, key.user, 'sign in');
+      // Waits for a reset of this person, which then has ended the session. So a lost device cannot make a link during it.
+      await client.query('SELECT 1 FROM members WHERE user_id = $1 FOR SHARE', [user]);
+      if (!(await client.query('SELECT 1 FROM sessions WHERE token_hash = $1', [hash(split(cookie).token)])).rowCount) throw new Error('This device was signed out');
+      await audit(client, tenant, user, 'add device');
+      return invite(client, tenant, user, user, limits.device);
     });
   }
 
@@ -142,7 +104,7 @@ function accounts(database, { origin, now = Date.now }) {
     if (value) await database.withTenant(value.tenant, client => client.query('DELETE FROM sessions WHERE token_hash = $1', [hash(value.token)]));
   }
 
-  return { joinOptions, join, signInOptions, signIn, session, signOut };
+  return { invited, join, addDevice, session, signOut };
 }
 
 /** Member management for one signed-in person. `team` is that person's store. */
@@ -163,8 +125,8 @@ function people(team, actor) {
   }
   const endLinksOf = (client, user) => client.query('DELETE FROM invites WHERE created_by = $1', [user]);
   return {
-    list: () => team.inside('admin', async client => (await client.query(`SELECT m.user_id AS user, m.role, (SELECT count(*) FROM passkeys p WHERE p.user_id = m.user_id) AS passkeys,
-        (SELECT max(p.used_at) FROM passkeys p WHERE p.user_id = m.user_id) AS used, (SELECT max(i.expires_at) FROM invites i WHERE i.user_id = m.user_id AND i.expires_at > now()) AS invited
+    list: () => team.inside('admin', async client => (await client.query(`SELECT m.user_id AS user, m.role, (SELECT count(*) FROM sessions s WHERE s.user_id = m.user_id AND s.expires_at > now() AND s.seen_at > now() - interval '${limits.idle}') AS devices,
+        (SELECT max(s.seen_at) FROM sessions s WHERE s.user_id = m.user_id) AS seen, (SELECT max(i.expires_at) FROM invites i WHERE i.user_id = m.user_id AND i.expires_at > now()) AS invited
       FROM members m ORDER BY m.user_id`)).rows),
     add: (user, role) => team.inside('owner', async client => {
       await stillOwner(client);

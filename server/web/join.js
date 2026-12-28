@@ -5,21 +5,21 @@
   history.replaceState(null, '', location.pathname);
   const fail = error => { $('problem').textContent = reason(error) + '.'; $('problem').hidden = false; };
 
-  async function create() {
-    $('create').disabled = true;
+  $('open').addEventListener('click', async () => {
+    $('open').disabled = true;
     $('problem').hidden = true;
-    try {
-      const { options } = await call('join/options', { link });
-      const response = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: options });
-      await call('join', { link, response });
-      location.replace('team.html');
-    } catch (error) { fail(error); $('create').disabled = false; }
-  }
-  $('create').addEventListener('click', create);
+    try { await call('join', { link }); location.replace('team.html'); } catch (error) { fail(error); $('open').disabled = false; }
+  });
   try {
-    const { user, company } = await call('join/options', { link });
+    const { user, company } = await call('invite', { link });
     $('title').textContent = 'Join ' + company;
-    $('lead').textContent = 'You will sign in as ' + user + '. The link works once.';
-    $('create').hidden = false;
-  } catch (error) { $('lead').textContent = 'This link cannot be used.'; fail(error); }
+    $('lead').textContent = 'You are ' + user + ' here. This link works once.';
+    $('open').hidden = false;
+  } catch (error) {
+    // Somebody who opens a used link again on the same device is in already.
+    if (await call('me').catch(() => null)) return location.replace('team.html');
+    $('look').hidden = false;
+    $('lead').textContent = 'This link cannot be used.';
+    fail(error);
+  }
 })();

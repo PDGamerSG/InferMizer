@@ -8,7 +8,7 @@
   let me, items = [], shown = page;
 
   const problem = error => {
-    if (error.status === 401) return leave('You were signed out. Sign in again');
+    if (error.status === 401) return leave('This device was signed out');
     $('done').textContent = '';
     $('problem').textContent = reason(error) + '.';
     $('problem').hidden = false;
@@ -45,10 +45,10 @@
     if (!$('window').open) $('window').showModal();
   }
 
-  function showLink(user, link) {
+  function showLink(user, link, text = 'Send this link to ' + user + ' in a private message. It works once, for 48 hours. It is shown only now. Whoever opens it first can use the page as ' + user + '.') {
     const field = make('input', { readonly: '', value: link, 'aria-label': 'Link for ' + user, onfocus: () => field.select() });
     const copy = make('button', { class: 'button', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(link); copy.textContent = 'Copied'; } catch { field.focus(); } } }, 'Copy the link');
-    ask('Link for ' + user, [make('p', {}, 'Send this link to ' + user + ' in a private message. It works once, for 48 hours. It is shown only now. Whoever opens it first can sign in as ' + user + '.'), field, make('div', { class: 'row' }, copy)]);
+    ask('Link for ' + user, [make('p', {}, text), field, make('div', { class: 'row' }, copy)]);
   }
 
   function decide(item) {
@@ -107,14 +107,14 @@
     $('manageHead').hidden = !owner;
     $('add').hidden = !owner;
     const change = (work, text) => async () => { try { await work(); done(text); await showMembers(); } catch (error) { problem(error); await showMembers().catch(() => {}); } };
-    $('memberRows').replaceChildren(...list.map(({ user, role, passkeys, used, invited }) => {
+    $('memberRows').replaceChildren(...list.map(({ user, role, devices, seen, invited }) => {
       const choice = make('select', { 'aria-label': 'Role of ' + user }, ...roles.map(([value, name]) => make('option', { value }, name)));
       choice.value = role;
       choice.addEventListener('change', () => change(() => call('members/role', { user, role: choice.value }), user + ' is now ' + choice.value + '.')());
       return make('tr', {}, make('th', { scope: 'row' }, user, ...(user === me.user ? [make('small', {}, 'You')] : [])), make('td', {}, owner && user !== me.user ? choice : roles.find(([value]) => value === role)[1]),
-        make('td', {}, passkeys ? when(used) : invited ? 'Link not used yet' : 'No access yet', ...(invited ? [make('small', {}, 'Link ends ' + when(invited))] : [])),
+        make('td', {}, devices ? when(seen) : invited ? 'Link not used yet' : 'No device', ...(invited ? [make('small', {}, 'Link ends ' + when(invited))] : [])),
         ...(owner ? [make('td', {}, user === me.user ? '' : make('div', { class: 'row' },
-          make('button', { class: 'button', type: 'button', 'aria-label': 'New link for ' + user, onclick: () => ask('New link for ' + user + '?', [make('p', {}, passkeys ? 'Use this when a device is lost. ' + user + ' is signed out everywhere at once, and the old passkey stops working.' : 'The earlier link stops working.')], 'Create a new link', async () => {
+          make('button', { class: 'button', type: 'button', 'aria-label': 'New link for ' + user, onclick: () => ask('New link for ' + user + '?', [make('p', {}, devices ? 'Use this when a device is lost. ' + user + ' is signed out on every device at once.' : 'The earlier link stops working.')], 'Create a new link', async () => {
             const { link } = await call('members/reset', { user });
             await showMembers();
             setTimeout(() => showLink(user, link));
@@ -142,17 +142,13 @@
     $('headline').focus();
   }
 
-  $('signIn').addEventListener('click', async () => {
-    $('signIn').disabled = true;
-    $('doorProblem').hidden = true;
+  $('addDevice').addEventListener('click', async () => {
     try {
-      const response = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: await call('sign-in/options', {}) });
-      await call('sign-in', { response });
-      await enter();
-    } catch (error) { $('doorProblem').textContent = reason(error) + '.'; $('doorProblem').hidden = false; }
-    $('signIn').disabled = false;
+      const { link } = await call('devices/add', {});
+      showLink(me.user, link, 'Open this link on your other device within 15 minutes. It works once. Do not send it to anybody else.');
+    } catch (error) { problem(error); }
   });
-  $('signOut').addEventListener('click', async () => { try { await call('sign-out', {}); leave(); } catch (error) { problem(error); } });
+  $('signOut').addEventListener('click', () => ask('Sign out on this device?', [make('p', {}, 'To come back you need a new link, from an owner or from another device of yours.' + (me.role === 'owner' ? ' If you are the only owner, add another device first.' : ''))], 'Sign out', async () => { await call('sign-out', {}); leave(); }));
   $('file').addEventListener('change', async event => {
     const [file] = event.target.files;
     event.target.value = '';

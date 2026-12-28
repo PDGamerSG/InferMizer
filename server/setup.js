@@ -16,8 +16,7 @@ const help = `Usage: node server/setup.js --company NAME --owner NAME --origin A
 
   --company   Name of the company
   --owner     User name of the first owner
-  --origin    Final address of the team page, such as https://team.example.com. Passkeys work only
-              on this address, so a later change means new links for everybody
+  --origin    Address of the team page, such as https://team.example.com
   --out       New file for the settings (default local-data/team.env)
 
 Asks for the direct address of an empty Postgres database with its owner role. That address is not
@@ -80,9 +79,9 @@ async function main(args, { ask = askHidden, print = console.log, clip = process
   print('Settings saved in ' + file + '. Keep a copy in a password manager: without INFERMIZER_PSEUDONYM_KEY, nobody can match people to their codes again.');
   const link = origin + '/join.html#' + await inviteMember(admin, tenant, values.owner);
 
-  for (const [name, value, use] of [['DATABASE_URL', app, 'Paste it as DATABASE_URL in the settings of your web server.'], ['INFERMIZER_PSEUDONYM_KEY', key, 'Paste it as INFERMIZER_PSEUDONYM_KEY.'], ['your sign-in link', link, 'Open it when the server runs. It works once, for 48 hours.']]) {
+  for (const [name, value, use] of [['DATABASE_URL', app, 'Paste it as DATABASE_URL in the settings of your web server.'], ['INFERMIZER_PSEUDONYM_KEY', key, 'Paste it as INFERMIZER_PSEUDONYM_KEY.'], ['your private link', link, 'Open it when the server runs. It works once, for 48 hours.']]) {
     if (!clip(value)) {
-      if (value === link) { fs.appendFileSync(file, "# Sign-in link of the first owner. It works once, for 48 hours.\n# " + link + '\n'); print('The sign-in link is at the end of that file.'); }
+      if (value === link) { fs.appendFileSync(file, "# Private link of the first owner. It works once, for 48 hours.\n# " + link + '\n'); print('The private link is at the end of that file.'); }
       continue;
     }
     await wait('Copied ' + name + '. ' + use + ' Then press Enter. ');

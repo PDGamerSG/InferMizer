@@ -27,8 +27,8 @@ function pages() {
   for (const name of fs.readdirSync(root)) if (name.endsWith('.html') && name !== 'index.html') add('/' + name, path.join(root, name), linked);
   for (const folder of ['src', 'assets']) for (const name of fs.readdirSync(path.join(root, folder))) if (types[path.extname(name)]) add('/' + folder + '/' + name, path.join(root, folder, name));
   for (const name of fs.readdirSync(path.join(__dirname, 'web'))) add('/' + name, path.join(__dirname, 'web', name));
-  add('/passkeys.js', require.resolve('@simplewebauthn/browser').replace(/([\\/]browser[\\/]).*$/, '$1dist/bundle/index.umd.min.js'));
-  files.set('/', files.get('/team.html')).set('/index.html', files.get('/team.html'));
+  // Visitors start in the workspace right away: with sample data, or with the team's data on a member's device.
+  files.set('/', files.get('/app.html')).set('/index.html', files.get('/app.html'));
   return files;
 }
 
@@ -44,16 +44,16 @@ function siteAddress(value) {
 function createServer(database, { origin, key, addressHeader, log = console.error }) {
   if (addressHeader && !addressHeaders.includes(addressHeader)) throw new Error('INFERMIZER_ADDRESS_HEADER must be one of ' + addressHeaders.join(', '));
   origin = siteAddress(origin);
-  const site = new URL(origin), secure = site.protocol === 'https:', files = pages(), login = accounts(database, { origin });
+  const site = new URL(origin), secure = site.protocol === 'https:', files = pages(), login = accounts(database);
   // No total for everybody: one visitor could use it up and lock all others out.
   const every = limiter(Infinity, 600), entry = limiter(Infinity, 60);
-  const names = { session: (secure ? '__Host-' : '') + 'session', challenge: (secure ? '__Host-' : '') + 'challenge' };
+  const cookieName = (secure ? '__Host-' : '') + 'session';
   const headers = {
     'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin', ...(secure && { 'strict-transport-security': 'max-age=31536000' })
   };
-  const cookie = (name, value, seconds) => names[name] + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secure ? '; Secure' : '');
-  const readCookie = (req, name) => (req.headers.cookie ?? '').split(/; */).find(part => part.startsWith(names[name] + '='))?.slice(names[name].length + 1);
+  const cookie = (value, seconds = 365 * 86400) => cookieName + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + seconds + (secure ? '; Secure' : '');
+  const readCookie = req => (req.headers.cookie ?? '').split(/; */).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
 
   function send(req, res, status, value, extra = {}) {
     let body = Buffer.from(JSON.stringify(value));
@@ -76,11 +76,9 @@ function createServer(database, { origin, key, addressHeader, log = console.erro
 
   // Without a session.
   const open = {
-    'POST /api/sign-in/options': async () => { const { options, challenge } = await login.signInOptions(); return { value: options, set: [cookie('challenge', challenge, 300)] }; },
-    'POST /api/sign-in': async req => { const session = await login.signIn((await read(req, 'json')).response, readCookie(req, 'challenge')); return { value: {}, set: [cookie('session', session, 43200), cookie('challenge', '', 0)] }; },
-    'POST /api/join/options': async req => { const { options, user, tenant, challenge } = await login.joinOptions((await read(req, 'json')).link); return { value: { options, user, company: tenant }, set: [cookie('challenge', challenge, 300)] }; },
-    'POST /api/join': async req => { const { link, response } = await read(req, 'json'), session = await login.join(link, response, readCookie(req, 'challenge')); return { value: {}, set: [cookie('session', session, 43200), cookie('challenge', '', 0)] }; },
-    'POST /api/sign-out': async req => { await login.signOut(readCookie(req, 'session')); return { value: {}, set: [cookie('session', '', 0)] }; }
+    'POST /api/invite': async req => ({ value: await login.invited((await read(req, 'json')).link) }),
+    'POST /api/join': async req => ({ value: {}, set: cookie(await login.join((await read(req, 'json')).link)) }),
+    'POST /api/sign-out': async req => { await login.signOut(readCookie(req)); return { value: {}, set: cookie('', 0) }; }
   };
   const link = value => ({ link: origin + '/join.html#' + value });
   const days = url => { const value = url.searchParams.get('days'); if (value === null) return undefined; if (!/^[1-9]\d{0,3}$/.test(value)) throw new Refused('Give a whole number of days', 400); return Number(value); };
@@ -97,6 +95,7 @@ function createServer(database, { origin, key, addressHeader, log = console.erro
     'POST /api/decide': async ({ team, req }) => { const { workload, action, reason } = await read(req, 'json'); if (!['keep', 'test', 'move', 'roll back'].includes(action)) throw new Refused('Choose keep, test, move or roll back', 400); return team.decide(String(workload), action, { reason: reason === undefined ? undefined : String(reason).slice(0, 500) }); },
     'POST /api/members/add': async ({ members, req }) => { const { user, role } = await read(req, 'json'); return link(await members.add(user, role)); },
     'POST /api/members/reset': async ({ members, req }) => link(await members.renew((await read(req, 'json')).user)),
+    'POST /api/devices/add': async ({ me, req }) => link(await login.addDevice(me, readCookie(req))),
     'POST /api/members/role': async ({ members, req }) => { const { user, role } = await read(req, 'json'); await members.setRole(user, role); return {}; },
     'POST /api/members/remove': async ({ members, req }) => { await members.remove((await read(req, 'json')).user); return {}; }
   };
@@ -106,10 +105,10 @@ function createServer(database, { origin, key, addressHeader, log = console.erro
     // Browsers name the sending page in every POST. Only this site may change anything.
     if (req.method !== 'GET' && req.headers.origin !== origin) throw new Refused('Open this site to do that', 403);
     if (!every(address) || (Object.hasOwn(open, route) && !entry(address))) throw new Refused('Too many requests. Wait a minute', 429);
-    if (Object.hasOwn(open, route)) { const { value, set } = await open[route](req); return send(req, res, 200, value, { 'set-cookie': set }); }
+    if (Object.hasOwn(open, route)) { const { value, set } = await open[route](req); return send(req, res, 200, value, set ? { 'set-cookie': set } : {}); }
     if (!Object.hasOwn(signedIn, route)) throw new Refused('Not found', 404);
-    const me = await login.session(readCookie(req, 'session'));
-    if (!me) throw new Refused('Sign in first', 401);
+    const me = await login.session(readCookie(req));
+    if (!me) throw new Refused('Open your private link first', 401);
     const team = store(database, { tenant: me.tenant, actor: me.user, key });
     send(req, res, 200, await signedIn[route]({ me, team, req, url, results: gatewayResults(team), members: people(team, me.user) }));
   }

@@ -14,11 +14,11 @@
   <a class="skip" href="#main">Skip to content</a>
   <main class="door" id="door" hidden>
     <p class="brand"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</p>
-    <h1 class="title" tabindex="-1">Team workspace</h1>
-    <p class="lead">See what your team spends on each model, and which tasks can move to a smaller one.</p>
+    <h1 class="title" tabindex="-1">Your team's page</h1>
+    <p class="lead">Open the private link that an owner of your team sent you. This device then stays signed in, without a password.</p>
     <p class="problem" id="doorProblem" role="alert" hidden></p>
-    <button class="button primary" type="button" id="signIn">Sign in with a passkey</button>
-    <p class="note">New here, or a new device? Ask an owner of your team for a link.</p>
+    <a class="button primary" href="./">Look around with sample data</a>
+    <p class="note">New here, or a lost device? Ask an owner for a link. If you use another device already, create one there with "Add a device".</p>
   </main>
   <div class="shell" id="shell" hidden>
   <header class="side">
@@ -34,7 +34,7 @@
     <p class="side-foot">Your team's data stays on this server.</p>
   </header>
   <main class="work" id="main">
-    <div class="account"><span id="who"></span><button class="button" type="button" id="signOut">Sign out</button></div>
+    <div class="account"><span id="who"></span><div class="row"><button class="button" type="button" id="addDevice">Add a device</button><button class="button" type="button" id="signOut">Sign out</button></div></div>
     <div class="intro">
       <h1 class="title" id="headline" tabindex="-1">Loading your team's data</h1>
       <p class="lead" id="lead"></p>
@@ -69,7 +69,7 @@
       <h2 class="heading" id="membersTitle">Members</h2>
       <p class="note">Viewers read. Admins also import usage and record decisions. Owners also manage members.</p>
       <div class="scroll"><table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col" id="manageHead">Manage</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Last seen</th><th scope="col" id="manageHead">Manage</th></tr></thead>
         <tbody id="memberRows"></tbody>
       </table></div>
       <form class="add" id="add" hidden>
@@ -86,7 +86,6 @@
   </main>
   </div>
   <noscript>This page needs JavaScript.</noscript>
-  <script src="passkeys.js"></script>
   <script src="src/ui.js"></script>
   <script src="team-api.js"></script>
   <script src="team.js"></script>
