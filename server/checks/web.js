@@ -7,7 +7,6 @@ const http = require('node:http');
 const { randomBytes } = require('node:crypto');
 const { Client } = require('pg');
 const { missing, start, until, stop } = require('./support');
-const { device } = require('./passkey');
 const { migrate, createTenant, setMember, inviteMember } = require('../migrate');
 const { connect } = require('../database');
 const { createServer, siteAddress } = require('../web');
@@ -53,14 +52,9 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       request.end(sent);
     });
     return { jar, get: path => call('GET', '/api/' + path), post: (path, body, options) => call('POST', '/api/' + path, body ?? {}, options), call,
-      async join(link, passkey = device({ origin })) {
-        const { body, status } = await this.post('join/options', { link });
-        if (status !== 200) return { status, body };
-        return { passkey, ...await this.post('join', { link, response: passkey.create(body.options) }) };
-      },
-      async signIn(passkey, changes) { const { body } = await this.post('sign-in/options'); return this.post('sign-in', { response: passkey.get(body, changes) }); } };
+      join(link) { return this.post('join', { link }); } };
   }
-  const company = async (name, owner) => { const id = await createTenant(adminUrl, name, owner), page = browser(), { passkey, status } = await page.join(await inviteMember(adminUrl, id, owner)); assert.equal(status, 200); return { id, page, passkey }; };
+  const company = async (name, owner) => { const id = await createTenant(adminUrl, name, owner), page = browser(), { status } = await page.join(await inviteMember(adminUrl, id, owner)); assert.equal(status, 200); return { id, page }; };
 
   try {
     const pgPort = start('postgres', 5432, '-e', 'POSTGRES_PASSWORD=' + password);
@@ -79,41 +73,44 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
     port = await app.listen();
     const alpha = await company('Alpha', 'mira');
 
-    await t.test('an invite works once, and the passkey then signs in', async () => {
+    await t.test('a private link works once and signs in one device', async () => {
+      const { headers } = await browser().join(await inviteMember(adminUrl, (await company('Cookies', 'x')).id, 'x'));
+      assert.match(headers['set-cookie'][0], /HttpOnly; SameSite=Strict; Max-Age=31536000$/);
       assert.deepEqual((await alpha.page.get('me')).body, { user: 'mira', role: 'owner', company: 'Alpha' });
-      const other = browser();
-      assert.equal((await other.get('me')).status, 401);
-      assert.equal((await other.signIn(alpha.passkey)).status, 200);
-      assert.equal((await other.get('me')).body.user, 'mira');
+      assert.equal((await browser().get('me')).status, 401);
       const link = (await alpha.page.post('members/add', { user: 'dev', role: 'viewer' })).body.link.split('#')[1];
+      for (let i = 0; i < 2; i++) assert.deepEqual((await browser().post('invite', { link })).body, { user: 'dev', company: 'Alpha' }, 'looking does not use the link');
       const both = await Promise.all([browser().join(link), browser().join(link)]);
       assert.deepEqual(both.map(result => result.status).sort(), [200, 401]);
-      assert.equal((await browser().join(link)).status, 401);
+      const [tenant, token] = link.split('.'), second = (await company('Second', 'zed')).id;
+      for (const bad of [link, tenant + '.' + randomBytes(32).toString('base64url'), second + '.' + token, tenant, '', undefined, null, 5, { toString: 1 }, ['a.b']]) {
+        for (const path of ['invite', 'join']) assert.deepEqual((({ status, text }) => [status, text])(await browser().post(path, { link: bad })), [401, '{"error":"This link is not valid any more. Ask an owner for a new one"}'], path + ' ' + JSON.stringify(bad));
+      }
       await alpha.page.post('members/remove', { user: 'dev' });
     });
 
-    await t.test('a forged, repeated, old or unverified sign-in fails', async () => {
-      const page = browser(), wrong = async (passkey, changes) => { const result = await page.signIn(passkey, changes); assert.equal(result.status, 401); assert.equal((await page.get('me')).status, 401); return result.body.error; };
-      const stranger = device({ origin });
-      stranger.create({ user: { id: alpha.passkey.handle }, challenge: 'x' });
-      await wrong(stranger); // The right person, but another key.
-      await wrong(alpha.passkey, { signature: Buffer.from('3006020101020101', 'hex').toString('base64url') });
-      await wrong(alpha.passkey, { userHandle: randomBytes(32).toString('base64url') });
-      await wrong(alpha.passkey, { userHandle: 'short' });
-      const first = (await page.post('sign-in/options')).body, answer = alpha.passkey.get(first);
-      assert.equal((await browser().post('sign-in', { response: answer })).status, 401, 'another browser cannot use the challenge');
-      assert.equal((await page.post('sign-in', { response: answer })).status, 200);
-      await page.post('sign-out');
-      assert.equal((await page.post('sign-in', { response: answer })).status, 401, 'an answer works once');
-      alpha.passkey.rewind();
-      await wrong(alpha.passkey); // A copied device has an older counter.
-      for (let i = 0; i < 12; i++) alpha.passkey.get({ challenge: 'x' });
-      const elsewhere = device({ origin: 'http://localhost:1' }), weak = device({ origin, verified: false });
-      for (const passkey of [elsewhere, weak]) {
-        const link = await inviteMember(adminUrl, (await company('Try ' + randomBytes(3).toString('hex'), 'x')).id, 'x');
-        assert.equal((await browser().join(link, passkey)).status, 401);
+    await t.test('a person can add a device, and a reset signs all of them out', async () => {
+      const { page } = await company('Devices', 'boss'), first = browser(), second = browser(), take = result => result.body.link.split('#')[1];
+      await first.join(take(await page.post('members/add', { user: 'ana', role: 'viewer' })));
+      const link = take(await first.post('devices/add'));
+      assert.equal((await query("SELECT expires_at < now() + interval '16 minutes' AS soon FROM invites WHERE user_id = 'ana'"))[0].soon, true);
+      assert.equal((await second.join(link)).status, 200);
+      assert.deepEqual((await second.get('me')).body, { user: 'ana', role: 'viewer', company: 'Devices' });
+      assert.equal((await first.get('me')).status, 200);
+      const row = (await page.get('members')).body.find(item => item.user === 'ana');
+      assert.deepEqual([row.devices, row.invited], [2, null]);
+      assert.equal((await browser().post('devices/add')).status, 401);
+      // A reset wins, also against a lost device that asks for one more link at the same moment.
+      let made = 0;
+      for (let i = 0; i < 30; i++) {
+        const asking = first.post('devices/add');
+        await new Promise(resolve => setTimeout(resolve, i % 7));
+        const next = take(await page.post('members/reset', { user: 'ana' })), answer = await asking;
+        if (answer.status === 200) { made++; assert.equal((await browser().join(take(answer))).status, 401, 'round ' + i); }
+        for (const device of [first, second]) assert.equal((await device.get('me')).status, 401);
+        assert.equal((await first.join(next)).status, 200);
       }
-      for (const body of [{}, { response: null }, { response: { id: 5 } }, { response: { id: 'a', response: { userHandle: 5 } } }]) { await page.post('sign-in/options'); assert.equal((await page.post('sign-in', body)).status, 401); }
+      assert.ok(made > 0, 'the race happened');
     });
 
     await t.test('each role can do its part and nothing more', async () => {
@@ -173,25 +170,22 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       await inviteMember(adminUrl, beta.id, 'mira');
       assert.equal((await beta.page.get('me')).status, 401);
       assert.equal((await alpha.page.get('me')).status, 200);
-      assert.equal((await browser().signIn(beta.passkey)).status, 401);
-      assert.equal((await browser().signIn(alpha.passkey)).status, 200);
     });
 
     await t.test('a reset, a long pause and time end the access', async () => {
       const person = browser(), link = async path => (await alpha.page.post(path, { user: 'lena', role: 'viewer' })).body.link.split('#')[1];
       const old = await link('members/add'), fresh = await link('members/reset');
       assert.equal((await person.join(old)).status, 401, 'a new link replaces the old one');
-      const { passkey } = await person.join(fresh);
+      assert.equal((await person.join(fresh)).status, 200);
       await link('members/reset');
       assert.equal((await person.get('me')).status, 401);
-      assert.equal((await person.signIn(passkey)).status, 401);
       const late = await link('members/reset');
       await query("UPDATE invites SET expires_at = now() - interval '1 second'");
       assert.equal((await person.join(late)).status, 401);
       await person.join(await link('members/reset'));
-      await query("UPDATE sessions SET seen_at = now() - interval '119 minutes' WHERE user_id = 'lena'");
+      await query("UPDATE sessions SET seen_at = now() - interval '89 days' WHERE user_id = 'lena'");
       assert.equal((await person.get('me')).status, 200);
-      await query("UPDATE sessions SET seen_at = now() - interval '121 minutes' WHERE user_id = 'lena'");
+      await query("UPDATE sessions SET seen_at = now() - interval '91 days' WHERE user_id = 'lena'");
       assert.equal((await person.get('me')).status, 401);
       const stored = JSON.stringify([await query('SELECT * FROM invites'), await query('SELECT * FROM sessions')]);
       assert.ok(![late, fresh, alpha.page.jar.get('session')].some(value => stored.includes(value.split('.')[1])));
@@ -199,26 +193,24 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       await alpha.page.post('sign-out');
       alpha.page.jar.set('session', cookie);
       assert.equal((await alpha.page.get('me')).status, 401, 'signing out ends the session on the server');
-      await alpha.page.signIn(alpha.passkey);
+      await alpha.page.join(await inviteMember(adminUrl, alpha.id, 'mira'));
     });
 
     await t.test('a reset wins against somebody who uses the old link at the same moment', async () => {
       const { page } = await company('Race', 'boss'), add = async (path, body) => (await page.post(path, body)).body.link.split('#')[1];
       let link = await add('members/add', { user: 'kim', role: 'admin' }), used = 0;
       for (let i = 0; i < 40; i++) {
-        const thief = browser(), passkey = device({ origin }), { body } = await thief.post('join/options', { link }), response = passkey.create(body.options);
-        const joining = thief.post('join', { link, response });
+        const thief = browser(), joining = thief.join(link);
         await new Promise(resolve => setTimeout(resolve, i % 7));
         const { body: { link: next } } = await page.post('members/reset', { user: 'kim' });
         used += (await joining).status === 200;
         assert.equal((await thief.get('me')).status, 401, 'round ' + i);
-        assert.equal((await thief.signIn(passkey)).status, 401);
         link = next.split('#')[1];
       }
       assert.ok(used > 0, 'the race happened');
       const links = await Promise.all([1, 2, 3].map(() => add('members/reset', { user: 'kim' })));
       const results = [];
-      for (const item of links) results.push((await browser().post('join/options', { link: item })).status);
+      for (const item of links) results.push((await browser().post('invite', { link: item })).status);
       assert.equal(results.filter(status => status === 200).length, 1, 'only the newest link works');
     });
 
@@ -260,31 +252,30 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       assert.equal((await page.post('decide', { workload: 'x', action: 'DROP' })).status, 400);
       assert.match((await page.post('import', 'nonsense', { type: 'text/csv' })).body.error, /./);
       assert.equal((await page.get('switches?days=0')).status, 400);
-      const { headers } = await page.post('sign-in/options');
-      assert.match(headers['set-cookie'][0], /HttpOnly; SameSite=Strict/);
+      const { headers } = await page.get('me');
       assert.equal(headers['cache-control'], 'no-store');
       const flood = browser();
       let last;
-      for (let i = 0; i < 70; i++) last = await flood.post('sign-in/options');
+      for (let i = 0; i < 70; i++) last = await flood.join('x');
       assert.equal(last.status, 429);
-      assert.equal((await browser().post('sign-in/options')).status, 200, 'a flood locks out only its own network');
-      for (const link of [{ toString: 1 }, 5, ['a.b'], null]) assert.equal((await browser().post('join/options', { link })).status, 401);
+      assert.equal((await browser().join('x')).status, 401, 'a flood locks out only its own network');
       assert.equal((await page.call('GET', '//')).status, 404);
       assert.deepEqual(faults, []);
     });
 
     await t.test('pages are public, files of the server are not, and https cookies are locked', async () => {
       const page = browser(), read = path => page.call('GET', path);
-      for (const path of ['/', '/team.html', '/join.html', '/app.html', '/team.js', '/passkeys.js', '/src/engine.js', '/assets/icon.svg', '/healthz']) assert.equal((await read(path)).status, 200, path);
+      for (const path of ['/', '/team.html', '/join.html', '/app.html', '/team.js', '/workspace-data.js', '/src/engine.js', '/assets/icon.svg', '/healthz']) assert.equal((await read(path)).status, 200, path);
       for (const path of ['/web.js', '/accounts.js', '/package.json', '/migrations/003_accounts.sql', '/..%2fweb.js', '/__proto__', '/server/web.js']) assert.equal((await read(path)).status, 404, path);
-      const workspace = await read('/app.html');
+      const workspace = await read('/');
+      assert.equal(workspace.text, (await read('/app.html')).text, 'visitors start in the workspace');
       assert.match(workspace.text, /href="team\.html">Team<[^]*workspace-data\.js[^]*src\/app\.js/);
       assert.match(workspace.headers['content-security-policy'], /connect-src 'self'/);
       assert.doesNotMatch((await read('/team.html')).text + (await read('/join.html')).text, /<script>|style=|onclick=/);
       const safe = createServer(database, { origin: 'https://team.example.com', key }), safePort = await safe.listen();
       try {
-        const answer = await new Promise(resolve => http.request({ port: safePort, method: 'POST', path: '/api/sign-in/options', headers: { host: 'team.example.com', origin: 'https://team.example.com', 'content-type': 'application/json' } }, response => { response.resume(); resolve(response); }).end('{}'));
-        assert.match(answer.headers['set-cookie'][0], /^__Host-challenge=.*; Secure$/);
+        const link = (await alpha.page.post('members/add', { user: 'safe', role: 'viewer' })).body.link.split('#')[1], answer = await new Promise(resolve => http.request({ port: safePort, method: 'POST', path: '/api/join', headers: { host: 'team.example.com', origin: 'https://team.example.com', 'content-type': 'application/json' } }, response => { response.resume(); resolve(response); }).end(JSON.stringify({ link })));
+        assert.match(answer.headers['set-cookie'][0], /^__Host-session=.*; Secure$/);
         assert.match(answer.headers['strict-transport-security'], /max-age/);
       } finally { safe.close(); }
     });

@@ -1,13 +1,13 @@
-// Opens the workspace page with the team's stored data in place of the sample.
-const InferTeamData = { async open(load) {
-  const $ = id => document.getElementById(id);
-  document.querySelector('.side-foot').textContent = 'This page shows your team\'s stored data. A file that you open here stays on this device.';
+// Opens the workspace with the team's stored data on a member's device, and with sample data for everybody else.
+const InferTeamData = { async open(load, sample) {
+  const $ = id => document.getElementById(id), foot = document.querySelector('.side-foot');
   try {
     const response = await fetch('api/usage', { cache: 'no-store' });
-    if (response.status === 401) return location.replace('team.html');
+    if (response.status === 401) return sample();
     if (!response.ok) throw new Error((await response.json()).error);
     const rows = await response.json();
+    foot.textContent = rows.length ? 'This page shows your team\'s stored data. A file that you open here stays on this device.' : 'Your team has no data yet, so this is a sample. An admin can import a usage CSV on the Team page.';
     if (rows.length) load(rows, 'Team data', false, 'People are shown as codes.');
-    else { $('headline').textContent = 'No usage is stored yet'; $('subline').textContent = 'An admin can import a usage CSV on the team page.'; }
-  } catch (error) { $('problem').textContent = 'The team data could not be loaded. ' + error.message + '.'; $('problem').hidden = false; }
+    else sample();
+  } catch (error) { sample(); $('problem').textContent = 'The team data could not be loaded, so this is a sample. ' + error.message + '.'; $('problem').hidden = false; }
 } };

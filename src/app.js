@@ -340,6 +340,6 @@
   $('skip').addEventListener('click', event => { event.preventDefault(); headingOf(route.view).focus(); });
   addEventListener('hashchange', () => navigate());
   // The team server adds this script. Everywhere else the page starts with sample data.
-  if (typeof InferTeamData !== 'undefined') InferTeamData.open(load);
+  if (typeof InferTeamData !== 'undefined') InferTeamData.open(load, loadSample);
   else loadSample();
 })();
