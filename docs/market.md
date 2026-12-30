@@ -38,12 +38,29 @@ Read on the vendors' own pages on 31 December 2026. Most of these pages show no 
 | [Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/evaluate-model-router) | Datasets, against its own router | Advised | Your criteria. Its [toolkit](https://github.com/microsoft-foundry/Model-Router-Auto-Evaluation/blob/main/docs/methodology.md) gives 95% ranges | Not mentioned |
 | [LangSmith](https://docs.langchain.com/langsmith/improve-judge-evaluator-feedback) and [Langfuse](https://langfuse.com/guides/llm-as-a-judge-calibration-skill) | Datasets and recorded runs | Both measure it. Blocking is not mentioned | Your own limits | Not mentioned |
 
+### The closest work, one by one
+
+Five sources come closest to the core of InferMizer. The announcements were read as a whole. Of the two papers, the summary and the sections on the method were read, not the proofs.
+
+| Source | What it does better | What it does not mention, and InferMizer does |
+| --- | --- | --- |
+| [Datadog Online Experiments](https://www.datadoghq.com/blog/online-experiments-agent-observability/) (4 November 2026) | A random split of live users, with quality, cost, time and errors in one view, and the traces behind them. Its team reports its own switch: 44.3% lower cost, and more invalid tool calls that only the traces showed | A check of the judge that blocks a decision. Critical failures as a stop. Use without an account and on your own computer |
+| [Bedrock prompt optimization and migration](https://aws.amazon.com/blogs/aws/amazon-bedrock-introduces-new-advanced-prompt-optimization-and-migration-tool/) (14 May 2026) | Rewrites the prompt for the new model and compares up to five models. Also reads images and PDF files | Uncertainty of the scores, a rule for approval, live traffic and a way back. It covers models on Bedrock |
+| [LiteLLM Lens](https://docs.litellm.ai/docs/proxy/lens/model-optimizations) (beta) | Up to eight candidates on live, copied or saved requests, with whole agent runs | A correction for several candidates and for repeated looks, a check of the judge by people, a way back by itself |
+| [SOLD](https://arxiv.org/abs/2611.29416) (version of 19 December 2026) | Needs fewer labels from people, because it chooses which answers to label and corrects the judge with them. Valid whenever labelling stops | It is a method, not a tool. It compares one update with one earlier model. Nothing on cost, several candidates or a switch |
+| [BABR](https://arxiv.org/abs/2612.02027) (1 December 2026) | Decides for every single request, can ask a second model or a person, and proves limits for error and coverage | Needs trained models and three separate sets of data. Nothing on judges, repeated looks or changes after the start |
+
+Two things to learn from them:
+
+- **Labels are used less well here.** InferMizer asks for about 100 random labels. SOLD shows that a chosen order needs fewer. This is the best next step for the judge.
+- **Average quality can hide a new kind of error.** Datadog's judge saw almost no difference, while tool calls failed more often. InferMizer compares each tool call directly, but it does not count retries inside an agent's run.
+
 ### What this means for InferMizer
 
 - **Not special any more:** copies of real traffic, a judge with a rubric, retirement dates, tests from logs, rollback, and running on your own computer. Several products have each of them.
 - **Also not unique:** a rule that stays valid at every look, with a correction for several candidates. Datadog documents both for its experiments.
 - **Not found elsewhere in this review:** a judge that must first agree with labels from people before its grades can support a switch, together with such a rule and an automatic way back, in one free tool on your own computer. That is a finding of a short review, not a proof.
-- **Where others are ahead:** a choice of model for each single request, prompt changes for the new model, pull requests, budgets for each team, and customers.
+- **Where others are ahead:** a choice of model for each single request, prompt changes for the new model, whole agent runs, images, fewer labels from people, pull requests, budgets for each team, and customers.
 
 ## What teams needed when they changed a model
 
