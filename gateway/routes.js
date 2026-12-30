@@ -101,6 +101,16 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     return penaltyFor([...cards.candidates(task, current), ...same], candidate, policy.threshold);
   }
 
+  function worseSince(card, before) {
+    // A restart may have lost the last few comparisons. Only subtract a consistent baseline.
+    let { pairs = 0, failed = 0, missed = false } = before ?? {};
+    if (card.failed < failed || card.pairs - card.failed < pairs - failed) return card.missed;
+    pairs = card.pairs - pairs;
+    failed = card.failed - failed;
+    return failed > 0 && ((card.missed && !missed) ||
+      (pairs >= policy.minimum && engine.sequence(pairs - failed, pairs).high < policy.threshold));
+  }
+
   function status(item, override = 0) {
     const penalty = penaltyOf(item), judged = row => verdict({ ...row, penalty }, policy);
     const card = cards.get(item.task, item.current, item.candidate, penalty), supplied = evidence.get(workload(item));
@@ -108,8 +118,11 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     if (supplied?.blocked > override) return 'Critical failure';
     const age = now() - supplied?.at;
     const fresh = !supplied?.forgotten && age >= 0 && age < policy.evidenceDays * 86400000;
-    // An override accepts the evidence known at that time. Newer supplied evidence still counts.
-    if (override) return fresh && supplied.sequence > override ? judged(supplied) : undefined;
+    // Only the checks already known when the operator gave the reason are covered.
+    if (override) {
+      if (card && worseSince(card, item.accepted)) return 'Below quality target';
+      return fresh && supplied.sequence > override ? judged(supplied) : undefined;
+    }
     if (card?.missed) return card.status;
     if (card?.status === 'No savings') return card.status;
     const today = new Date(now()).toISOString().slice(0, 10);
@@ -197,7 +210,12 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     if (given) supply({ ...given, task, current, candidate });
     const result = status({ task, current, candidate });
     const route = { id: randomUUID(), task, current, candidate, split, step: 0, share: settings.steps[0], state: 'ramping',
-      targets: targets(current, candidate), started: now(), stepStarted: now(), ...(override && { override: ++sequence }) };
+      targets: targets(current, candidate), started: now(), stepStarted: now() };
+    if (override) {
+      route.override = ++sequence;
+      const { pairs = 0, failed = 0, missed = false } = cards.get(task, current, candidate) ?? {};
+      route.accepted = { pairs, failed, missed };
+    }
     const details = { by: 'operator', evidence: result, ...(override && { override }) };
     if (result !== 'Recommend' && !override) {
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase();
@@ -237,9 +255,13 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     // At the last step the old model has no traffic, so its last measured speed stays the reference.
     if (seen.current.requests >= settings.requests && seen.current.p95) route.baseline = { requests: seen.current.requests, errors: 0, p95: seen.current.p95 };
     else if (route.baseline && seen.current.requests < settings.requests) seen.current = route.baseline;
-    const result = guard({ step: route.step, ...seen, verdict: status(route, route.override) }, settings);
+    const verdict = status(route, route.override);
+    const result = guard({ step: route.step, ...seen, verdict }, settings);
     route.note = result.reason;
-    if (result.action === 'roll back') return void end(route, result.reason, 'guard');
+    if (result.action === 'roll back') {
+      if (verdict === 'Below quality target' && route.override) invalidate(route);
+      return void end(route, result.reason, 'guard');
+    }
     if (!['advance', 'complete'].includes(result.action) || route.state === 'complete' ||
         now() - route.stepStarted < settings.stepSeconds * 1000) return;
     const from = route.share;
@@ -258,7 +280,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
    */
   function compared(pair) {
     const route = find(pair.task, pair.currentModel);
-    if (route?.state !== 'complete' || route.candidate !== pair.candidateModel) return;
+    if (route?.candidate !== pair.candidateModel) return;
+    if (route.state !== 'complete') return review(route);
     if (!checks.has(route.id)) checks.set(route.id, []);
     const list = checks.get(route.id);
     list.push(decide(pair).outcome);
@@ -266,15 +289,19 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     unsaved = true; // Save this window on the next maintenance pass.
     const counts = quality(route.id), bad = counts.failed;
     if (list.length >= 20 && engine.sequence(list.length - bad, list.length).high < policy.threshold) {
-      const item = evidence.get(workload(route));
-      if (item) discard(item, 'Answers got worse. Send new checks');
-      cards.reset(route);
+      invalidate(route);
       end(route, 'Answers got worse after the switch: ' + bad + ' of ' + list.length + ' checked answers fail.', 'guard');
     } else {
       review(route);
       if (active.has(route.id)) checked(route, counts);
     }
   }
+  function invalidate(route) {
+    const item = evidence.get(workload(route));
+    if (item) discard(item, 'Answers got worse. Send new checks');
+    cards.reset(route);
+  }
+
   /** The provider changed this model. Evidence about the old one no longer counts, but a critical failure still blocks. */
   function forget(model) {
     cards.forget(model);
@@ -284,6 +311,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
       checks.delete(route.id);
       windows.delete(route.id);
       delete route.baseline;
+      delete route.override;
+      delete route.accepted;
       route.note = 'Model changed. Waiting for new checks.';
     }
     safely(persist);

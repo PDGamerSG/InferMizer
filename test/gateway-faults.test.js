@@ -196,3 +196,26 @@ test('a block in an older state file gets a log record before the state is lost'
   recovered.check(new Map(), new Map(), log);
   assert.throws(() => recovered.promote({ ...place, evidence: result(100) }), /critical failure/i);
 });
+
+test('an override does not hide a bad batch behind past successes', () => {
+  const { gate, cards, log } = live();
+  for (let i = 0; i < 1000; i++) cards.add(pair());
+  gate.promote({ ...place, override: 'Pilot' });
+  for (let i = 0; i < 40; i++) {
+    const bad = pair({ error: 'Call failed' });
+    cards.add(bad);
+    assert.equal(cards.list()[0].missed, false);
+    gate.compared(bad);
+  }
+  assert.equal(gate.list().length, 0);
+  assert.match(log.at(-1).reason, /below quality target/i);
+  assert.throws(() => gate.promote(place), /Not enough evidence/);
+});
+
+test('an override covers the measured failures already known to the operator', () => {
+  const { gate, cards } = live();
+  for (let i = 0; i < 100; i++) cards.add(pair({ error: 'Call failed' }));
+  gate.promote({ ...place, override: 'Pilot' });
+  gate.record(gate.pick(place, place.current), 'candidate', ok);
+  assert.equal(gate.list().length, 1);
+});
