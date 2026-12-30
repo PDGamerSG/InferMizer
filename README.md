@@ -5,6 +5,7 @@ InferMizer helps teams decide when a smaller language model can handle an employ
 Open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
+- [Compare six approval rules](docs/benchmark.md) and reproduce the results, including how many checks they need.
 - [Compare approaches to model selection](docs/market.md) and review the remaining product gaps.
 - [Test a model on your own computer](local/README.md): its quality, speed, power and cost.
 - [Fetch usage from a vendor](connectors/README.md) as the CSV file that the workspace opens.
