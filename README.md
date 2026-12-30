@@ -37,4 +37,6 @@ date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checke
 
 Checked counts are independent quality assessments of the candidate. Passed and critical failures are disjoint subsets of checked cases. Use zeroes when quality is unknown. Reports group by employee, team, task and model pair, anchored to the latest date in the input. The importer accepts single-line fields, 1–80 character labels, up to 50,000 rows and 8 MiB.
 
+The workspace warns when a vendor stops one of your models or sends its requests to another one. The [list](src/retirements.js) covers OpenAI and Google. It is copied by hand from their pages, so check the linked page before you act on a date.
+
 Savings count only if the candidate costs less, has zero critical failures, at least 40 checks and evidence for a pass rate of 90% or higher. The evidence rule is a 95% confidence range that stays valid however often you look at the results. A workload is "below quality target" only when the whole range lies under the target. Otherwise it needs more samples. The [evaluation guide](evaluation/README.md) explains the rule. This is a screening rule. Biased or correlated samples can still mislead. Treat the estimate as potential savings on the recorded workload, before additional evaluation costs.

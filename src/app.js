@@ -32,13 +32,15 @@
   }
 
   function renderOverview() {
-    const count = result.recommendations.length, falling = entries.filter(e => e.falling && e.item.savings).length;
+    const count = result.recommendations.length, ready = entries.filter(e => e.item.savings);
+    const ending = ready.filter(e => e.ending.candidate?.urgent).length, falling = ready.filter(e => e.falling && !e.ending.candidate?.urgent).length;
     const { threshold, minimum } = options.limits, any = entries.length > 0;
     $('headline').textContent = !any ? 'No usage matches these filters'
       : count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
     $('subline').textContent = !any ? 'Choose a longer period or another person.'
       : count ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
         + (falling ? ' Hold ' + falling + ' of them for now, because recent quality has fallen.' : '')
+        + (ending ? ' Choose another model for ' + ending + ' of them, because the vendor stops the smaller one.' : '')
       : 'Nothing meets a ' + percent(threshold) + ' target with at least ' + plural(minimum, 'check') + '. The steps below show what is missing.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
     const steps = InferWorkloads.actions(entries);
@@ -72,7 +74,8 @@
       cell('evidence', InferCharts.track(proof, options.limits)),
       cell('number spend', usd(item.cost)),
       cell('number saving' + (item.savings ? ' some' : ''), item.savings ? usd(item.savings) : 'None'),
-      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : [])));
+      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : []),
+        ...(entry.ending.current?.urgent || entry.ending.candidate?.urgent ? [make('small', { class: 'falling' }, 'Model ends')] : [])));
     node.dataset.number = number;
     return node;
   }

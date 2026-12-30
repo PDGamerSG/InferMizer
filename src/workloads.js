@@ -4,6 +4,7 @@ const InferWorkloads = (() => {
   const inPage = typeof InferEngine !== 'undefined';
   const policy = inPage ? InferPolicy : require('./policy');
   const { usd, percent, plural, day } = inPage ? InferUI : require('./ui');
+  const { notice } = inPage ? InferRetirements : require('./retirements');
 
   const views = ['overview', 'workloads', 'target', 'plan', 'people'];
   const stages = ['Ready', 'Promising', 'Not ready', 'Not tested'];
@@ -17,11 +18,12 @@ const InferWorkloads = (() => {
 
   // One entry per workload. `drift` holds every workload of the file in file order, so the
   // position is a stable number that filters do not change.
-  function list(result, limits, drift) {
+  function list(result, limits, drift, today = new Date().toISOString().slice(0, 10)) {
     const numbers = new Map([...drift.keys()].map((key, i) => [key, i + 1]));
     return result.workloads.map(item => {
       const change = drift.get(item.key);
-      return { item, change, number: numbers.get(item.key), proof: policy.evidence(item, limits), falling: change.status === 'Worse' };
+      return { item, change, number: numbers.get(item.key), proof: policy.evidence(item, limits), falling: change.status === 'Worse',
+        ending: { current: notice(item.current, today), candidate: notice(item.candidate, today) } };
     });
   }
 
@@ -44,26 +46,31 @@ const InferWorkloads = (() => {
    */
   const totals = result => result.workloads.map(({ savings, ...item }) => ({ ...item, date: result.end }));
 
-  function verdict({ item, proof, falling }) {
+  function verdict({ item, proof, falling, ending }) {
+    if (ending.candidate?.urgent) return 'Choose another candidate.';
     if (proof.stage === 'Ready') return falling ? 'Wait. Recent quality has fallen.' : 'Ready to move to ' + item.candidate + '.';
     if (proof.stage === 'Promising') return 'Keep checking. The evidence is still thin.';
     if (proof.stage === 'Not tested') return 'Check some answers first.';
+    if (ending.current?.urgent) return 'Test another candidate.';
     return 'Keep ' + item.current + '.';
   }
 
   // The evidence chart explains the numbers, so this says only what to do about them.
-  function advice({ item, proof, falling }, limits) {
+  function advice({ item, proof, falling, ending }, limits) {
+    // Evidence about a model that ends does not carry over to its successor.
+    if (ending.candidate?.urgent) return 'Test ' + ending.candidate.to + ' or another model instead. The checks of ' + item.candidate + ' do not count for a different model.';
     if (item.critical) return 'Review the failed ' + (item.critical === 1 ? 'answer' : 'answers') + ' first, and keep the current model until you know the cause.';
     if (item.candidateCost >= item.cost) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
     if (proof.stage === 'Not tested') return 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.';
     if (proof.stage === 'Ready') return falling ? 'Find the cause of the recent drop before you move any requests.' : 'Move a small share of requests first and keep checking answers.';
     if (proof.stage === 'Promising') return 'Check about ' + plural(proof.needed, 'more answer') + '. That is enough if the pass rate stays the same.';
+    if (ending.current?.urgent) return 'The current model ends, and this candidate is not good enough. Compare another one.';
     return 'Keep the current model. More checks at this rate would not change the result.';
   }
 
   /** The setup page, filled in for this workload. Null when testing or switching it makes no sense. */
-  function setupLink({ item, proof, falling }) {
-    if (item.critical || falling || item.candidateCost >= item.cost || proof.stage === 'Not ready') return null;
+  function setupLink({ item, proof, falling, ending }) {
+    if (item.critical || falling || item.candidateCost >= item.cost || proof.stage === 'Not ready' || ending.candidate?.urgent) return null;
     return 'setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate });
   }
 
@@ -88,12 +95,16 @@ const InferWorkloads = (() => {
   // The few things worth doing now, most useful first. Each one names a real workload.
   function actions(entries) {
     const best = (test, value) => entries.filter(test).reduce((a, b) => !a || value(b) > value(a) ? b : a, undefined);
-    const ready = best(e => e.proof.stage === 'Ready' && !e.falling, e => e.item.savings);
-    const falling = best(e => e.proof.stage === 'Ready' && e.falling, e => e.item.savings);
-    const promising = best(e => e.proof.stage === 'Promising', e => -e.proof.needed);
+    const ending = best(e => e.ending.current?.urgent, e => e.item.cost);
+    const replace = best(e => e.ending.candidate?.urgent, e => e.item.cost);
+    const ready = best(e => e.proof.stage === 'Ready' && !e.falling && !e.ending.candidate?.urgent, e => e.item.savings);
+    const falling = best(e => e.proof.stage === 'Ready' && e.falling && !e.ending.candidate?.urgent, e => e.item.savings);
+    const promising = best(e => e.proof.stage === 'Promising' && !e.ending.candidate?.urgent, e => -e.proof.needed);
     const critical = best(e => e.item.critical > 0, e => e.item.cost);
-    const untested = best(e => e.proof.stage === 'Not tested', e => e.item.cost);
+    const untested = best(e => e.proof.stage === 'Not tested' && !e.ending.candidate?.urgent, e => e.item.cost);
     return [
+      ending && { entry: ending, title: 'Replace ' + ending.item.current + ' in ' + ending.item.task, reason: ending.ending.current.text },
+      replace && { entry: replace, title: 'Choose another candidate for ' + replace.item.task, reason: replace.ending.candidate.text },
       ready && { entry: ready, title: 'Start with ' + ready.item.task,
         reason: 'The largest ready saving: ' + usd(ready.item.savings) + ' of ' + usd(ready.item.cost) + '.' },
       falling && { entry: falling, title: 'Hold ' + falling.item.task,
