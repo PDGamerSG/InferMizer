@@ -33,6 +33,7 @@ function store(database, { tenant, actor, key }) {
   /** Values in the file replace stored values for the same day, person, task and current model. */
   const importCSV = text => inside('admin', async client => {
     const records = parse(text).map(row => ({ ...row, employee: pseudonym(row.employee) }));
+    if (records.some(row => row.compared)) throw new Error('These checks come from a comparison of several models. The team storage cannot keep that number yet, so the evidence would look stronger than it is. Open the file in the workspace instead');
     const hash = createHash('sha256').update(text).digest('hex');
     await lock(client);
     const { rows: [last] } = await client.query('SELECT file_hash FROM imports ORDER BY id DESC LIMIT 1');
@@ -120,8 +121,12 @@ function store(database, { tenant, actor, key }) {
     if (!rows.length) throw new Error('Workload not found');
     const total = { requests: 0, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 };
     for (const row of rows) for (const field of Object.keys(total)) total[field] += row[field];
-    const evidence = { ...total, from: rows[0].date, to: rows.at(-1).date, bound: lowerBound(total.passed, total.checked),
-      status: verdict(total, limits), policy: { minimum: limits.minimum, threshold: limits.threshold } };
+    // Other candidates for the same person, task and model give more chances of a wrong approval.
+    const { rows: [{ compared }] } = await client.query(`SELECT greatest(1, count(DISTINCT o.id))::int AS compared FROM workloads w
+      JOIN workloads o ON o.employee_id = w.employee_id AND o.task_id = w.task_id AND o.current_model = w.current_model
+      JOIN usage_daily u ON u.workload_id = o.id AND u.checked > 0 WHERE w.id = $1`, [workload]);
+    const evidence = { ...total, ...(compared > 1 && { compared }), from: rows[0].date, to: rows.at(-1).date, bound: lowerBound(total.passed, total.checked, compared),
+      status: verdict({ ...total, compared }, limits), policy: { minimum: limits.minimum, threshold: limits.threshold } };
     const override = action === 'move' && evidence.status !== 'Recommend';
     if (override && !reason?.trim()) throw new Error('Not enough evidence for a move: ' + evidence.status.toLowerCase() + '. Give a reason to override');
     await client.query('INSERT INTO decisions (tenant_id, workload_id, action, evidence, override_reason, actor) VALUES ($1, $2, $3, $4, $5, $6)',

@@ -92,7 +92,7 @@ node gateway/ctl.js promote --task "Ticket routing" --current large --candidate 
 node gateway/ctl.js rollback --task "Ticket routing" --current large
 ```
 
-`status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. The cost of copies is shown separately. Use `--help` for the other commands.
+`status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. A call of the smaller model that breaks off or times out may still be charged, so it counts as one more average call. A refused call is free. The cost of copies is shown separately. Use `--help` for the other commands.
 
 ## Alerts
 
@@ -141,12 +141,12 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 | `GET /api/alerts` | An `alerts` list with `open` set to true or false for each entry |
 | `GET /api/scorecards` | Automatic results per task and model pair |
 | `GET /api/rollouts` | The last 200 log entries |
-| `POST /api/evidence` | `{task, current, candidate, cost, candidateCost, checked, passed, critical}`, with costs in USD micros |
+| `POST /api/evidence` | `{task, current, candidate, cost, candidateCost, checked, passed, critical}`, with costs in USD micros. Optional `compared`: how many candidates were tested for this task, if the gateway did not see them all. |
 | `POST /api/clear` | `{task, current, candidate, reason}`. Accepts that a critical failure is solved and deletes the old evidence. |
 | `POST /api/promote` | `{task, current, candidate}`, with optional `evidence`, `override` (a reason) and `split` |
 | `POST /api/rollback` | `{task, current}`, with an optional `reason` |
 
-A promotion needs evidence that passes the same rule as the dashboard. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
+A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence. The gateway counts them. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
 
 ## How it decides
 

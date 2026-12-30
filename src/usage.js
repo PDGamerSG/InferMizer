@@ -1,5 +1,6 @@
 const InferUsage = (() => {
   const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
+  const several = header + ',compared'; // For checks of several candidates, of which the file holds one.
   const limit = 8 * 1024 * 1024;
 
   function split(line) {
@@ -33,15 +34,16 @@ const InferUsage = (() => {
   function parse(text) {
     if (text.length > limit) throw Error('File exceeds 8 MiB');
     const lines = text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/);
-    if (split(lines.shift()).join(',') !== header) throw Error('Use the column order in the template');
+    const first = split(lines.shift()).join(','), width = first === several ? 13 : 12;
+    if (![header, several].includes(first)) throw Error('Use the column order in the template');
     if (!lines.length || lines.length>50000) throw Error('Include 1 to 50,000 daily records');
     const seen = new Set(), teams = new Map();
     let total = 0;
     return lines.map((line,i) => {
       try {
         const fields = split(line);
-        if (fields.length!==12) throw Error('Expected 12 columns');
-        const [date,employee,team,task,current,candidate,n,costUSD,altUSD,s,p,f] = fields;
+        if (fields.length !== width) throw Error('Expected ' + width + ' columns');
+        const [date,employee,team,task,current,candidate,n,costUSD,altUSD,s,p,f,m = '1'] = fields;
         if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0,10)!==date) throw Error('Invalid calendar date');
         for (const label of [employee,team,task,current,candidate]) {
@@ -53,12 +55,13 @@ const InferUsage = (() => {
         const key = JSON.stringify([date,employee,task,current]);
         if (seen.has(key)) throw Error('Duplicate daily workload');
         seen.add(key);
-        const [requests,checked,passed,critical]=[n,s,p,f].map(x=>number(x));
+        const [requests,checked,passed,critical,compared]=[n,s,p,f,m].map(x=>number(x));
+        if (compared < 1 || compared > 100) throw Error('Invalid number of compared models');
         if (!requests || checked>requests || passed+critical>checked) throw Error('Inconsistent request or evaluation counts');
         const cost = number(costUSD,true), candidateCost = number(altUSD,true);
         total += cost + candidateCost;
         if (!Number.isSafeInteger(total)) throw Error('Amounts exceed supported precision');
-        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical };
+        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical,...(compared > 1 && { compared }) };
       } catch (err) { throw Error('Row '+(i+2)+' — '+err.message); }
     });
   }
@@ -66,6 +69,8 @@ const InferUsage = (() => {
   /**
    * Add checked answers to usage that has none, without changing requests or costs. The file with
    * checks holds only the compared requests, so its own cost says nothing about the real bill.
+   * The candidate's cost becomes the measured one: the ratio of both costs on the same requests.
+   * An estimate from token counts misses longer answers, reasoning and another way to split text.
    * A workload that already has checks stays as it is: the same answers must not count twice.
    * Only a new critical failure is added there, because it must never get lost.
    */
@@ -74,7 +79,7 @@ const InferUsage = (() => {
     const next = rows.map(row => ({ ...row })), groups = new Map(), found = new Map();
     for (const row of next) groups.has(key(row)) ? groups.get(key(row)).push(row) : groups.set(key(row), [row]);
     for (const row of checks) if (row.checked) found.has(key(row)) ? found.get(key(row)).push(row) : found.set(key(row), [row]);
-    const result = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0 };
+    const result = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0, estimate: 0, measured: 0 };
     const sum = (list, field) => list.reduce((total, row) => total + row[field], 0);
     for (const [id, list] of found) {
       const days = groups.get(id)?.sort((a, b) => a.date.localeCompare(b.date));
@@ -86,12 +91,19 @@ const InferUsage = (() => {
         continue;
       }
       result.workloads++;
-      for (const { date, checked, passed, critical } of list) {
+      const paid = sum(list, 'cost'), requests = sum(list, 'requests');
+      if (paid && requests >= 20) for (const day of days) {
+        result.estimate += day.candidateCost;
+        day.candidateCost = Math.round(day.cost * (sum(list, 'candidateCost') / paid));
+        result.measured += day.candidateCost;
+      }
+      for (const { date, checked, passed, critical, compared } of list) {
         // Checks can come from other days than the usage. Use the last day before them, or the first day.
         const day = days.findLast(row => row.date <= date) ?? days[0];
         day.checked += checked;
         day.passed += passed;
         day.critical += critical;
+        if (compared > 1) day.compared = Math.max(day.compared ?? 1, compared);
         result.checks += checked;
         result.critical += critical;
       }

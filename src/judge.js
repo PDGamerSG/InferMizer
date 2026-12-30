@@ -421,8 +421,9 @@ Reply with one JSON object and nothing else:
   function csv(rows, header) {
     const cell = value => /[",]/.test(value) ? '"' + String(value).replaceAll('"', '""') + '"' : value;
     const usd = micros => Math.floor(micros / 1e6) + '.' + String(micros % 1e6).padStart(6, '0');
-    return [header, ...rows.map(row => [row.date, cell(row.employee), cell(row.team), cell(row.task), cell(row.current), cell(row.candidate),
-      row.requests, usd(row.cost), usd(row.candidateCost), row.checked, row.passed, row.critical].join(','))].join('\n') + '\n';
+    const several = rows.some(row => row.compared > 1);
+    return [several ? header + ',compared' : header, ...rows.map(row => [row.date, cell(row.employee), cell(row.team), cell(row.task), cell(row.current), cell(row.candidate),
+      row.requests, usd(row.cost), usd(row.candidateCost), row.checked, row.passed, row.critical, ...(several ? [row.compared] : [])].join(','))].join('\n') + '\n';
   }
 
   // Reads JSON lines. Errors name the line but never repeat its text, which can be private.

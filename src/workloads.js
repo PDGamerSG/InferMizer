@@ -3,6 +3,7 @@
 const InferWorkloads = (() => {
   const inPage = typeof InferEngine !== 'undefined';
   const policy = inPage ? InferPolicy : require('./policy');
+  const engine = inPage ? InferEngine : require('./engine');
   const { usd, percent, plural, day } = inPage ? InferUI : require('./ui');
   const { notice } = inPage ? InferRetirements : require('./retirements');
 
@@ -61,6 +62,7 @@ const InferWorkloads = (() => {
     if (ending.candidate?.urgent) return 'Test ' + ending.candidate.to + ' or another model instead. The checks of ' + item.candidate + ' do not count for a different model.';
     if (item.critical) return 'Review the failed ' + (item.critical === 1 ? 'answer' : 'answers') + ' first, and keep the current model until you know the cause.';
     if (item.candidateCost >= item.cost) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
+    if (engine.savesNothing(item, limits)) return 'The smaller model is cheaper for each request, but ' + percent((item.checked - item.passed) / item.checked, 1) + ' of its answers failed. Answering those again with ' + item.current + ' costs more than the switch saves.';
     if (proof.stage === 'Not tested') return 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.';
     if (proof.stage === 'Ready') return falling ? 'Find the cause of the recent drop before you move any requests.' : 'Move a small share of requests first and keep checking answers.';
     if (proof.stage === 'Promising') return 'Check about ' + plural(proof.needed, 'more answer') + '. That is enough if the pass rate stays the same.';
@@ -70,13 +72,14 @@ const InferWorkloads = (() => {
 
   /** The setup page, filled in for this workload. Null when testing or switching it makes no sense. */
   function setupLink({ item, proof, falling, ending }) {
-    if (item.critical || falling || item.candidateCost >= item.cost || proof.stage === 'Not ready' || ending.candidate?.urgent) return null;
+    if (item.critical || falling || engine.savesNothing(item) || proof.stage === 'Not ready' || ending.candidate?.urgent) return null;
     return 'setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate });
   }
 
   /** What happened to a file of checks, in words. `added` comes from InferUsage.addChecks. */
-  function explainAdded({ workloads, checks, already, critical, unknown }) {
+  function explainAdded({ workloads, checks, already, critical, unknown, estimate, measured }) {
     return [workloads && 'Added ' + plural(checks, 'check') + ' to ' + plural(workloads, 'workload') + '. They stay in this page until you close it.',
+      measured !== estimate && 'The smaller model would cost ' + usd(measured) + ', measured on the compared requests. The estimate was ' + usd(estimate) + '.',
       critical && plural(critical, 'critical failure') + ' found.',
       already && plural(already, 'workload') + ' already had checks, so ' + (already === 1 ? 'it was' : 'they were') + ' not counted again.',
       unknown && plural(unknown, 'check') + ' ' + (unknown === 1 ? 'belongs' : 'belong') + ' to a person, task or pair of models that is not in this usage.']

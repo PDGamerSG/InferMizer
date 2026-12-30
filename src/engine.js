@@ -15,7 +15,8 @@ const InferEngine = (() => {
    * all looks together, so a team can read it after every check. An ordinary interval cannot:
    * it is wrong more often the more often somebody looks. (Beta-binomial confidence sequence
    * with a Beta(19, 1) weight, which is narrowest near a pass rate of 95%.)
-   * For several comparisons, callers can split the default 0.05 error allowance among them.
+   * Whoever tests several candidates for one task has several chances of a wrong approval, so
+   * each candidate gets an equal part of the 5%.
    */
   function sequence(passed, total, alpha = 0.05) {
     if (!total) return { low: 0, high: 1 };
@@ -34,13 +35,19 @@ const InferEngine = (() => {
     return { low: passed ? end(0) : 0, high: failed ? end(1) : 1 };
   }
 
-  const lowerBound = (passed, total) => sequence(passed, total).low;
+  const lowerBound = (passed, total, compared = 1) => sequence(passed, total, 0.05 / compared).low;
+
+  // What it costs to answer the failed share of all requests again with the current model.
+  const redoCost = row => row.checked ? Math.round(row.cost * (row.checked - row.passed) / row.checked) : 0;
+  // A cheap model that fails often can cost more than the model it replaces.
+  const savesNothing = (row, limits = policy) => row.candidateCost >= row.cost ||
+    (row.checked >= limits.minimum && row.candidateCost + redoCost(row) >= row.cost);
 
   function verdict(row, limits = policy) {
     if (row.critical) return 'Critical failure';
-    if (row.candidateCost >= row.cost) return 'No savings';
+    if (savesNothing(row, limits)) return 'No savings';
     if (row.checked < limits.minimum) return 'More samples needed';
-    const { low, high } = sequence(row.passed, row.checked, limits.alpha);
+    const { low, high } = sequence(row.passed, row.checked, (limits.alpha ?? 0.05) / (row.compared ?? 1));
     if (low >= limits.threshold) return 'Recommend';
     // Only a range that lies completely under the target shows a miss. Otherwise it is still open.
     return high < limits.threshold ? 'Below quality target' : 'More samples needed';
@@ -65,6 +72,15 @@ const InferEngine = (() => {
     const people = new Map();
     const models = new Map();
     const daily = [];
+    // Count the candidates over all days, so that a filter cannot hide a comparison.
+    const tested = new Map(), place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
+    for (const row of rows) {
+      if (!row.checked) continue;
+      if (!tested.has(place(row))) tested.set(place(row), { names: new Set(), stated: 1 });
+      const found = tested.get(place(row));
+      found.names.add(row.candidate);
+      found.stated = Math.max(found.stated, row.compared ?? 1);
+    }
     for (const row of rows) {
       if (row.date < start || (employee && employee !== row.employee)) continue;
       const { employee: name, team, task, current, candidate } = row;
@@ -76,7 +92,9 @@ const InferEngine = (() => {
     }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
-      item.bound = lowerBound(item.passed, item.checked);
+      const others = tested.get(place(item));
+      item.compared = others ? Math.max(others.names.size, others.stated) : 1;
+      item.bound = lowerBound(item.passed, item.checked, item.compared);
       item.status = verdict(item, limits);
       item.savings = item.status === 'Recommend' ? item.cost - item.candidateCost : 0;
       const person = accumulate(people, item.employee, {
@@ -104,6 +122,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, policy, sequence, lowerBound, verdict };
+  return { analyze, policy, sequence, lowerBound, redoCost, savesNothing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

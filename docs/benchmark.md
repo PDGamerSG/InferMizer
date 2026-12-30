@@ -84,7 +84,28 @@ Candidate Current Rule           Bad    Good  Median  P90     Sim
 98.00%    -       Exact200         -  99.98%    200  200  99.97%
 98.00%    85.00%  Parity           - 100.00%     40   67 100.00%
 98.00%    95.00%  Parity           - 100.00%     81  178 100.00%
+
+Several candidates for one task
+            Each 88% right    Each 89.99% right  Median checks at 95%
+Candidates  Same 5%  Split    Same 5%  Split      Same 5%  Split
+1             0.93%  0.93%      3.43%  3.43%        171    171
+2             1.85%  0.77%      6.74%  3.42%        171    229
+3             2.77%  0.63%      9.93%  3.29%        171    251
+5             4.57%  0.55%     16.00%  3.25%        171    290
+8             7.21%  0.47%     24.34%  3.24%        171    328
 ~~~
+
+## Choosing among several candidates
+
+A team that tests eight cheaper models has eight chances to approve a bad one. The last part of the output shows it. If each candidate gets the full 5%, eight candidates that are all right just under 90% of the time give a wrong approval in 24.34% of cases. InferMizer therefore gives each candidate an equal part of the 5% ("Split"), and the chance stays at 3.24%.
+
+The price is more checks for a good model: at 95%, a median of 251 with three candidates, against 171 with one. So test two or three likely candidates and not every model on the list.
+
+- The workspace, the judge, the gateway and the replay count the candidates of one task by themselves.
+- A closed test can need fewer checks when several candidates are good. It is not built, because an equal split is easier to check by hand.
+- The number of different **tasks** is not corrected. With 20 tasks, expect that a wrong approval happens somewhere more often than in one task. The gateway keeps checking after a switch for this reason.
+
+This matches the warning in recent work on [choosing a model by its calibration result](https://arxiv.org/abs/2612.25933): a narrow lead on the calibration questions often does not hold.
 
 ## What parity costs
 

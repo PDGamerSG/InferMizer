@@ -78,3 +78,38 @@ test('100 deterministic portfolios reconcile across all summaries', () => {
     }
   }
 });
+
+test('several candidates share the 5%, and a filter cannot hide one', () => {
+  const other = (candidate, date) => ({ ...row, candidate, date, checked:40, passed:40 });
+  const one = analyze([other('A', '2026-12-27')]).workloads[0];
+  assert.deepEqual([one.compared, one.status], [1, 'Recommend']);
+  const data = ['A', 'B', 'C', 'D'].map((name, i) => other(name, '2026-12-' + (10 + i)));
+  const all = analyze(data).workloads;
+  assert.deepEqual(all.map(item => [item.compared, item.status]), Array(4).fill([4, 'More samples needed']));
+  assert.equal(all[0].bound, sequence(40, 40, 0.0125).low);
+  assert.equal(analyze(data, { days:1 }).workloads[0].compared, 4);
+  // A candidate without checks, or one of another person, is no comparison.
+  assert.equal(analyze([data[0], { ...data[1], checked:0, passed:0 }, { ...data[2], employee:'Ben' }]).workloads.find(w => w.candidate === 'A').compared, 1);
+});
+test('with the correction, the chance of any wrong approval stays under 5%', () => {
+  let seed = 11;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  const wrong = (candidates, compared) => {
+    const need = [];
+    for (let n = 40; n <= 500; n++) { let k = Math.max(0, (need[n - 1] ?? 41) - 1); while (k <= n && lowerBound(k, n, compared) < 0.9) k++; need[n] = k; }
+    let runs = 0;
+    for (let run = 0; run < 3000; run++) for (let c = 0, hit = false; c < candidates && !hit; c++) {
+      for (let n = 1, passed = 0; n <= 500 && !hit; n++) { if (random() < 0.8999) passed++; hit = n >= 40 && passed >= need[n]; }
+      if (hit) runs++;
+    }
+    return runs / 3000;
+  };
+  assert.ok(wrong(5, 1) > 0.1, 'without it, five candidates at the limit are far over 5%');
+  assert.ok(wrong(5, 5) < 0.05);
+});
+test('a cheaper model that fails often saves nothing', () => {
+  const dear = { ...row, cost:1000, candidateCost:900, checked:100, passed:89 };
+  assert.equal(verdict(dear), 'No savings');
+  assert.notEqual(verdict({ ...dear, candidateCost:800 }), 'No savings');
+  assert.equal(verdict({ ...dear, checked:10, passed:8 }), 'More samples needed', 'too few checks say nothing about failures');
+});

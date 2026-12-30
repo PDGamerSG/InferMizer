@@ -48,7 +48,9 @@ test('C — the published table is the seeded CLI output, with matching JSON', (
   const data = JSON.parse(run('--json'));
   assert.equal(data.seed, 20261231);
   assert.equal(data.rows.length, 49);
-  assert.equal(benchmark().table(data), table);
+  assert.ok(table.startsWith(benchmark().table(data)));
+  const eight = data.several.at(-1);
+  assert.ok(eight.edgePlain > 0.2 && eight.edgeSplit < 0.05);
   assert.equal(data.rows.find(r => r.current === 0.85 && r.candidate === 0.80).truth, 'bad');
   assert.equal(data.rows.find(r => r.current === 0.85 && r.candidate === 0.85).truth, 'good');
   assert.equal(data.rows.find(r => r.current === 0.95 && r.candidate === 0.90).truth, 'bad');
