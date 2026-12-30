@@ -77,15 +77,16 @@ test('counts feed the recommendation engine directly', () => {
   assert.equal(analyze([{ ...counts, ...usage }]).savings, 800);
 });
 
-test('finds requests that differ only in numbers, and warns from a fifth of them', () => {
-  const { nearCopies, copyWarning } = require('../src/compare');
-  const pair = (text, task = 'Triage') => ({ task, currentModel: 'large', candidateModel: 'small', messages: [{ role: 'user', content: text }] });
-  const copies = Array.from({ length: 6 }, (_, i) => pair(`Ticket ${700 + i} of 2026-12-${10 + i}: I was charged $${i}.50 twice`));
-  const others = ['Reset my password', 'The export fails', 'Cancel my plan', 'Add a colleague', 'Where is my invoice?'].map(text => pair(text));
-  const [item] = nearCopies([...copies, ...others, others[0], { task: 'Notes', currentModel: 'a', candidateModel: 'b' }]);
-  assert.deepEqual(item, { task: 'Triage', candidate: 'small', requests: 11, different: 6 });
-  assert.match(copyWarning(item), /^5 of 11 requests repeat another one/);
-  assert.equal(copyWarning({ requests: 100, different: 90 }), '');
-  assert.equal(copyWarning({ requests: 5, different: 1 }), '');
-  assert.ok(!copyWarning(item).includes('charged'));
+test('near copies of a request count once, unless the number is the point', () => {
+  const { requestKey, tally } = require('../src/compare');
+  const pair = (text, good = true) => ({ date: '2026-12-01', employee: 'A', team: 'T', task: 'Triage', currentModel: 'large', candidateModel: 'small',
+    messages: [{ role: 'user', content: text }], current: { text: 'yes' }, candidate: good ? { text: 'yes' } : { text: '', error: 'timeout' } });
+  const copies = Array.from({ length: 6 }, (_, i) => pair(`Ticket ${700 + i} of 2026-12-${10 + i}: I was charged $${i}.50 twice`, i < 5));
+  const list = [...copies, pair('Reset my password'), pair('reset  my\npassword'), pair('Cancel my plan', false)];
+  const [one] = tally(list), [each] = tally(list, { copies: 'each' });
+  assert.deepEqual([one.checked, one.passed, one.repeated], [3, 2, 6]);
+  assert.deepEqual([each.checked, each.passed, each.repeated], [8, 6, 1]);
+  assert.notEqual(requestKey([{ role: 'user', content: 'Move ten items' }]), requestKey([{ role: 'user', content: 'Move two items' }]), 'words are not masked');
+  const [critical] = tally([pair('Case 1'), { ...pair('Case 2'), review: { critical: true } }]);
+  assert.deepEqual([critical.checked, critical.critical], [2, 1], 'a critical failure always counts');
 });

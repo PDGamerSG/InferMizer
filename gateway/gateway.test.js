@@ -13,6 +13,7 @@ const { budget, journal, forget } = require('./budget');
 const { scorecards } = require('./scorecards');
 const { cost, events, start } = require('./upstream');
 const { main } = require('./ctl');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const secrets = { client: 'c'.repeat(32), admin: 'a'.repeat(32) };
 const env = { TEST_KEY: 'provider-secret-value' };
@@ -727,7 +728,6 @@ test('a broken-off call of the smaller model lowers the measured saving, a refus
 test('three candidates for one task each need stronger evidence', async t => {
   const g = await setup(t, undefined, { shadow: { sample: 0 } });
   const evidence = { cost: 1000, candidateCost: 100, checked: 60, passed: 59, critical: 0 }, item = { task: 'Triage', current: 'large', candidate: 'small' };
-  assert.equal((await g.admin('evidence', { ...item, ...evidence, passed: 60 })).body.status, 'Recommend');
   assert.equal((await g.admin('evidence', { ...item, ...evidence, checked: 40, passed: 40 })).body.status, 'Recommend');
   assert.equal((await g.admin('evidence', { ...item, ...evidence, checked: 40, passed: 40, compared: 5 })).body.status, 'More samples needed');
   assert.equal((await g.admin('promote', item)).status, 409);
@@ -736,7 +736,7 @@ test('three candidates for one task each need stronger evidence', async t => {
 test('another model behind the same name starts the evidence again and raises one alert', async t => {
   let version = 'small-2026-10', n = 0;
   const g = await setup(t, ({ model }) => ({ text: 'Same', version: model === 'big-1' ? 'big-1' : version }), { shadow: { sample: 1 }, rollout: { recheck: 0 } });
-  const ask = async times => { for (let i = 0; i < times; i++) { await (await g.chat({ messages: [{ role: 'user', content: 'Question ' + n++ }] })).text(); await g.settled(); } };
+  const ask = async times => { for (let i = 0; i < times; i++) { await (await g.chat({ messages: [{ role: 'user', content: 'Question ' + word(n++) }] })).text(); await g.settled(); } };
   const card = async () => (await g.admin('scorecards')).body.scorecards[0];
   const alerts = async () => (await g.admin('alerts')).body.alerts.filter(a => a.kind === 'model changed');
   await ask(45);
@@ -765,6 +765,26 @@ test('an answer from before the change does not look like a change back', () => 
   assert.deepEqual([seen.current('small', 'a'), seen.current('small', 'b'), seen.current('small', undefined)], [false, true, true]);
   assert.deepEqual(log, [['small', 'a', 'b']]);
   assert.deepEqual(versions([{ name: 'small', target: 'other', version: 'a' }], models, () => {}).save(), [], 'another address starts new');
+});
+test('evidence that replaces earlier evidence is another chance and must be stronger', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } });
+  const send = async (checked, passed) => (await g.admin('evidence', { ...route, cost: 1000, candidateCost: 100, checked, passed, critical: 0 })).body.status;
+  assert.equal(await send(50, 45), 'More samples needed');
+  assert.equal(await send(120, 114), 'More samples needed');
+  assert.equal(await send(300, 293), 'Recommend', 'more checks on top of the earlier ones are no new start');
+  const h = await setup(t, undefined, { shadow: { sample: 0 } }), other = async (checked, passed) => (await h.admin('evidence', { ...route, cost: 1000, candidateCost: 100, checked, passed, critical: 0 })).body.status;
+  assert.equal(await other(50, 45), 'More samples needed');
+  assert.equal(await other(45, 45), 'More samples needed', 'a fresh lucky batch would have passed as a first one');
+  assert.equal(await other(100, 100), 'Recommend');
+});
+test('copies stop for a candidate that already failed, so the daily cap serves the others', async t => {
+  let n = 0;
+  const g = await setup(t, ({ model }) => ({ text: model !== 'big-1' ? 'no' : '{"a":1}' }), { shadow: { sample: 1 } }, { random: () => 0.5 });
+  const ask = async times => { for (let i = 0; i < times; i++) { await (await g.chat({ messages: [{ role: 'user', content: 'Question ' + word(n++) }] })).text(); await g.settled(); } };
+  await ask(60);
+  const { shadow } = (await g.admin('status')).body, [card] = (await g.admin('scorecards')).body.scorecards;
+  assert.equal(card.status, 'Below quality target');
+  assert.ok(card.pairs >= 5 && card.pairs < 50 && shadow.spared === 60 - card.pairs, card.pairs + ' pairs, ' + shadow.spared + ' spared');
 });
 test('list the configured models', async t => {
   const g = await setup(t);

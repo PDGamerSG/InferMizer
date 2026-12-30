@@ -6,7 +6,7 @@ const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
 const { failing } = require('../src/engine');
-const { decide, tally, nearCopies, copyWarning } = require('../src/compare');
+const { decide, tally } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -24,6 +24,8 @@ Grades pairs of answers with a language model. Each pair is graded in both order
   --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
   --max-tokens N     Longest grade in tokens (default 1000)
   --csv FILE         Write a usage CSV for the dashboard. Needs --labels if the judge graded any pair
+  --count-copies     Count requests that differ only in numbers one by one. Use it only if the
+                     number is the point of the task. Normally each group counts once
   --candidate NAME   Use only the pairs of this candidate model
   --labels FILE      Labels downloaded from judge.html. They replace the judge's grades for those pairs
   --gateway URL      Send the results to a gateway on this computer, as evidence for a promotion.
@@ -194,7 +196,7 @@ function number(text, name, fallback, low = 0, high = Infinity) {
 
 async function main(args) {
   const names = ['pairs', 'out', 'model', 'rubrics', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway', 'candidate'];
-  const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' },
+  const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' }, 'count-copies': { type: 'boolean' },
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (options.help) return void process.stdout.write(help);
   if (!options.pairs || !options.out || !options.model) throw new Error('Give --pairs, --out and --model. Use --help for all options');
@@ -212,6 +214,7 @@ async function main(args) {
   const maxTokens = number(options['max-tokens'], 'max-tokens', 1000, 50, 32000);
   const parallel = Math.floor(number(options.parallel, 'parallel', 4, 1, 16));
 
+  const copies = options['count-copies'] ? 'each' : 'one';
   // Check everything that can be wrong before any paid call.
   const rubrics = options.rubrics ? await judge.parseRubrics(fs.readFileSync(options.rubrics, 'utf8')) : new Map();
   const labels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
@@ -253,17 +256,16 @@ async function main(args) {
   const scripts = byScript(decided);
   const tasks = new Map();
   // A skipped rubric can still have a diagnostic count even if its costs are missing.
-  for (const row of rubrics.size ? tally(decided) : judge.usageRows(decided)) {
+  for (const row of rubrics.size ? tally(decided, { copies }) : judge.usageRows(decided, { copies })) {
     const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0 };
     for (const field of Object.keys(total)) total[field] += row[field];
     tasks.set(row.task, total);
   }
   for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', ' + t.critical + ' critical'
-    + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' repeated requests not counted' : ''));
+    + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' near copies not counted' : ''));
   for (const item of judge.support(results, labels)) {
     if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only the answers that you labelled count, and the same share of the answers that a fixed rule passed'));
   }
-  for (const item of nearCopies(results)) if (copyWarning(item)) console.log(item.task + ', ' + item.candidate + ': ' + copyWarning(item));
   // IDs only. The answers stay in the file.
   const list = (name, ids) => { if (ids.length) console.log(name + ': ' + ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '')); };
   const outcomes = decided.map(pair => ({ id: pair.id, ...decide(pair) }));
@@ -285,7 +287,7 @@ async function main(args) {
     if (!general && !part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const rows = (options.csv || options.gateway ? judge.exportRows(results, labels) : [])
+  const rows = (options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [])
     .map(row => ({ ...row, compared: tried.get(JSON.stringify([row.task, row.current])).size }));
   if (options.csv) {
     if (!report.usable) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));

@@ -161,9 +161,13 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       const [first] = (await team.recommendations()).workloads;
       assert.equal((await team.decide(first.id, 'keep')).evidence.status, 'Recommend');
       await team.importCSV(csv([tested('Tiny', '2026-12-02'), tested('Medium', '2026-12-03')]));
-      const { evidence } = await team.decide(first.id, 'keep');
-      assert.deepEqual([evidence.status, evidence.compared], ['More samples needed', 3]);
-      assert.equal((await team.recommendations()).workloads.find(item => item.id === first.id).status, evidence.status);
+      const { workloads } = await team.recommendations(), later = workloads.find(item => item.candidate === 'Medium');
+      // The first one was chosen alone and keeps its result. The later ones must prove much more.
+      for (const [item, status, place] of [[first, 'Recommend', 1], [later, 'More samples needed', 3]]) {
+        const { evidence } = await team.decide(item.id, 'keep'), shown = workloads.find(other => other.id === item.id);
+        assert.deepEqual([evidence.status, evidence.compared], [status, 3]);
+        assert.deepEqual([shown.status, shown.place, shown.bound], [status, place, evidence.bound]);
+      }
       await assert.rejects(team.importCSV(header + ',compared\n2026-12-04,Asha,Support,Reply,Large,Small,100,9,1,100,100,0,3'), /several models/);
     });
 
@@ -201,7 +205,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       const session = async (small, work) => {
         const gateway = createGateway(settings(small), secrets), base = 'http://127.0.0.1:' + await gateway.listen();
         const call = async (url, token, body, tags) => (await fetch(base + url, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { authorization: 'Bearer ' + token, ...(body && { 'content-type': 'application/json' }), ...tags } })).json();
-        const send = async (count, label) => { for (let i = 0; i < count; i++) await call('/v1/chat/completions', secrets.client, { model: 'Large', messages: [{ role: 'user', content: label + i }] }, { 'x-infermizer-employee': 'Asha', 'x-infermizer-team': 'Support', 'x-infermizer-task': 'Reply' }); await gateway.settled(); };
+        const send = async (count, label) => { for (let i = 0; i < count; i++) await call('/v1/chat/completions', secrets.client, { model: 'Large', messages: [{ role: 'user', content: label + ' ' + String.fromCharCode(97 + i % 26, 97 + Math.floor(i / 26)) }] }, { 'x-infermizer-employee': 'Asha', 'x-infermizer-team': 'Support', 'x-infermizer-task': 'Reply' }); await gateway.settled(); };
         try { return await work({ send, admin: (url, body) => call('/api/' + url, secrets.admin, body) }); } finally { await gateway.close(); }
       };
       const route = { task: 'Reply', current: 'Large', candidate: 'Small' };

@@ -11,9 +11,10 @@ const { mockProvider } = require('../gateway/mock');
 const { configure } = require('../gateway/config');
 const { prepare } = require('../gateway/upstream');
 const setupPage = require('../src/setup');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const secretText = 'The parcel of Asha Verma is lost near the old bridge';
-const record = (id, request, content = 'Question ' + id) => ({ id: 'r' + id, date: '2026-12-20', metadata: { task: id % 2 ? 'Triage' : 'Replies' },
+const record = (id, request, content = 'Question ' + word(id)) => ({ id: 'r' + id, date: '2026-12-20', metadata: { task: id % 2 ? 'Triage' : 'Replies' },
   request: { model: 'large', messages: [{ role: 'user', content }], ...request },
   response: { model: 'large', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'Fine.' } }], usage: { prompt_tokens: 50, completion_tokens: 5, total_tokens: 55 } } });
 

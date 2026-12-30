@@ -9,7 +9,7 @@ const { budget, journal } = require('../gateway/budget');
 const { start, prepare, highest } = require('../gateway/upstream');
 const { transcript } = require('../gateway/shadow');
 const { parsePairs } = require('../src/judge');
-const { tally, nearCopies, copyWarning } = require('../src/compare');
+const { tally } = require('../src/compare');
 const { summarize, difference } = require('../src/performance');
 const { decision } = require('../gateway/scorecards');
 const { read, formats, unsafe } = require('./traces');
@@ -25,6 +25,7 @@ const help = `Usage: node replay/run.js --traces FILE --config FILE --candidates
   --out FILE          Private pairs file (default local-data/pairs.jsonl)
   --preflight         First send up to 3 examples of each kind of request to each candidate, and stop.
                       Finds refused settings, empty answers and cut answers. Fails if one does not work
+  --count-copies      Count requests that differ only in numbers one by one
   --dry-run           Show tasks, hosts and highest cost without sending or writing
   --allow-remote      Allow sending requests outside this computer`;
 
@@ -171,7 +172,7 @@ async function run(out, jobs, cap, config, secrets) {
   } finally { fs.unlinkSync(out + '.lock'); }
 }
 
-function report(pairs, jobs, models, policy, print) {
+function report(pairs, jobs, models, policy, print, copies = 'one') {
   const groups = new Map(), comparisons = new Map();
   for (const { record: { task, model } } of jobs) {
     const key = JSON.stringify([task, model]);
@@ -186,7 +187,7 @@ function report(pairs, jobs, models, policy, print) {
     const limits = limitsFor(policy, comparisons.get(task));
     const ranked = models.map(({ name }) => {
       const items = list.filter(p => p.candidateModel === name);
-      const rows = tally(items), sum = key => rows.reduce((n, row) => n + row[key], 0);
+      const rows = tally(items, { copies }), sum = key => rows.reduce((n, row) => n + row[key], 0);
       const checked = sum('checked'), passed = sum('passed'), ungraded = sum('unscored');
       const [stats] = summarize(items);
       const cost = stats?.currentStats.costPerThousand ?? null, candidateCost = stats?.candidateStats.costPerThousand ?? null;
@@ -196,15 +197,14 @@ function report(pairs, jobs, models, policy, print) {
         decision({ cost, candidateCost, pairs: checked + ungraded, passed, failed: checked - passed, critical: sum('critical') }, limits).status;
       needsGrade ||= ungraded > 0;
       const saving = known ? cost - candidateCost : null;
-      return { approved: status === 'Recommend', saving, text: name + ' — ' + passed + ' of ' + (checked + ungraded) + ' passed, ' + (checked - passed) + ' failed, ' + ungraded +
+      return { approved: status === 'Recommend', repeated: sum('repeated'), saving, text: name + ' — ' + passed + ' of ' + (checked + ungraded) + ' passed, ' + (checked - passed) + ' failed, ' + ungraded +
         ' need a grade. ' + status + '. Per 1,000 requests ' + usd(candidateCost) + ' vs ' + usd(cost) + ' recorded, difference ' + usd(saving) +
         '. Median ' + (median === null ? 'unknown' : median + ' ms') + '. Failed calls ' + (stats?.candidateStats.failed ?? 0) };
     });
     ranked.sort((a, b) => b.approved - a.approved || (b.saving ?? -Infinity) - (a.saving ?? -Infinity));
     ranked.forEach((row, i) => print((i + 1) + '. ' + row.text));
-    // Every candidate got the same requests, so one sentence is enough.
-    const warning = nearCopies(list).map(copyWarning).find(Boolean);
-    if (warning) print(warning);
+    const copied = Math.max(...ranked.map(row => row.repeated));
+    if (copied) print(copied + ' requests differ from another one only in numbers and do not count again. Use --count-copies if the number is the point of the task.');
   }
   if (needsGrade) print('Answers that need a grade differ from the recorded ones. Until a judge or a person decides, they count as not passed.');
 }
@@ -212,7 +212,7 @@ function report(pairs, jobs, models, policy, print) {
 async function main(args, { env = process.env, print = console.log } = {}) {
   const names = ['traces', 'config', 'candidates', 'task-from', 'task', 'format', 'limit', 'max-usd', 'out'];
   const flag = { type: 'boolean' };
-  const { values: o } = parseArgs({ args, options: { help: flag, 'dry-run': flag, preflight: flag, 'allow-remote': flag,
+  const { values: o } = parseArgs({ args, options: { help: flag, 'dry-run': flag, preflight: flag, 'count-copies': flag, 'allow-remote': flag,
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (o.help) return print(help);
   if (!o.traces || !o.config || !o.candidates) throw Error('Give --traces, --config and --candidates');
@@ -259,7 +259,7 @@ async function main(args, { env = process.env, print = console.log } = {}) {
   print(pairs.length + ' of ' + jobs.length + ' calls recorded. Charged or reserved ' + usd(spent));
   if (pairs.length < jobs.length) print('Cost limit reached. Repeat with a larger --max-usd to continue.');
   if (pairs.some(p => p.candidate.costUpperBound)) print('Missing provider usage. Candidate costs include full reservations for those answers.');
-  report(pairs, jobs, models, config.policy, print);
+  report(pairs, jobs, models, config.policy, print, o['count-copies'] ? 'each' : 'one');
   if (pairs.length) print('Next, choose a separate local judge and replace MODEL.\nnode judge/run.js --pairs ' + quote(out) +
     ' --out ' + quote(out + '.graded.jsonl') + ' --model MODEL --url http://127.0.0.1:11434/v1');
 }

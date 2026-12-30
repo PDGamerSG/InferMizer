@@ -58,15 +58,19 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     }
   }
 
-  /** Candidates that anybody tested for this task, from copies or from supplied evidence. */
-  function candidatesOf({ task, current, candidate }) {
-    const same = [...evidence.values()].filter(item => item.task === task && item.current === current);
-    return Math.max(new Set([candidate, ...cards.candidates(task, current), ...same.map(item => item.candidate)]).size, ...same.map(item => item.compared ?? 1));
+  /** How much stronger the evidence must be, over all candidates from copies and from supplied evidence. */
+  function penaltyOf({ task, current, candidate }) {
+    const same = [...evidence.values()].filter(item => item.task === task && item.current === current), first = new Map();
+    for (const { candidate: name, since = '' } of [...cards.candidates(task, current), ...same]) if (!first.has(name) || since < first.get(name)) first.set(name, since);
+    // Each earlier start with other numbers counts like a candidate that came before.
+    const again = Array.from({ length: evidence.get(workload({ task, current, candidate }))?.starts ?? 0 }, (_, i) => ({ candidate: '#' + i, since: String(i) }));
+    const { penalty } = engine.standing([...again, ...[...first].map(([name, since]) => ({ candidate: name, since: '~' + since }))], candidate, policy.threshold);
+    return Math.max(penalty, ...same.map(item => item.compared ?? 1));
   }
 
   function status(item, override = 0) {
-    const all = candidatesOf(item), judged = row => verdict({ ...row, compared: all }, policy);
-    const card = cards.get(item.task, item.current, item.candidate, all), supplied = evidence.get(workload(item));
+    const penalty = penaltyOf(item), judged = row => verdict({ ...row, penalty }, policy);
+    const card = cards.get(item.task, item.current, item.candidate, penalty), supplied = evidence.get(workload(item));
     // A critical failure stays until an operator clears it. Newer good results do not undo it.
     if (supplied?.blocked > override) return 'Critical failure';
     const fresh = supplied && now() - supplied.at < policy.evidenceDays * 86400000;
@@ -99,13 +103,16 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     }
     if (!(Number.isInteger(tried) && tried >= 1 && tried <= 100)) throw new Refused('compared must be the number of tested models, from 1 to 100', 400);
     const blocked = critical ? sequence + 1 : evidence.get(workload(input))?.blocked;
+    const before = evidence.get(workload(input)), failed = item => item.checked - item.passed;
+    const goesOn = !before || (checked >= before.checked && passed >= before.passed && failed(input) >= failed(before));
     evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, ...(tried > 1 && { compared: tried }), at: now(),
+      since: before?.since ?? new Date(now()).toISOString().slice(0, 10), starts: (before?.starts ?? 0) + (goesOn ? 0 : 1),
       targets: targets(current, candidate), sequence: ++sequence, ...(blocked && { blocked }) });
     // Bad news acts at once, even when it cannot be saved yet.
     safely(persist);
     const route = find(task, current);
     if (route?.candidate === candidate) review(route);
-    return { status: blocked ? 'Critical failure' : verdict({ ...input, compared: candidatesOf(input) }, policy) };
+    return { status: blocked ? 'Critical failure' : verdict({ ...input, penalty: penaltyOf(input) }, policy) };
   }
 
   /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */

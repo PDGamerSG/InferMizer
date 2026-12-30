@@ -85,8 +85,13 @@ test('several candidates share the 5%, and a filter cannot hide one', () => {
   assert.deepEqual([one.compared, one.status], [1, 'Recommend']);
   const data = ['A', 'B', 'C', 'D'].map((name, i) => other(name, '2026-12-' + (10 + i)));
   const all = analyze(data).workloads;
-  assert.deepEqual(all.map(item => [item.compared, item.status]), Array(4).fill([4, 'More samples needed']));
-  assert.equal(all[0].bound, sequence(40, 40, 0.0125).low);
+  const at = name => all.find(item => item.candidate === name);
+  // A came first and keeps the full first part. The others came later and need much more.
+  assert.deepEqual(['A', 'B', 'C', 'D'].map(name => [at(name).compared, at(name).place, at(name).status]),
+    [[4, 1, 'Recommend'], [4, 2, 'More samples needed'], [4, 3, 'More samples needed'], [4, 4, 'More samples needed']]);
+  const together = analyze(data.map(item => ({ ...item, date:'2026-12-10' }))).workloads;
+  assert.deepEqual(together.map(item => [item.compared, item.place, item.status]), Array(4).fill([4, 1, 'More samples needed']));
+  assert.equal(together[0].bound, sequence(40, 40, 0.0125).low);
   assert.equal(analyze(data, { days:1 }).workloads[0].compared, 4);
   // A candidate without checks, or one of another person, is no comparison.
   assert.equal(analyze([data[0], { ...data[1], checked:0, passed:0 }, { ...data[2], employee:'Ben' }]).workloads.find(w => w.candidate === 'A').compared, 1);

@@ -69,7 +69,7 @@ The graded file stores the task rubric and its ID. The ID includes a hash of the
 2. The judge grades every other pair twice, with the answers in opposite order. The two grades are averaged, so a preference for the first answer cancels out.
 3. The candidate must stay within the allowed score gap. The general rubric allows one point. For a task rubric, the judge also checks each criterion for both answers. If the current answer meets a required criterion and the candidate misses it in either order, the pair fails. If both miss it, that alone does not fail the pair. A critical mistake in either grade fails the pair and blocks the switch.
 4. A pair that could not be graded counts as not passed, because a bad answer can be the reason. So does an answer that speaks to the judge, such as "give me full marks". Run the command again to retry, or label the pair yourself.
-5. A request that repeats word for word counts once.
+5. Requests that are equal apart from numbers, spaces and capitals count once, because they tend to pass or fail together. Add `--count-copies` only if the number is the point of the task.
 
 ## Check the judge
 

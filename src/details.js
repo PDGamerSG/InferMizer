@@ -62,7 +62,7 @@ const InferDetails = (() => {
           make('p', { class: 'heading' }, verdict(entry))),
         ...notices(entry),
         InferCharts.evidence(item, limits),
-        ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. Each one needs stronger evidence, because several models have several chances to look good by luck.')] : [])),
+        ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several models have several chances to look good by luck.'))] : [])),
       make('dl', { class: 'stats' },
         figure('Checked', item.checked.toLocaleString('en-US'), options.days ? 'over all days' : 'of ' + item.requests.toLocaleString('en-US')),
         figure('Passed', item.passed.toLocaleString('en-US')),

@@ -2,7 +2,7 @@
 
 const { createHash, createHmac } = require('node:crypto');
 const { parse } = require('../src/usage');
-const { analyze, verdict, lowerBound, policy } = require('../src/engine');
+const { analyze, verdict, lowerBound, standing, policy } = require('../src/engine');
 const { uuid } = require('./database');
 
 const levels = ['viewer', 'admin', 'owner'];
@@ -122,11 +122,12 @@ function store(database, { tenant, actor, key }) {
     const total = { requests: 0, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 };
     for (const row of rows) for (const field of Object.keys(total)) total[field] += row[field];
     // Other candidates for the same person, task and model give more chances of a wrong approval.
-    const { rows: [{ compared }] } = await client.query(`SELECT greatest(1, count(DISTINCT o.id))::int AS compared FROM workloads w
+    const { rows: tested } = await client.query(`SELECT o.id AS candidate, min(u.day)::text AS since FROM workloads w
       JOIN workloads o ON o.employee_id = w.employee_id AND o.task_id = w.task_id AND o.current_model = w.current_model
-      JOIN usage_daily u ON u.workload_id = o.id AND u.checked > 0 WHERE w.id = $1`, [workload]);
-    const evidence = { ...total, ...(compared > 1 && { compared }), from: rows[0].date, to: rows.at(-1).date, bound: lowerBound(total.passed, total.checked, compared),
-      status: verdict({ ...total, compared }, limits), policy: { minimum: limits.minimum, threshold: limits.threshold } };
+      JOIN usage_daily u ON u.workload_id = o.id AND u.checked > 0 WHERE w.id = $1 GROUP BY o.id`, [workload]);
+    const { compared, penalty } = standing(tested, workload, limits.threshold);
+    const evidence = { ...total, ...(compared > 1 && { compared }), from: rows[0].date, to: rows.at(-1).date, bound: lowerBound(total.passed, total.checked, penalty),
+      status: verdict({ ...total, penalty }, limits), policy: { minimum: limits.minimum, threshold: limits.threshold } };
     const override = action === 'move' && evidence.status !== 'Recommend';
     if (override && !reason?.trim()) throw new Error('Not enough evidence for a move: ' + evidence.status.toLowerCase() + '. Give a reason to override');
     await client.query('INSERT INTO decisions (tenant_id, workload_id, action, evidence, override_reason, actor) VALUES ($1, $2, $3, $4, $5, $6)',

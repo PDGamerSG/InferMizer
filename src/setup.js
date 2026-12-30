@@ -8,7 +8,7 @@ const InferSetup = (() => {
     port: 8788, dataDir: 'local-data/gateway', timeoutSeconds: 120,
     shadow: { sample: 0.1, candidates: {}, workers: 4, queue: 200, dailyCapUsd: 5, storeAnswers: false, retentionDays: 0 },
     rollout: { steps: [0.1, 0.25, 0.5, 1], requests: 50, errorRate: 0.05, latencyRatio: 1.5, stepSeconds: 60, split: 'sticky', recheck: 0.02 },
-    policy: { minimum: 40, threshold: 0.9, evidenceDays: 30 }
+    policy: { minimum: 40, threshold: 0.9, evidenceDays: 30, copies: 'one' }
   };
   const modelFields = ['input', 'output', 'cachedInput', 'attachment', 'currency', 'usdPerUnit', 'until'];
   const removable = ['temperature', 'top_p', 'stop', 'seed', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'reasoning_effort', 'verbosity', 'parallel_tool_calls'];
@@ -110,6 +110,7 @@ const InferSetup = (() => {
       need(whole(policy.minimum, 1, 100000), ['policy', 'minimum'], 'Enter a whole number from 1 to 100,000.');
       need(between(policy.threshold, 0.5, 0.999), ['policy', 'threshold'], 'Enter a percentage from 50 to 99.9.');
       need(whole(policy.evidenceDays, 1, 3650), ['policy', 'evidenceDays'], 'Enter a whole number from 1 to 3650.');
+      need(['one', 'each'].includes(policy.copies), ['policy', 'copies'], 'Enter one or each.');
     }
     return found;
   }
@@ -128,7 +129,7 @@ const InferSetup = (() => {
 
   // Settings with one value. Percentages are typed as 10 and saved as 0.1.
   const percentages = ['shadow.sample', 'rollout.errorRate', 'rollout.recheck', 'policy.threshold'];
-  const texts = ['dataDir', 'rollout.split'];
+  const texts = ['dataDir', 'rollout.split', 'policy.copies'];
 
   // Blank becomes undefined and other text NaN. The checks refuse both.
   function number(text) {
@@ -155,7 +156,7 @@ const InferSetup = (() => {
       values: { webhook: false, 'alerts.webhook.urlEnv': 'INFERMIZER_ALERT_URL', port: '8788', dataDir: defaults.dataDir, timeoutSeconds: '120',
         'shadow.sample': '10', 'shadow.dailyCapUsd': '5', 'shadow.storeAnswers': false, 'shadow.retentionDays': '30', 'shadow.workers': '4', 'shadow.queue': '200',
         'rollout.steps': '10, 25, 50, 100', 'rollout.requests': '50', 'rollout.errorRate': '5', 'rollout.latencyRatio': '1.5', 'rollout.stepSeconds': '60',
-        'rollout.split': 'sticky', 'rollout.recheck': '2', 'policy.minimum': '40', 'policy.threshold': '90', 'policy.evidenceDays': '30' }
+        'rollout.split': 'sticky', 'rollout.recheck': '2', 'policy.minimum': '40', 'policy.threshold': '90', 'policy.evidenceDays': '30', 'policy.copies': 'one' }
     };
   }
   const blankProvider = { name: '', url: '', needsKey: true, keyEnv: '', streamUsage: true };

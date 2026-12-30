@@ -14,6 +14,7 @@ const { tally } = require('../src/compare');
 const { verdict } = require('../src/engine');
 const { read } = require('./traces');
 const { main, limitsFor, sample } = require('./run');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const sampleText = name => fs.readFileSync(path.join(__dirname, 'samples', name + (name === 'otlp' ? '.json' : '.jsonl')), 'utf8');
 const original = () => JSON.parse(sampleText('openai'));
@@ -23,7 +24,7 @@ const lines = rows => rows.map(row => JSON.stringify(row)).join('\n');
 function requests(n) {
   return Array.from({ length: n }, (_, i) => {
     const row = original();
-    row.request.messages[1].content = privateText + i;
+    row.request.messages[1].content = privateText + ' ' + word(i);
     return row;
   });
 }
@@ -340,7 +341,7 @@ test('D. Do not silently discard generation options or replay partial tool defin
 test('F. The ranked output uses the correction even for an unfinished comparison', () => {
   const { report } = require('./run');
   const p = JSON.parse(sampleText('pairs'));
-  const pairs = Array.from({ length: 40 }, (_, id) => ({ ...p, id: String(id), messages: [{ role: 'user', content: String(id) }] }));
+  const pairs = Array.from({ length: 40 }, (_, id) => ({ ...p, id: String(id), messages: [{ role: 'user', content: 'Question ' + word(id) }] }));
   const models = [p.candidateModel, 'a', 'b', 'c', 'd', 'e'].map(name => ({ name }));
   const summarize = list => {
     const log = [];

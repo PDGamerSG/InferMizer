@@ -101,7 +101,7 @@ A team that tests eight cheaper models has eight chances to approve a bad one. T
 
 The price is more checks for a good model: at 95%, a median of 251 with three candidates, against 171 with one. So test two or three likely candidates and not every model on the list.
 
-- The workspace, the judge, the gateway and the replay count the candidates of one task by themselves.
+- The workspace, the judge, the gateway and the replay count the candidates of one task by themselves. Candidates that come later need more, see below.
 - A closed test can need fewer checks when several candidates are good. It is not built, because an equal split is easier to check by hand.
 - The number of different **tasks** is not corrected. With 20 tasks, expect that a wrong approval happens somewhere more often than in one task. The gateway keeps checking after a switch for this reason.
 
@@ -160,10 +160,59 @@ Near copies of each question: 1 gives 3.6%, 2 gives 20.1%, 5 gives 54.2%, 10 giv
 - **Shared errors make it stricter than needed.** With strongly shared errors, eight candidates give 2.2%.
 - **The price is missed switches.** With one good candidate among three, the rule finds it within 500 checks in 85.2% of runs instead of 92.0%. Among eight, 77.0% instead of 92.7%.
 
-Two things break the guarantee, and the tools cannot fully prevent them:
+### Two gaps that the simulation found, and how they were closed
 
-- **Adding candidates one after another.** The first candidate was judged when nobody knew of the others. Three in a row give 5.8% and eight give 8.9%. Choose the candidates before you start.
-- **Near copies of a question.** If every question comes twice in slightly different words and both pass or fail together, wrong approvals rise from 3.6% to 20.1%. Five copies give 54.2%. The tools remove requests that repeat word for word. The judge and the replay warn when a fifth or more of the requests are equal except for their numbers, but they cannot see copies in other words. Take requests at random from different people and days.
+An earlier version of the rule had two gaps. Both are closed since 31 December 2026. The same program shows the rule before and after:
+
+```sh
+node evaluation/several.js --changes 31122026
+node evaluation/several.js --changes 7
+```
+
+~~~text
+Seed 31122026
+Candidates added one after another, all just below 90%: any wrong approval
+  before                                1 models   3.6%   2 models   5.0%   3 models   5.9%   8 models   9.0%
+  now                                   1 models   3.6%   2 models   3.3%   3 models   4.2%   8 models   3.3%
+A good model (95%) that comes first, second or third: found within 500 checks
+  before                                no. 1  92.5%   no. 2  88.9%   no. 3  86.2%
+  now                                   no. 1  92.5%   no. 2  73.7%   no. 3  60.7%
+Copies of each question that pass or fail together, model just below 90%: wrong approval
+  before                                1 times   3.6%   2 times  20.0%   5 times  53.1%   10 times  74.0%
+  now                                   1 times   3.6%   2 times   3.3%   5 times   2.7%   10 times   1.7%
+The same copies, good model (95%): found within 500 requests
+  before                                1 times  92.5%   2 times  91.2%   5 times  91.8%   10 times  93.0%
+  now                                   1 times  92.5%   2 times  65.9%   5 times  27.4%   10 times  13.1%
+Copies that are only partly alike (half end like the first), model just below 90%: wrong approval
+  before                                2 times  10.3%   5 times  20.8%   10 times  33.2%
+  now                                   2 times   3.3%   5 times   2.7%   10 times   1.7%
+One good model (95%) among eight, 4,000 calls: found, and any wrong approval
+  all eight to the end                  others 90.0%  77.3%   wrong   2.7%   others 85.0%  77.3%   wrong   0.1%   others 75.0%  78.6%   wrong   0.0%
+  hopeless ones dropped                 others 90.0%  78.7%   wrong   3.1%   others 85.0%  90.5%   wrong   0.1%   others 75.0% 100.0%   wrong   0.0%
+~~~
+
+The second seed gives the same picture: with eight candidates in a row 8.8% before and 3.7% now, and with every question twice 20.3% before and 3.7% now.
+
+**Candidates added one after another.** The rule now treats the 5% as an amount to spend, an idea known as [alpha spending](https://pubmed.ncbi.nlm.nih.gov/7973215/). The candidates of the first day share the first part. Each later day gets a part of the rest: a half, a sixth, a twelfth and so on, which add up to one.
+
+- The rest exists because the first comparison does not use the full 5%. The rule spreads its evidence over all pass rates, and the part below the target adds almost nothing when a model is approved. At a target of 90%, the first comparison therefore uses at most 4.36%. The proof is in the comment of `standing` in [engine.js](../src/engine.js). So nothing changes for a team that chooses its candidates before it starts.
+- **Assumption:** the day on which a candidate is added does not depend on its own later answers. The bound holds for candidates that fail on the same questions.
+- **Price:** a good model that comes second is found in 73.7% of runs instead of 88.9%, and one that comes third in 60.7% instead of 86.2%. At a target of 80%, almost nothing is left for later candidates.
+- Evidence that replaces earlier evidence, instead of adding to it, counts as a later start as well.
+
+**Near copies of a question.** Requests that differ only in numbers, spaces or capitals form a group, and only the first one of a group counts. A critical failure in a copy always counts.
+
+- **Assumption:** the first request of each group passes or fails independently of other groups. Nothing is assumed about the copies.
+- **Price:** if every question really comes twice, the same 500 requests hold only 250 units, and a good model is found in 65.9% of runs instead of 91.2%.
+- For a task where the number is the point, such as converting amounts, `--count-copies` or `policy.copies: "each"` counts every request.
+- Copies in other words are still not found. If half of them end like the first one, two copies of each question gave 10.3% wrong approvals before. So take requests at random from different people and days.
+
+**Lost power.** With one good model among eight, the rule finds it in 77.3% of runs.
+
+- **Kept:** the gateway stops copies for a candidate when its checks already prove that it misses the target, except for one in twenty. The same 4,000 calls then find the good model in 90.5% of runs if the others are at 85%, and in all runs if they are at 75%. If the others are just below 90%, it changes little. Wrong approvals do not rise beyond sampling error, because a stopped candidate can no longer be approved. The replay does not do this yet.
+- **Not kept:** a test of each candidate against today's model, with a margin of five points. It found the good one in 92.0% of 400 runs when both models failed on the same questions, but in only 65.5% when they shared half of the difficulty.
+- **Not kept:** choosing the best two after 80 questions and starting again. It needs a third of the calls, but found the good one in only 65.2% of runs when the others were just below 90%.
+- **Not kept:** evidence from above the target only. It gained about one percentage point.
 
 ## What parity costs
 

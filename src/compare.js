@@ -106,8 +106,8 @@ const InferCompare = (() => {
 
   /**
    * Count outcomes per day, person, task and model pair. Unscored pairs are reported but
-   * never counted as checked, so they cannot raise or lower the measured quality. A request
-   * that repeats word for word counts once per task, because it adds no new evidence.
+   * never counted as checked, so they cannot raise or lower the measured quality. Near
+   * copies of a request count once per task, see `requestKey`. A critical failure always counts.
    */
   function tally(pairs, options) {
     const groups = new Map(), asked = new Set();
@@ -121,7 +121,7 @@ const InferCompare = (() => {
       // `unresolved` marks a pair that must not count yet, whatever a rule or a judge says.
       if (outcome === 'unscored' || (pair.unresolved && !critical)) { group.unscored++; continue; }
       if (pair.messages?.length) {
-        const request = JSON.stringify([task, currentModel, candidateModel, pair.messages]);
+        const request = JSON.stringify([task, currentModel, candidateModel, requestKey(pair.messages, options?.copies)]);
         if (asked.has(request) && !critical) { group.repeated++; continue; }
         asked.add(request);
       }
@@ -134,26 +134,17 @@ const InferCompare = (() => {
   }
 
   /**
-   * Requests of each task that are equal except for numbers, such as the same ticket text with other
-   * IDs. Both models tend to pass or fail them together, so they are weaker evidence than their
-   * count says. They still count, because a number can be the point of a request.
+   * Requests with the same key count as one unit of evidence. Spaces, capitals and numbers do not
+   * make a request new: a ticket text with another ID or date tends to pass or fail like the first
+   * one, and the rule needs units that pass or fail on their own. Only the first of a group counts.
+   * It is chosen before anybody knows its result. `copies: 'each'` is for tasks where the number is
+   * the point, such as a conversion of amounts.
    */
-  function nearCopies(pairs) {
-    const tasks = new Map();
-    for (const { task, currentModel, candidateModel, messages } of pairs) {
-      if (!messages?.length) continue;
-      const key = JSON.stringify([task, currentModel, candidateModel]);
-      if (!tasks.has(key)) tasks.set(key, { task, candidate: candidateModel, whole: new Set(), plain: new Set() });
-      const text = JSON.stringify(messages.map(({ role, content }) => [role, content])).toLowerCase().replace(/(\\[nrt]|\s)+/g, ' ');
-      tasks.get(key).whole.add(text);
-      tasks.get(key).plain.add(text.replace(/\d+([.,:/-]\d+)*/g, '0'));
-    }
-    return [...tasks.values()].map(({ task, candidate, whole, plain }) => ({ task, candidate, requests: whole.size, different: plain.size }));
+  function requestKey(messages, copies = 'one') {
+    const text = JSON.stringify(messages).toLowerCase().replace(/(\\[nrt]|\s)+/g, ' ');
+    return copies === 'each' ? text : text.replace(/\d+([.,:/-]\d+)*/g, '0');
   }
-  /** One sentence for a task where a fifth or more of the requests are near copies, or nothing. */
-  const copyWarning = ({ requests, different }) => requests >= 10 && different <= requests * 0.8
-    ? (requests - different) + ' of ' + requests + ' requests repeat another one with other numbers. The evidence is weaker than the count says, so add requests from other people and days.' : '';
 
-  return { nearCopies, copyWarning, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
+  return { requestKey, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferCompare;
