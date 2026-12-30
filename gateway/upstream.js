@@ -24,11 +24,13 @@ function flatten(content) {
 
 // Collects one answer from a whole reply or from the parts of a stream.
 function collector() {
-  let text = '', usage, finished = false, size = 0;
+  let text = '', usage, version, finished = false, size = 0;
   const tools = new Map();
   return {
     add(data) {
       if (data?.usage) usage = data.usage;
+      // The model that the provider says it used. It is stored and shown, so only a plain name counts.
+      if (typeof data?.model === 'string' && /^[\w.:/@+-]{1,120}$/.test(data.model)) version = data.model;
       const choice = data?.choices?.find(item => (item.index ?? 0) === 0);
       if (!choice) return;
       if (choice.finish_reason) finished = true;
@@ -54,7 +56,7 @@ function collector() {
       return { text, ...(tools.size && { tools: [...tools.values()] }),
         input: count(usage?.prompt_tokens), output: count(usage?.completion_tokens), cached,
         // Part of `output`: tokens that the user pays for and never sees.
-        ...(thinking && { thinking }) };
+        ...(thinking && { thinking }), ...(version && { version }) };
     }
   };
 }

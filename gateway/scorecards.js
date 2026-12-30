@@ -58,8 +58,13 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     return { task, current, candidate, ...total, repeated, ...decision(total, { ...limits, alpha: 0.05 / Math.max(1, compared) }) };
   }
 
+  /** Start again for every card with this model. */
+  function forget(model) {
+    for (const card of cards.values()) if (card.current === model || card.candidate === model) Object.assign(card, { days: {}, seen: [], repeated: 0 });
+  }
+
   return {
-    add,
+    add, forget,
     candidates,
     /** `compared` is the number of candidates, if the caller knows of more than the cards show. */
     get(task, current, candidate, compared = 1) {

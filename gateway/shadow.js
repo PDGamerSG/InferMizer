@@ -83,7 +83,7 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
     } finally { budget.settle(ticket, spent); }
     counts.completed++;
     onPair({ id: randomUUID(), date: now().toISOString().slice(0, 10), ...tags, currentModel: model, candidateModel: candidate,
-      messages: transcript(request.messages), ...(back ? { current: result, candidate: answer } : { current: answer, candidate: result }) });
+      messages: transcript(request.messages), ...(back ? { current: result, candidate: answer } : { current: answer, candidate: result }) }, target.name);
   }
 
   return {

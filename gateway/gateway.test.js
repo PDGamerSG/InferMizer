@@ -64,7 +64,7 @@ test('forward an answer and record one pair', async t => {
   const [pair] = g.pairs();
   assert.deepEqual(Object.keys(pair), ['id', 'date', 'employee', 'team', 'task', 'currentModel', 'candidateModel', 'messages', 'current', 'candidate']);
   assert.deepEqual(pair.messages, [{ role: 'user', content: 'Hi' }]);
-  assert.deepEqual(Object.keys(pair.current), ['text', 'input', 'output', 'milliseconds', 'costMicros']);
+  assert.deepEqual(Object.keys(pair.current), ['text', 'input', 'output', 'version', 'milliseconds', 'costMicros']);
   assert.equal(pair.current.costMicros, 600);
   assert.equal(pair.candidate.costMicros, 40);
   assert.equal(pair.candidate.text, 'Small answer');
@@ -732,6 +732,39 @@ test('three candidates for one task each need stronger evidence', async t => {
   assert.equal((await g.admin('evidence', { ...item, ...evidence, checked: 40, passed: 40, compared: 5 })).body.status, 'More samples needed');
   assert.equal((await g.admin('promote', item)).status, 409);
   assert.equal((await g.admin('evidence', { ...item, ...evidence, compared: 0 })).status, 400);
+});
+test('another model behind the same name starts the evidence again and raises one alert', async t => {
+  let version = 'small-2026-10', n = 0;
+  const g = await setup(t, ({ model }) => ({ text: 'Same', version: model === 'big-1' ? 'big-1' : version }), { shadow: { sample: 1 }, rollout: { recheck: 0 } });
+  const ask = async times => { for (let i = 0; i < times; i++) { await (await g.chat({ messages: [{ role: 'user', content: 'Question ' + n++ }] })).text(); await g.settled(); } };
+  const card = async () => (await g.admin('scorecards')).body.scorecards[0];
+  const alerts = async () => (await g.admin('alerts')).body.alerts.filter(a => a.kind === 'model changed');
+  await ask(45);
+  assert.deepEqual([(await card()).pairs, (await card()).status], [45, 'Recommend']);
+  await g.admin('evidence', { ...route, ...good });
+  await g.restart();
+  await ask(1);
+  assert.deepEqual([(await card()).pairs, (await alerts()).length], [46, 0], 'a restart is no change');
+  version = 'small-2026-12';
+  await ask(3);
+  assert.deepEqual([(await card()).pairs, (await card()).status], [3, 'More samples needed']);
+  const [alert, ...more] = await alerts();
+  assert.equal(more.length, 0);
+  assert.match(alert.text, /^small \(small-2026-10 to small-2026-12\)/);
+  assert.equal(alert.level, 'act now');
+  assert.equal((await g.admin('promote', route)).status, 409, 'reviewed evidence about the old model does not count either');
+  await ask(42);
+  assert.equal((await g.admin('promote', route)).status, 200);
+});
+test('an answer from before the change does not look like a change back', () => {
+  const { versions } = require('./versions');
+  const models = new Map([['small', { target: 'u small' }]]), log = [];
+  const seen = versions([{ name: 'small', target: 'u small', version: 'a' }, { name: 'gone', target: 'x', version: 'b' }], models, (...change) => log.push(change));
+  seen.note('small', undefined);
+  seen.note('small', 'b');
+  assert.deepEqual([seen.current('small', 'a'), seen.current('small', 'b'), seen.current('small', undefined)], [false, true, true]);
+  assert.deepEqual(log, [['small', 'a', 'b']]);
+  assert.deepEqual(versions([{ name: 'small', target: 'other', version: 'a' }], models, () => {}).save(), [], 'another address starts new');
 });
 test('list the configured models', async t => {
   const g = await setup(t);

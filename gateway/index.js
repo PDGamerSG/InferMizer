@@ -13,6 +13,7 @@ const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
 const { shadow } = require('./shadow');
 const { routes, Refused } = require('./routes');
+const { versions } = require('./versions');
 
 const maxChat = 4 * 1024 * 1024, maxAdmin = 64 * 1024;
 
@@ -95,7 +96,14 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   live.check(config.models, new Map(past.map(entry => [entry.id, entry.action])));
 
   // Counters are saved once per second. A write that fails is tried again the next time.
-  const changed = new Set(), writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save };
+  const changed = new Set(), writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': () => served.save() };
+  const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
+    cards.forget(name);
+    changed.add('scorecards.json');
+    live.forget(name);
+    notices.modelChanged(name, from, to);
+  });
+  const note = (name, version) => { if (served.note(name, version)) changed.add('versions.json'); };
   let swept = '';
   function maintain() {
     live.retry();
@@ -110,7 +118,10 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   const timer = setInterval(maintain, 1000);
   timer.unref();
   const copies = shadow({ settings: config.shadow, recheck: config.rollout.recheck, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
-    onPair(pair) {
+    onPair(pair, called) {
+      note(called, pair[called === pair.candidateModel ? 'candidate' : 'current'].version);
+      // One half can be older than a change of its model. Such a pair compares nothing that exists.
+      if (!served.current(pair.currentModel, pair.current.version) || !served.current(pair.candidateModel, pair.candidate.version)) return;
       cards.add(pair);
       changed.add('scorecards.json');
       quietly(() => live.compared(pair));
@@ -131,7 +142,9 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
         if (!res.write(piece)) await once(res, 'drain', { signal });
       }
       res.end();
-      return { ok: true, sent, answer: reply.result() };
+      const answer = reply.result();
+      note(model.name, answer.version);
+      return { ok: true, sent, answer };
     } catch (error) {
       return { ok: false, sent, error: error instanceof Failure ? error : new Failure('Stopped') };
     }
