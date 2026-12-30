@@ -191,14 +191,14 @@ function report(pairs, jobs, models, policy, print) {
         decision({ cost, candidateCost, pairs: checked + ungraded, passed, failed: checked - passed, critical: sum('critical') }, limits).status;
       needsGrade ||= ungraded > 0;
       const saving = known ? cost - candidateCost : null;
-      return { approved: status === 'Recommend', saving, text: name + ' — ' + passed + ' of ' + checked + ' passed, ' + ungraded +
-        ' not graded yet. ' + status + '. Per 1,000 requests ' + usd(candidateCost) + ' vs ' + usd(cost) + ' recorded, difference ' + usd(saving) +
+      return { approved: status === 'Recommend', saving, text: name + ' — ' + passed + ' of ' + (checked + ungraded) + ' passed, ' + (checked - passed) + ' failed, ' + ungraded +
+        ' need a grade. ' + status + '. Per 1,000 requests ' + usd(candidateCost) + ' vs ' + usd(cost) + ' recorded, difference ' + usd(saving) +
         '. Median ' + (median === null ? 'unknown' : median + ' ms') + '. Failed calls ' + (stats?.candidateStats.failed ?? 0) };
     });
     ranked.sort((a, b) => b.approved - a.approved || (b.saving ?? -Infinity) - (a.saving ?? -Infinity));
     ranked.forEach((row, i) => print((i + 1) + '. ' + row.text));
   }
-  if (needsGrade) print('Written answers still need a grade.');
+  if (needsGrade) print('Answers that need a grade differ from the recorded ones. Until a judge or a person decides, they count as not passed.');
 }
 
 async function main(args, { env = process.env, print = console.log } = {}) {

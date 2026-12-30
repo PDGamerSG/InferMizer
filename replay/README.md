@@ -39,6 +39,10 @@ Replay detects each record. Use `--format` to choose a reader. The [samples](sam
 - Include a date and the recorded cost. Replay reads `costMicros`, `cost_usd`, LiteLLM spend or Langfuse total cost. Otherwise it uses recorded token counts and the recorded model's price in the config. It skips a missing cost when it cannot calculate one. The judge needs costs on both sides.
 - Use complete text and function calls. Replay skips cut or masked text, incomplete tool history, missing schemas, media, several choices and unsupported request settings. It reports the line and reason. No reader can spot content or options silently left out by an exporter. Check the source settings before relying on the result.
 
+## A real run
+
+One run on 31 December 2026 replayed 48 invented support tickets on a model with 3.4 billion parameters on a Mac. The recorded answers were the right ones, written by hand. It took 19 seconds. 41 of 48 answers matched and 7 chose another queue, among them two security reports. The result was "More samples needed". A second start of the same command sent nothing again.
+
 ## Sample, cost and restart
 
 Replay removes duplicate requests within each task. It orders the requests by a hash with a fixed seed and takes up to `--limit` per task (default 60). It compares every selected request with every candidate until it reaches the spending limit. Candidate settings in the config take precedence. The default output ceiling is 4,096 tokens if neither source sets one.
@@ -53,7 +57,7 @@ Files have mode 0600. The pairs contain unencrypted prompts, tool details and an
 
 The list shows recommended candidates first, then larger estimated savings per 1,000 calls. Each comparison uses the same successful calls for both costs. Failed calls count against quality. The median measures the candidate's reply time. A lower cost alone does not show that a model is good enough.
 
-Replay uses the gateway's decision rule. Exact matches can pass. A wrong tool, broken JSON or failed call can fail. Written answers with no result still need a grade. They do not count as passes. By default a recommendation needs lower cost, no critical errors, at least 40 cases and evidence of a pass rate of at least 90%.
+Replay uses the gateway's decision rule. Exact matches can pass. A wrong tool, broken JSON or failed call can fail. An answer that differs from the recorded one, such as other words or another category, needs a grade from a judge or a person. Until then it counts as not passed, because the recorded answer can be the wrong one. By default a recommendation needs lower cost, no critical errors, at least 40 cases and evidence of a pass rate of at least 90%.
 
 For each task, replay divides the error allowance of 0.05 by the number of planned model comparisons. With six candidates and one reference, each confidence sequence uses 0.05 / 6. This Bonferroni correction covers repeated checks and selection among candidates, even when candidates share requests. It assumes representative, independent cases over time. It does not cover new experiments chosen after seeing results. The other pages keep their usual single-comparison rule.
 

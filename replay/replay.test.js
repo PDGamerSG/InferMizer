@@ -249,7 +249,7 @@ test('B. Replay uses the recorded price or gateway rates, keeps settings and fla
   assert.equal(x.seen[0].body.response_format.type, 'text');
   assert.ok(!x.seen[0].body.user);
   assert.ok(!JSON.stringify(x.pairs()).includes('a-person'));
-  assert.ok(x.log.some(line => /still need a grade/.test(line)));
+  assert.ok(x.log.some(line => /differ from the recorded ones/.test(line)));
   assert.ok(!x.log.join('').includes(privateText));
 });
 
