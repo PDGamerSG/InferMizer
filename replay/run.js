@@ -10,6 +10,7 @@ const { start, prepare, highest } = require('../gateway/upstream');
 const { transcript } = require('../gateway/shadow');
 const { parsePairs } = require('../src/judge');
 const { tally } = require('../src/compare');
+const { failing } = require('../src/engine');
 const { summarize, difference } = require('../src/performance');
 const { decision } = require('../gateway/scorecards');
 const { read, formats, unsafe } = require('./traces');
@@ -189,11 +190,21 @@ function report(pairs, jobs, models, policy, print, copies = 'one') {
       const items = list.filter(p => p.candidateModel === name);
       const rows = tally(items, { copies }), sum = key => rows.reduce((n, row) => n + row[key], 0);
       const checked = sum('checked'), passed = sum('passed'), ungraded = sum('unscored');
+      // Like the gateway, only known failures can prove a miss for one person.
+      const people = new Map();
+      for (const row of rows) {
+        const person = people.get(row.employee) ?? { checked: 0, passed: 0 };
+        person.checked += row.checked + row.unscored;
+        person.passed += row.passed + row.unscored;
+        people.set(row.employee, person);
+      }
+      const weak = failing([...people.values()], limits);
       const [stats] = summarize(items);
       const cost = stats?.currentStats.costPerThousand ?? null, candidateCost = stats?.candidateStats.costPerThousand ?? null;
       const median = difference(items.filter(p => !p.candidate.error).map(p => p.candidate.milliseconds).filter(Number.isFinite)).median;
       const known = stats?.priced > 0 && stats.priced + stats.candidateStats.failed === items.length;
-      const status = !items.length ? 'No calls' : !known ? 'Cost unknown' :
+      const status = !items.length ? 'No calls' : weak ? 'Below quality target for one person (' + weak.passed + ' of ' + weak.checked + ' at best)' :
+        !known ? 'Cost unknown' :
         decision({ cost, candidateCost, pairs: checked + ungraded, passed, failed: checked - passed, critical: sum('critical') }, limits).status;
       needsGrade ||= ungraded > 0;
       const saving = known ? cost - candidateCost : null;

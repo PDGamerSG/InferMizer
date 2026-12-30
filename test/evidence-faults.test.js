@@ -132,3 +132,9 @@ test('a grade or label cannot pass empty answers and tool calls still count', ()
   const call = { tools: [{ name: 'read', arguments: '{}' }] };
   assert.equal(decide({ current: call, candidate: call }).outcome, 'pass');
 });
+
+test('replay pools one person across days but needs known failures to prove a miss', () => {
+  const answers = candidate => list(50, i => pair(i, { date: '2026-12-' + (10 + i % 20), employee: 'B', ...(i >= 10 && { candidate }) }));
+  assert.match(report(answers({ error: 'timeout', costMicros: null })), /Below quality target for one person/);
+  assert.doesNotMatch(report(answers({ text: 'Maybe', costMicros: 5 })), /Below quality target/);
+});

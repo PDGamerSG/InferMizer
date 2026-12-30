@@ -73,6 +73,8 @@ The list shows recommended candidates first, then larger estimated savings per 1
 
 Replay uses the gateway's decision rule. Requests that differ only in numbers count once, unless you add `--count-copies`. Exact matches can pass. A wrong tool, broken JSON or failed call can fail. An answer that differs from the recorded one, such as other words or another category, needs a grade from a judge or a person. Until then it counts as not passed, because the recorded answer can be the wrong one. By default a recommendation needs lower cost, no critical errors, at least 40 cases and evidence of a pass rate of at least 90%.
 
+Replay also checks each person across all days. If known failures show that the model falls below the target for one person, it fails for the task. This check gives ungraded answers the benefit of the doubt. They still cannot help the model win approval.
+
 For each task, replay divides the error allowance of 0.05 by the number of planned model comparisons. With six candidates and one reference, each confidence sequence uses 0.05 / 6. This Bonferroni correction covers repeated checks and selection among candidates, even when candidates share requests. It assumes representative, independent cases over time. It does not cover new experiments chosen after seeing results. The other pages keep their usual single-comparison rule.
 
 Open the file in [pairs.html](../pairs.html). For written answers, choose a separate judge. Replace MODEL with its local name.
