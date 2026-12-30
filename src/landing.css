@@ -45,6 +45,16 @@ html.lenis { height: auto; }
 .key { width: .8rem; height: .8rem; background: var(--saved); }
 .key.current { background: var(--current); }
 
+.mistakes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1rem; list-style: none; padding: 0; }
+.mistakes li { display: flex; flex-direction: column; justify-content: space-between; gap: 1.75rem; padding: 1.5rem; }
+.mistakes blockquote { margin: 0; font-size: clamp(1.25rem, 2.2vw, 1.625rem); line-height: 1.25; letter-spacing: -.02em; font-weight: 560; text-wrap: balance; }
+.mistakes dl { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.mistakes dt { color: var(--quiet); font-size: .9375rem; }
+.mistakes dd { font-weight: 600; }
+.mistakes .wrong { color: var(--stop); }
+.case-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1.5rem 1rem; }
+#real > .note { max-width: 80ch; }
+
 /* Quality from 50% to 100%, so the 90% target sits at 80% of the width. */
 .range { position: relative; height: 3.75rem; }
 .range::before { content: ""; position: absolute; inset: 2.75rem 0 auto; border-top: 2px solid var(--field); }
