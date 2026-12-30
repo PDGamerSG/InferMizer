@@ -271,7 +271,7 @@
       if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
       const added = InferUsage.addChecks(rows, InferUsage.parse(await file.text()));
       const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
-      if (!added.checks && !added.critical) throw Error(text.replace(/\.$/, ''));
+      if (!added.checks && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
       load(added.rows, $('source').firstChild.textContent, sample, text, true);
       if (sample) $('source').lastChild.textContent = text;
     } catch (error) {

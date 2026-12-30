@@ -3,8 +3,21 @@
 const InferCompare = (() => {
   const defaults = Object.freeze({ tolerance: 1 });
 
+  // Keep the digits of numbers that JSON.parse could round. In older browsers
+  // without token source, require identical input for documents with numbers.
+  class Digits {
+    constructor(text) { this.text = text; }
+  }
+  const preserve = body => (key, value, context) => {
+    if (typeof value !== 'number') return value;
+    if (!context?.source) return new Digits(body);
+    const text = context.source;
+    return !Number.isFinite(value) || /[eE]/.test(text) || text.replace(/\D/g, '').length > 15 ? new Digits(text) : value;
+  };
+
   // Canonical JSON text: sorted keys and trimmed strings, so equal values compare equal.
   function canonical(value) {
+    if (value instanceof Digits) return value.text;
     if (typeof value === 'string') return JSON.stringify(value.trim());
     if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']';
     if (value && typeof value === 'object') {
@@ -15,13 +28,16 @@ const InferCompare = (() => {
   }
 
   // Objects and arrays only. A Markdown code fence around the document is tolerated.
-  function parseDocument(text) {
+  function parseDocument(text, exact = false) {
     const body = String(text ?? '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     if (!/^[{[]/.test(body)) return undefined;
-    try { return JSON.parse(body); } catch { return undefined; }
+    try { return JSON.parse(body, exact ? preserve(body) : undefined); } catch (error) {
+      if (error instanceof RangeError) throw error;
+      return undefined;
+    }
   }
 
-  const kind = value => value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+  const kind = value => value instanceof Digits ? 'number' : value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
 
   // Same keys and value kinds. Every element of a list must match the shape of the first.
   function sameShape(a, b) {
@@ -36,13 +52,13 @@ const InferCompare = (() => {
   }
 
   // With `loose`, each text of several words becomes one mark. Two good messages rarely use the same words.
-  const mask = value => typeof value === 'string' ? /\S\s+\S/.test(value) ? '(text)' : value
+  const mask = value => value instanceof Digits ? value : typeof value === 'string' ? /\S\s+\S/.test(value) ? '(text)' : value
     : Array.isArray(value) ? value.map(mask)
     : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mask(item)])) : value;
 
   function argumentsText(value, loose) {
     let parsed = value ?? {};
-    if (typeof value === 'string') try { parsed = JSON.parse(value); } catch { return value.trim(); }
+    if (typeof value === 'string') try { parsed = JSON.parse(value, preserve(value)); } catch { return value.trim(); }
     return canonical(loose ? mask(parsed) : parsed);
   }
 
@@ -66,6 +82,7 @@ const InferCompare = (() => {
     if (/\n[ \t]+\S/.test(text)) return text.split('\n').map(line => line.trimEnd()).join('\n').trim();
     return text.split(/\s+/).filter(Boolean).map(word => /\d/.test(word) ? word : word.toLowerCase()).join(' ');
   }
+  const empty = answer => !String(answer.text ?? '').trim() && !answer.tools?.length;
   const validScore = n => typeof n === 'number' && n >= 1 && n <= 10;
   const passes = (grade, tolerance = defaults.tolerance) => !grade.critical && !grade.missing?.length &&
     grade.current - grade.candidate <= (grade.tolerance ?? tolerance);
@@ -83,8 +100,9 @@ const InferCompare = (() => {
     if (candidate.error) return result('fail', 'call failed');
     const tools = toolDifference(current, candidate);
     if (tools && !['different arguments', 'different wording'].includes(tools)) return result('fail', 'tool choice');
-    const expected = parseDocument(current.text);
-    const actual = expected === undefined ? undefined : parseDocument(candidate.text);
+    if (empty(candidate) && empty(current)) return result('unscored', 'no signal');
+    const expected = parseDocument(current.text, true);
+    const actual = expected === undefined ? undefined : parseDocument(candidate.text, true);
     if (expected !== undefined && (actual === undefined || !sameShape(expected, actual))) {
       return result('fail', 'JSON structure');
     }
@@ -145,6 +163,6 @@ const InferCompare = (() => {
     return copies === 'each' ? text : text.replace(/\d+([.,:/-]\d+)*/g, '0');
   }
 
-  return { requestKey, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
+  return { requestKey, empty, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferCompare;

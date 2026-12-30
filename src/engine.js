@@ -113,8 +113,9 @@ const InferEngine = (() => {
     for (const row of rows) {
       if (!row.checked) continue;
       if (!tested.has(place(row))) tested.set(place(row), new Map());
-      const found = tested.get(place(row)), known = found.get(row.candidate) ?? { candidate: row.candidate, since: row.date, stated: 1 };
-      if (row.date < known.since) known.since = row.date;
+      const since = row.checkDays?.[0]?.date ?? row.date;
+      const found = tested.get(place(row)), known = found.get(row.candidate) ?? { candidate: row.candidate, since, stated: 1 };
+      if (since < known.since) known.since = since;
       known.stated = Math.max(known.stated, row.compared ?? 1);
       found.set(row.candidate, known);
     }

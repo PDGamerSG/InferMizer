@@ -89,6 +89,7 @@ node cli.js retain --days 180
 ```
 
 - An import uses the same CSV as the dashboard. Values replace stored values for the same day, person, task and current model. Importing a file twice changes nothing. Rows that are missing from a new file stay.
+- A row without checks updates the costs and keeps the stored checks. An import that would remove a critical failure is refused. If the failure was recorded by mistake, use `import FILE --replace-critical`. The audit log notes it.
 - Recommendations use the dashboard's own calculation, so the figures are equal.
 - A move needs evidence that passes the default rule. Otherwise give `--reason`, which is stored with the decision. Each decision keeps a copy of its evidence.
 - Run `retain` on a schedule. Nothing is deleted automatically.
@@ -141,7 +142,7 @@ Changes wait in Postgres until Neo4j has saved them. If Neo4j is not available, 
 - The graph holds no employee, not even a pseudonym.
 - `erase` deletes a person's workloads, usage and decisions, and removes them from the graph. Their pseudonym stays on a block list, so that an old file cannot bring them back.
 - Old copies can remain in database history and backups. After you restore one, run `erase` again for everyone erased since then. Keep that list outside the database.
-- `retain` also deletes people without recent usage, together with their decisions, and older gateway counts. The log of switches stays.
+- `retain` also deletes people without recent usage, together with their decisions, and older gateway counts. The log of switches stays. Critical failures of the deleted days are gone too, and the command says how many. A model that was blocked only by them can qualify again with new checks, so choose a period that is long enough.
 - The app role can add and remove members, because owners do that on the page. It cannot create companies.
 - The app role can add to the audit log but cannot change or delete entries. The database owner can. Export the log if you need stronger proof.
 

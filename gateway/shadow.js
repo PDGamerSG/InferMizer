@@ -68,8 +68,6 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
       for await (const _ of reply.output()) { /* Read to the end. */ }
       result = reply.result();
       spent = result.costMicros;
-      if (!back && empty(result) && !empty(answer)) result.error = 'Empty answer';
-      else if (!back && result.cut && !answer.cut) result.error = 'Cut off at the token limit';
     } catch (error) {
       if (stop.signal.aborted) return; // Says nothing about the candidate.
       // A refused call is free. After a timeout the provider may still charge for the work.
@@ -84,9 +82,12 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
       counts.failed++;
       if (back) return; // The old model failed, not the one under test.
     } finally { budget.settle(ticket, spent); }
+    const current = back ? result : answer, trial = back ? answer : result;
+    if (!trial.error && empty(trial) && !empty(current)) trial.error = 'Empty answer';
+    else if (trial.cut) trial.error = 'Cut off at the token limit';
     counts.completed++;
     onPair({ id: randomUUID(), date: now().toISOString().slice(0, 10), ...tags, currentModel: model, candidateModel: candidate,
-      messages: transcript(request.messages), ...(back ? { current: result, candidate: answer } : { current: answer, candidate: result }) }, target.name);
+      messages: transcript(request.messages), current, candidate: trial }, target.name);
   }
 
   return {
@@ -97,4 +98,4 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
   };
 }
 
-module.exports = { shadow, transcript };
+module.exports = { shadow, transcript, attachments };

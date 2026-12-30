@@ -27,7 +27,7 @@ const InferDrift = (() => {
    */
   function detect(rows, options) {
     const { window, minimum } = { ...defaults, ...options };
-    const days = rows.filter(row => row.checked).sort((a, b) => b.date.localeCompare(a.date));
+    const days = rows.flatMap(row => row.checkDays ?? [row]).filter(row => row.checked).sort((a, b) => b.date.localeCompare(a.date));
     const total = days.reduce((sum, row) => sum + row.checked, 0);
     const size = Math.max(minimum, Math.min(window, Math.floor(total / 2)));
     let next = 0;

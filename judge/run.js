@@ -133,7 +133,8 @@ function evidence(rows) {
   const totals = new Map(), people = new Map();
   for (const { task, current, candidate, ...row } of rows) {
     const key = JSON.stringify([task, current, candidate]);
-    if (!totals.has(key)) totals.set(key, { task, current, candidate, ...(row.compared > 1 && { compared: row.compared }), cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
+    if (!totals.has(key)) totals.set(key, { task, current, candidate, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
+    if (row.compared > 1) totals.get(key).compared = Math.max(totals.get(key).compared ?? 1, row.compared);
     for (const field of ['cost', 'candidateCost', 'checked', 'passed', 'critical']) totals.get(key)[field] += row[field];
     if (!people.has(key)) people.set(key, new Map());
     const person = people.get(key).get(row.employee) ?? { checked: 0, passed: 0 };
@@ -144,25 +145,39 @@ function evidence(rows) {
   return [...totals].map(([key, total]) => {
     const weak = failing([...people.get(key).values()]);
     if (!weak) return total;
-    console.log(total.task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). That result is sent for the whole task');
-    return { ...total, checked: weak.checked, passed: weak.passed, critical: Math.min(total.critical, weak.checked - weak.passed) };
+    return failingResult(total, weak, 'one person (' + weak.passed + ' of ' + weak.checked + ')');
   });
 }
 
-async function sendEvidence(url, token, items, transport = fetch) {
-  for (const item of items) {
-    const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
-    const reply = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error('The gateway refused the result for ' + item.task + ': status ' + response.status);
-    if (!['Critical failure', 'No savings', 'More samples needed', 'Recommend', 'Below quality target'].includes(reply?.status)) {
-      throw new Error('Unreadable gateway result for ' + item.task);
-    }
-    console.log('Gateway, ' + item.task + ': ' + reply.status);
-  }
+// A subgroup cannot stand in for the task's critical failures. Send the real
+// totals in that case. Even one critical failure blocks the whole task.
+function failingResult(total, weak, reason) {
+  console.log(total.task + ' fails for ' + reason + (total.critical
+    ? '. Sending the whole task to include all critical failures' : '. That result is sent for the whole task'));
+  return total.critical ? total : { ...total, checked: weak.checked, passed: weak.passed };
 }
 
-const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined });
+// The gateway answers with a status, or says why the result does not count.
+const answers = /^(Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+
+async function sendEvidence(url, token, items, transport = fetch) {
+  const errors = [];
+  for (const item of items) {
+    const name = item.task + ' (' + item.current + ' to ' + item.candidate + ')';
+    try {
+      const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
+      const reply = await response.json().catch(() => ({}));
+      if (!response.ok) errors.push('The gateway refused the result for ' + name + ': status ' + response.status);
+      else if (!answers.test(reply?.status)) {
+        errors.push('Unreadable gateway result for ' + name);
+      } else console.log('Gateway, ' + item.task + ': ' + reply.status);
+    } catch { errors.push('Could not reach the gateway for ' + name); }
+  }
+  if (errors.length) throw new Error(errors.join('\n'));
+}
+
+const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined, compared: undefined });
 
 /**
  * Read an earlier output file. A pair is graded again if its answers or rubric changed, if grading
@@ -174,13 +189,23 @@ async function resume(file, pairs, rubrics, model) {
   let whole = text;
   try { if (text.slice(end).trim()) JSON.parse(text.slice(end)); } catch { whole = text.slice(0, end); }
   if (whole && !whole.endsWith('\n')) whole += '\n';
-  const saved = whole.trim() ? judge.parsePairs(whole) : [], now = new Map(pairs.map(pair => [pair.id, content(pair)]));
+  const saved = whole.trim() ? judge.parsePairs(whole) : [], now = new Map(pairs.map(pair => [pair.id, pair]));
   if (saved.some(pair => pair.judge && pair.judge.model !== model)) throw new Error('The output file was graded by another judge. Choose a new file');
-  const same = pair => !now.has(pair.id) || (now.get(pair.id) === content(pair) &&
+  const same = pair => !now.has(pair.id) || (content(now.get(pair.id)) === content(pair) &&
     (!pair.judge || pair.judge.rubric === (rubrics.get(pair.task) ?? judge.rubric).id));
+  let updated = false;
+  for (const pair of saved) {
+    const input = now.get(pair.id);
+    if (!input) continue;
+    const count = Math.max(input.compared ?? 1, pair.compared ?? 1);
+    if (count > 1) {
+      updated ||= pair.compared !== count;
+      input.compared = pair.compared = count;
+    }
+  }
   const kept = saved.filter(pair => same(pair) && !pair.judge?.error);
   await judge.verifyGrades(kept);
-  if (kept.length < saved.length || whole !== text) {
+  if (updated || kept.length < saved.length || whole !== text) {
     fs.writeFileSync(file + '.new', kept.map(pair => JSON.stringify(pair) + '\n').join(''), { mode: 0o600 });
     fs.renameSync(file + '.new', file);
   }
@@ -217,7 +242,7 @@ async function main(args) {
   const copies = options['count-copies'] ? 'each' : 'one';
   // Check everything that can be wrong before any paid call.
   const rubrics = options.rubrics ? await judge.parseRubrics(fs.readFileSync(options.rubrics, 'utf8')) : new Map();
-  const labels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
+  const savedLabels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
   const token = process.env.INFERMIZER_ADMIN_TOKEN;
   if (options.gateway) {
     if (!local(new URL(options.gateway).hostname)) throw new Error('The gateway must run on this computer');
@@ -225,13 +250,8 @@ async function main(args) {
     if (!token) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
   }
 
-  const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8')), pairs = all.filter(pair => !options.candidate || pair.candidateModel === options.candidate);
-  // Choosing one of several candidates afterwards does not make the others unseen.
-  const tried = new Map();
-  for (const { task, currentModel, candidateModel } of all) {
-    const key = JSON.stringify([task, currentModel]);
-    tried.set(key, (tried.get(key) ?? new Set()).add(candidateModel));
-  }
+  const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
+  const pairs = judge.currentPairs(all, options.candidate, console.log);
   if (!pairs.length) throw new Error('No pair has that candidate model');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
@@ -252,6 +272,11 @@ async function main(args) {
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
+  const labels = judge.matchingLabels(results, savedLabels);
+  const legacy = savedLabels.filter(label => !label.hash).length;
+  if (legacy) console.log(legacy + ' old labels have no answer hash. Only critical warnings count. Open the original grades and labels on judge.html to confirm them.');
+  const skipped = savedLabels.filter(label => label.hash).length - labels.filter(label => label.hash).length;
+  if (skipped) console.log('Ignored ' + skipped + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
   const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels);
   const scripts = byScript(decided);
   const tasks = new Map();
@@ -284,28 +309,26 @@ async function main(args) {
     const general = report.reports.length === 1 && part.id === judge.rubric.id;
     console.log((general ? 'Judge' : 'Judge for ' + part.id) + ': ' + part.status);
     for (const check of part.checks) console.log('  ' + check.name + ': ' + check.text);
-    if (!general && !part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above.');
+    if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Confirmed critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const rows = (options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [])
-    .map(row => ({ ...row, compared: tried.get(JSON.stringify([row.task, row.current])).size }));
+  const rows = options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [];
   if (options.csv) {
-    if (!report.usable) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
+    if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
     parse(text);
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
     console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
   }
   if (options.gateway) {
-    if (!report.usable) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    if (!rows.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
     const items = evidence(rows);
     for (const item of items) {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
         other.task === item.task && other.current === item.current && other.candidate === item.candidate);
       if (!weak) continue;
       // The gateway keeps one result per task, so a script that fails must stand for the whole task.
-      Object.assign(item, { checked: weak.checked, passed: weak.passed });
-      console.log(item.task + ' fails for ' + weak.script + ' script. That result is sent for the whole task');
+      Object.assign(item, failingResult(item, weak, weak.script + ' script'));
     }
     await sendEvidence(options.gateway, token, items);
   }

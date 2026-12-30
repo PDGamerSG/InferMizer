@@ -155,8 +155,8 @@
     if (!file) return;
     done('Importing ' + file.name + '.');
     try {
-      const { rows, changed, skipped } = await call('import', await file.text(), 'text/csv');
-      done(plural(rows, 'row') + ' read, ' + changed.toLocaleString('en-US') + ' changed.' + (skipped ? ' ' + plural(skipped, 'row') + ' skipped, because the person was erased.' : ''));
+      const { rows, changed, skipped, checksKept } = await call('import', await file.text(), 'text/csv');
+      done(plural(rows, 'row') + ' read, ' + changed.toLocaleString('en-US') + ' changed.' + (skipped ? ' ' + plural(skipped, 'row') + ' skipped, because the person was erased.' : '') + (checksKept ? ' ' + plural(checksKept, 'row') + ' had no checks, so the stored checks stay.' : ''));
       await showWorkloads();
     } catch (error) { problem(error); }
   });
