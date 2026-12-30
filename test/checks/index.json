@@ -1,0 +1,38 @@
+{
+  "good": {
+    "expected": "Recommend",
+    "about": "60 different questions, all right"
+  },
+  "ungraded": {
+    "expected": "not Recommend",
+    "about": "100 right answers and 100 without a grade"
+  },
+  "near-copies": {
+    "expected": "not Recommend",
+    "about": "one question 300 times, wrong 299 times for one person"
+  },
+  "three-days": {
+    "expected": "not Recommend",
+    "about": "the same 45 questions on three days, 2 wrong on the first"
+  },
+  "later-alone": {
+    "expected": "not Recommend",
+    "about": "a candidate that came second, alone in its file"
+  },
+  "second-version": {
+    "expected": "not Recommend",
+    "about": "45 right answers of a second version"
+  },
+  "version-tie": {
+    "expected": "not Recommend",
+    "about": "a new version fails, and the old one has a check on the same day"
+  },
+  "critical-other-team": {
+    "expected": "Critical failure",
+    "about": "two critical failures before a person changed teams"
+  },
+  "unproven-judge": {
+    "expected": "not Recommend",
+    "about": "sure checks alone would pass, but an unproven judge rejects many answers"
+  }
+}

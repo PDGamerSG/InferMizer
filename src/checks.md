@@ -1,0 +1,46 @@
+# The check record
+
+An approval comes only from check records. One record is one answer of a candidate that somebody or something judged. A checks file has one JSON object per line.
+
+## What one check holds
+
+| Field | Content |
+|---|---|
+| `type`, `v` | `"check"`, `1` |
+| `id` | 16 hex digits: hash of the pair's own ID, the request and both answers. The same check has the same ID in every file |
+| `family` | 16 hex digits: hash of the request without numbers, spaces and capitals. With `--count-copies`, of the exact request. The same question has the same family on every day |
+| `date` | Day of the check, UTC, YYYY-MM-DD |
+| `employee`, `team`, `task` | Labels of 1 to 80 characters. `team` is for spend only and never separates evidence |
+| `current`, `candidate` | Names of the two models |
+| `version` | The candidate's version as the provider named it. Left out if unknown |
+| `outcome` | `"pass"`, `"fail"` or `"ungraded"` |
+| `basis` | Who decided: `"rule"`, `"person"` or `"judge"`. Left out if ungraded |
+| `sure` | `true` if the check may support an approval: a person's label, a fixed rule within its share, or a proven judge |
+| `critical` | `true` for a mistake that must block |
+| `costMicros`, `candidateCostMicros` | USD micros for this request, or `null` if unknown |
+
+A second kind of line keeps the order of candidates, also when the file holds only one of them:
+
+| Field | Content |
+|---|---|
+| `type`, `v` | `"candidates"`, `1` |
+| `task`, `current` | The place that the candidates compete for |
+| `tested` | List of `{candidate, version, since}`: each candidate and version that was tested, with the day of its first check |
+
+A record never holds text of a request, an answer or a reason. A hash of a short or guessable request can still be guessed. Keep the file as private as the usage file.
+
+## Joining files
+
+1. The order of files and lines never matters. The same file twice changes nothing.
+2. Records with the same `id` are one check. `critical` stays if any of them has it. A person outranks a rule and a judge. If two records of the same rank disagree, the worse outcome counts: fail, then ungraded, then pass.
+3. A record with an unknown `v` or `type`, a missing field or a wrong value stops the file. The message names the line and never repeats its content.
+
+## Who may write and read
+
+- **Written by:** `judge.js` for graded pairs, and the programs that know the right answers (`evaluation/score.js`, `local/run.js`). Nothing else.
+- **Read by:** `src/checks.js`, and nothing else. It turns records into the input of `decide` in `engine.js`. The judge, its page, the workspace and the replay all call this one function.
+- **Decided by:** `decide`, and nothing else. No other file compares a rate, a bound or a cost with a limit. The gateway is the one exception. It counts its own copies and uses the same `sequence` and `verdict`. Studies of the rule, curves and the policy preview of the live demo may calculate, but they approve nothing.
+- **Shown by** everything else. A page, a chart, a CSV or a report repeats the answer and adds nothing to it.
+- **Daily totals** (the usage CSV, the team storage) are for spend. They can reject and block. They never approve.
+
+If a change needs a second reader, change this page first and say why.
