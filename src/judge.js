@@ -155,7 +155,8 @@ Reply with one JSON object and nothing else:
       const invalid = () => { throw new Error('Invalid saved grade in record ' + (i + 1)); };
       const saved = pair.judge;
       if (!saved) {
-        if (pair.review || needsJudge(pair)) invalid();
+        // A pair without any grade is only ungraded. It never counts as checked.
+        if (pair.review) invalid();
         continue;
       }
       if (!short(saved.model, 256) || !short(saved.rubric, 120)) invalid();

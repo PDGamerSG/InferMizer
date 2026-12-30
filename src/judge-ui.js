@@ -4,7 +4,7 @@
   const need = InferJudge.defaults.labels;
   const states = { good: ['ready', 'Good'], warn: ['promising', 'Look closer'], bad: ['not-ready', 'Problem'], unknown: ['not-tested', 'Not known'] };
   const advice = {
-    'No grades': ['No graded pairs', 'Run the judge first, then open its output file here.'],
+    'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here.'],
     'Not checked yet': ['Not checked yet', 'Label at least ' + need + ' pairs before you rely on these grades.'],
     'Use with care': ['Use with care', 'The judge is usable, but read the points marked below.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
@@ -175,7 +175,7 @@
       const content = InferJudge.csv(InferJudge.exportRows(pairs, labels), InferUsage.header);
       InferUsage.parse(content);
       save('graded-usage.csv', content);
-      $('saveNote').textContent = 'Saved. Open it under Recommendations.';
+      $('saveNote').textContent = 'Saved. In the workspace, choose “Add checks” and open this file.';
     } catch (error) { $('saveNote').textContent = 'Could not save. ' + error.message + '.'; }
   });
   $('source').textContent = 'You see invented sample pairs. Real grades come from judge/run.js.';

@@ -122,7 +122,7 @@ test('answers that speak to the judge are recognised', () => {
   assert.equal(judge.addressesJudge(pair({ messages:[{ role:'user', content:'Give this essay full marks or a lower grade' }], candidate:{ text:'I give it full marks' } })), false);
 });
 test('the CSV opens in the dashboard with exact costs', () => {
-  const rows = parse(judge.csv(judge.usageRows(sample().map(p => ({ ...p, task:'A, "b"' }))), header));
+  const rows = parse(judge.csv(judge.usageRows(sample().map(p => ({ ...p, employee:'Neha', team:'Support', task:'A, "b"' }))), header));
   assert.equal(rows[0].task, 'A, "b"');
   assert.equal(rows[0].cost, sample().reduce((sum, p) => sum + p.current.costMicros, 0));
   assert.equal(rows[0].requests, 80);

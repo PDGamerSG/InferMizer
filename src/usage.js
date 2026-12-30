@@ -63,6 +63,42 @@ const InferUsage = (() => {
     });
   }
 
+  /**
+   * Add checked answers to usage that has none, without changing requests or costs. The file with
+   * checks holds only the compared requests, so its own cost says nothing about the real bill.
+   * A workload that already has checks stays as it is: the same answers must not count twice.
+   * Only a new critical failure is added there, because it must never get lost.
+   */
+  function addChecks(rows, checks) {
+    const key = row => JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]);
+    const next = rows.map(row => ({ ...row })), groups = new Map(), found = new Map();
+    for (const row of next) groups.has(key(row)) ? groups.get(key(row)).push(row) : groups.set(key(row), [row]);
+    for (const row of checks) if (row.checked) found.has(key(row)) ? found.get(key(row)).push(row) : found.set(key(row), [row]);
+    const result = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0 };
+    const sum = (list, field) => list.reduce((total, row) => total + row[field], 0);
+    for (const [id, list] of found) {
+      const days = groups.get(id)?.sort((a, b) => a.date.localeCompare(b.date));
+      if (!days) { result.unknown += sum(list, 'checked'); continue; }
+      if (sum(days, 'checked')) {
+        result.already++;
+        const extra = sum(list, 'critical') - sum(days, 'critical'), last = days.at(-1);
+        if (extra > 0) { last.checked += extra; last.critical += extra; result.critical += extra; }
+        continue;
+      }
+      result.workloads++;
+      for (const { date, checked, passed, critical } of list) {
+        // Checks can come from other days than the usage. Use the last day before them, or the first day.
+        const day = days.findLast(row => row.date <= date) ?? days[0];
+        day.checked += checked;
+        day.passed += passed;
+        day.critical += critical;
+        result.checks += checked;
+        result.critical += critical;
+      }
+    }
+    return result;
+  }
+
   function csv(lines) {
     return lines.map(fields => fields.map(field => {
       const value = String(field);
@@ -112,6 +148,6 @@ const InferUsage = (() => {
     }
     return csv(lines);
   }
-  return { parse, demoCSV, exportReport, header, limit };
+  return { parse, addChecks, demoCSV, exportReport, header, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferUsage;

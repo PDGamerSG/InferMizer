@@ -250,3 +250,11 @@ test('a gateway error never echoes the response body', async () => {
   await assert.rejects(sendEvidence('http://localhost', 'invented', [{ task:'Triage' }], refuse),
     error => /Triage.*409/.test(error.message) && !error.message.includes('private'));
 });
+
+test('a file that nobody graded opens as ungraded, but a review without a judge is refused', async () => {
+  const plain = pair('Triage');
+  await judge.verifyGrades([plain]);
+  assert.equal(judge.audit([plain]).status, 'No grades');
+  assert.equal(decide(plain).outcome, 'unscored');
+  await assert.rejects(judge.verifyGrades([{ ...plain, review: { current: 5, candidate: 9, critical: false } }]), /Invalid saved grade/);
+});

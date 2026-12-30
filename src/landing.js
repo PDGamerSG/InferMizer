@@ -9,7 +9,7 @@
 
   // Four sample workloads that end in four different ways.
   const { workloads, series } = InferEngine.analyze(InferSample.rows());
-  const samples = ['Customer FAQs', 'Code documentation', 'Complex debugging', 'Policy questions']
+  const samples = ['Refund replies', 'Code documentation', 'Complex debugging', 'Policy questions']
     .map(task => workloads.find(item => item.task === task));
 
   function verdict(item, proof) {
