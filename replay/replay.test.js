@@ -99,11 +99,11 @@ test('C. Eight workers share the cap, keep timeout charges and resume only unfin
   let active = 0, peak = 0;
   const x = await setup(t, 12, async () => {
     peak = Math.max(peak, ++active);
-    await new Promise(resolve => setTimeout(resolve, 40));
-    active--;
-    return { text: 'ok', delay: 500 };
+    // Hold all eight connections open until the client times out.
+    if (active <= 8) await new Promise(() => {});
+    return { text: 'ok' };
   });
-  x.data.timeoutSeconds = 0.25;
+  x.data.timeoutSeconds = 2;
   x.save();
   await x.run('--max-usd', '0.000160');
   assert.equal(peak, 8);
@@ -201,4 +201,169 @@ test('G. Dry run reports tasks and highest cost with no calls or output files', 
   assert.equal(fs.existsSync(x.out), false);
   assert.ok(x.log.some(line => line.includes('Lookup') && line.includes('4')));
   assert.ok(x.log.some(line => line.includes('$0.000080')));
+});
+
+test('A. Read plain gateway pairs, LiteLLM request bodies, observation lists and OTLP structured values', () => {
+  const pair = JSON.parse(sampleText('pairs'));
+  delete pair.request;
+  assert.equal(read(lines([pair])).records.length, 0);
+  pair.current = { text: 'ok', costMicros: 50 };
+  assert.equal(read(lines([pair])).records.length, 1);
+  const lite = JSON.parse(sampleText('litellm'));
+  lite.proxy_server_request = JSON.stringify({ body: original().request, headers: { authorization: privateText } });
+  delete lite.messages;
+  lite.response = JSON.stringify(lite.response);
+  const parsed = read(lines([lite])).records[0];
+  assert.equal(parsed.request.tools.length, 1);
+  assert.ok(!JSON.stringify(parsed).includes(privateText));
+  const g = JSON.parse(sampleText('langfuse'));
+  g.trace = { name: 'Find parcel' };
+  const result = read(JSON.stringify({ data: [{ ...g, type: 'SPAN' }, g] }), { taskFrom: 'trace.name' });
+  assert.equal(result.records[0].task, 'Find parcel');
+  assert.equal(result.skipped.length, 1);
+  const otlp = JSON.parse(sampleText('otlp'));
+  const span = otlp.resourceSpans[0].scopeSpans[0].spans[0];
+  const encode = v => Array.isArray(v) ? { arrayValue: { values: v.map(encode) } } : typeof v === 'object' ?
+    { kvlistValue: { values: Object.entries(v).map(([key, item]) => ({ key, value: encode(item) })) } } : { stringValue: v };
+  for (const attribute of span.attributes) {
+    if (attribute.value.stringValue?.startsWith('[')) attribute.value = encode(JSON.parse(attribute.value.stringValue));
+  }
+  span.attributes.push({ key: 'gen_ai.request.stream', value: { boolValue: true } });
+  assert.ok(isDeepStrictEqual(read(JSON.stringify(otlp)).records, read(sampleText('openai')).records));
+});
+
+test('B. Replay uses the recorded price or gateway rates, keeps settings and flags ungraded writing', async t => {
+  const x = await setup(t, 1, () => ({ text: 'Different wording' }));
+  const row = original();
+  delete row.costMicros;
+  delete row.request.tools;
+  row.request.response_format = { type: 'text' };
+  row.response.choices = [{ message: { role: 'assistant', content: privateText }, finish_reason: 'stop' }];
+  row.request.user = 'a-person';
+  fs.writeFileSync(x.traces, lines([row]));
+  x.data.models.large = { provider: 'old', price: { input: 2, cachedInput: 1, output: 3 } };
+  x.data.providers.old = { url: 'https://example.invalid', keyEnv: 'NOT_NEEDED' };
+  x.save();
+  await x.run();
+  assert.equal(x.pairs()[0].current.costMicros, 250);
+  assert.equal(x.seen[0].body.response_format.type, 'text');
+  assert.ok(!x.seen[0].body.user);
+  assert.ok(!JSON.stringify(x.pairs()).includes('a-person'));
+  assert.ok(x.log.some(line => /still need a grade/.test(line)));
+  assert.ok(!x.log.join('').includes(privateText));
+});
+
+test('C. Keep missing usage reserved, refuse changed targets and repair a torn final pair', async t => {
+  const x = await setup(t, 3, () => ({ text: 'ok', usage: null }));
+  await x.run('--max-usd', '0.000040');
+  assert.equal(x.seen.length, 2);
+  const text = fs.readFileSync(x.out, 'utf8');
+  fs.writeFileSync(x.out, text.slice(0, -10));
+  await x.run('--max-usd', '0.000040');
+  assert.equal(x.seen.length, 2);
+  assert.equal(x.pairs().length, 2);
+  x.data.models.small.model = 'new';
+  x.save();
+  await assert.rejects(x.run(), /changed/);
+  assert.equal(x.seen.length, 2);
+});
+
+test('D. Reject unsafe records and suppress credentials even if the provider echoes them', async t => {
+  const x = await setup(t, 1, () => ({ text: env.INFERMIZER_PSEUDONYM_KEY }));
+  const rows = requests(5);
+  rows[0].request.messages[0].content = env.INFERMIZER_PSEUDONYM_KEY;
+  rows[1].request.messages[0].content = '[image_url]';
+  rows[2].response.choices[0].message.content = '[cut]';
+  rows[3].metadata.task = env.INFERMIZER_PSEUDONYM_KEY;
+  fs.writeFileSync(x.traces, lines(rows));
+  await x.run();
+  assert.equal(x.seen.length, 1);
+  assert.ok(!JSON.stringify(x.pairs()).includes(env.INFERMIZER_PSEUDONYM_KEY));
+  assert.ok(!x.log.join('').includes(env.INFERMIZER_PSEUDONYM_KEY));
+});
+
+test('E. Current model aliases cannot be contacted, even on a different provider', async t => {
+  const x = await setup(t, 1);
+  x.data.models.small.model = 'large';
+  x.save();
+  await assert.rejects(x.run(), /recorded model/);
+  assert.equal(x.seen.length, 0);
+});
+
+test('G. A dry run needs no provider key and counts the larger cached rate and enforced output ceiling', async t => {
+  const x = await setup(t, 1);
+  x.data.providers.local.keyEnv = 'MISSING';
+  x.data.models.small.price.cachedInput = 3;
+  delete x.data.models.small.settings;
+  x.save();
+  const row = original();
+  delete row.request.max_tokens;
+  fs.writeFileSync(x.traces, lines([row]));
+  await x.run('--dry-run');
+  assert.ok(x.log.some(line => /Highest cost \$0\.00[5-9]/.test(line)));
+  assert.equal(x.seen.length, 0);
+});
+
+test('B. The unmodified judge command consumes the file and needs no paid calls for exact tools', async t => {
+  const x = await setup(t, 1);
+  await x.run();
+  const graded = x.out + '.graded';
+  const child = spawn(process.execPath, [path.join(__dirname, '../judge/run.js'), '--pairs', x.out,
+    '--out', graded, '--model', 'grader', '--url', 'http://127.0.0.1:1/v1'], { stdio: 'ignore', env });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 0);
+  assert.equal(parsePairs(fs.readFileSync(graded, 'utf8')).length, 1);
+});
+
+test('D. A missing price, an invalid date and a cut export have separate safe reasons', () => {
+  const rows = requests(3);
+  delete rows[0].costMicros;
+  rows[1].date = '2026-02-30';
+  rows[2].response.truncated = true;
+  const result = read(JSON.stringify(rows, null, 2), { requireCost: true });
+  assert.equal(result.records.length, 0);
+  assert.equal(new Set(result.skipped.map(s => s.reason)).size, 3);
+  assert.equal(new Set(result.skipped.map(s => s.line)).size, 3);
+  assert.equal(result.skipped[0].line, 2);
+});
+
+test('D. Do not silently discard generation options or replay partial tool definitions', () => {
+  const rows = requests(4);
+  rows[0].request.extra_body = { new_setting: true };
+  delete rows[1].request.tools[0].function.parameters;
+  rows[2].request.messages[0].content = '[REDACTED]';
+  rows[3].request.messages[1].content = [{ type: 'text', text: privateText, unknown: true }];
+  assert.equal(read(lines(rows)).records.length, 0);
+});
+
+test('F. The ranked output uses the correction even for an unfinished comparison', () => {
+  const { report } = require('./run');
+  const p = JSON.parse(sampleText('pairs'));
+  const pairs = Array.from({ length: 40 }, (_, id) => ({ ...p, id: String(id), messages: [{ role: 'user', content: String(id) }] }));
+  const models = [p.candidateModel, 'a', 'b', 'c', 'd', 'e'].map(name => ({ name }));
+  const summarize = list => {
+    const log = [];
+    report(pairs, [{ record: { task: p.task, model: p.currentModel } }], list, { threshold: 0.9, minimum: 40 }, line => log.push(line));
+    return log.some(line => line.includes('Recommend'));
+  };
+  assert.equal(summarize(models.slice(0, 1)), true);
+  assert.equal(summarize(models), false);
+});
+
+test('E. A response can reveal that a candidate is the model behind a recorded alias', async t => {
+  const x = await setup(t, 1);
+  const row = original();
+  row.response.model = 'small';
+  fs.writeFileSync(x.traces, lines([row]));
+  await assert.rejects(x.run(), /recorded model/);
+  assert.equal(x.seen.length, 0);
+});
+
+test('D. Keep unrelated masked headers out of requests and reject unsupported span options', () => {
+  const lite = JSON.parse(sampleText('litellm'));
+  lite.proxy_server_request = { body: original().request, headers: { authorization: '[REDACTED]' } };
+  assert.equal(read(lines([lite])).records.length, 1);
+  const otlp = JSON.parse(sampleText('otlp'));
+  otlp.resourceSpans[0].scopeSpans[0].spans[0].attributes.push({ key: 'gen_ai.request.top_k', value: { intValue: '2' } });
+  assert.equal(read(JSON.stringify(otlp)).records.length, 0);
 });
