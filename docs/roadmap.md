@@ -23,7 +23,7 @@ In order of importance. Each line says what would settle it.
 | | What is unproven | Why it matters | What would settle it |
 |---|---|---|---|
 | 1 | That a company saves money with a switch made by InferMizer | It is the reason for the product. All savings so far are invented samples or estimates | One task of one company from copies to 100%, compared with the vendor's invoice |
-| 2 | That the rule decides well on real models | The error rates are calculated and simulated. They assume checks that are independent of each other | [The planned test](coderoute-plan.md) on 2,000 public coding requests, and [local models](local-study.md) on office tasks |
+| 2 | That the rule decides well on real models | The error rates are calculated and simulated. They assume checks that are independent of each other. In a [first test](local-study.md#result) on invented office tasks the rule approved neither of two small local models, which does not show whether it approves a good one in time | [The planned test](coderoute-plan.md) on 2,000 public coding requests, and one good model checked long enough to know its real rate |
 | 3 | That people accept the decision and understand its reason | The words were written without a test reader | Five people who do not know the project, each with one minute and one question |
 | 4 | That a judge checked with 30 to 100 labels is good enough on real work | No real judge model has been measured against people here | One task with 200 labels from two people, compared with each other and with the judge |
 | 5 | That the numbers match an invoice | No connector has been used with a real vendor account | One real account for each connector, for the same days |

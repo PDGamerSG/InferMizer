@@ -239,7 +239,9 @@ A strict rule misses or delays some good models. The workspace shows both sides 
 
 They stay two facts. Nobody has measured what a bad answer costs a team, so the page does not add them up. It shows no countdown and no "approve anyway".
 
-Other tools show one side or a combined value. [Datadog](https://docs.datadoghq.com/experiments/statistics/expected_regret_and_evsi/) compares the expected regret of a decision today with that after one more week. [VWO](https://help.wingify.com/hc/en-us/articles/59066062029977-How-Wingify-Calculates-a-Winning-Variation) decides when the potential loss is small enough. [Schultzberg and Frånberg](https://arxiv.org/abs/2608.12949) add a cost for each observation to the loss of a wrong decision. These need a value for a bad outcome, which a team rarely has for a model's answers. In a short search on 31 December 2026, no source showed this for the approval of a model.
+Showing savings beside quality is not new. [LLMShift](https://github.com/DeChuks-hub/llmshift) lists the pass rate, its 95% range and the monthly saving in one table. [LiteLLM Lens](https://docs.litellm.ai/docs/proxy/lens/model-optimizations) and [Datadog](https://www.datadoghq.com/blog/online-experiments-agent-observability/) also put both on one page. In the public pages that we read on 31 December 2026, we found no tool that shows, beside the decision on a model, what the current model already cost more while the team waited. That list is not complete: some product pages did not open.
+
+Work on experiments often combines the two sides. [Datadog](https://docs.datadoghq.com/experiments/statistics/expected_regret_and_evsi/) compares the expected regret of a decision today with that after one more week. [VWO](https://help.wingify.com/hc/en-us/articles/59066062029977-How-Wingify-Calculates-a-Winning-Variation) decides when the potential loss is small enough. [Schultzberg and Frånberg](https://arxiv.org/abs/2608.12949) add a cost for each observation to the loss of a wrong decision. A combined value needs a price for a bad outcome, which a team rarely has for a model's answers.
 
 ## Limits
 
