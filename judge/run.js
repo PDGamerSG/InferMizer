@@ -5,7 +5,7 @@ const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
-const { decide, tally } = require('../src/compare');
+const { decide, tally, nearCopies, copyWarning } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -251,6 +251,7 @@ async function main(args) {
   for (const item of judge.support(results, labels)) {
     if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only answers that you or a fixed rule decided count'));
   }
+  for (const item of nearCopies(results)) if (copyWarning(item)) console.log(item.task + ', ' + item.candidate + ': ' + copyWarning(item));
   // IDs only. The answers stay in the file.
   const list = (name, ids) => { if (ids.length) console.log(name + ': ' + ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '')); };
   const outcomes = decided.map(pair => ({ id: pair.id, ...decide(pair) }));

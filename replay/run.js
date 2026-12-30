@@ -9,7 +9,7 @@ const { budget, journal } = require('../gateway/budget');
 const { start, prepare, highest } = require('../gateway/upstream');
 const { transcript } = require('../gateway/shadow');
 const { parsePairs } = require('../src/judge');
-const { tally } = require('../src/compare');
+const { tally, nearCopies, copyWarning } = require('../src/compare');
 const { summarize, difference } = require('../src/performance');
 const { decision } = require('../gateway/scorecards');
 const { read, formats, unsafe } = require('./traces');
@@ -197,6 +197,9 @@ function report(pairs, jobs, models, policy, print) {
     });
     ranked.sort((a, b) => b.approved - a.approved || (b.saving ?? -Infinity) - (a.saving ?? -Infinity));
     ranked.forEach((row, i) => print((i + 1) + '. ' + row.text));
+    // Every candidate got the same requests, so one sentence is enough.
+    const warning = nearCopies(list).map(copyWarning).find(Boolean);
+    if (warning) print(warning);
   }
   if (needsGrade) print('Answers that need a grade differ from the recorded ones. Until a judge or a person decides, they count as not passed.');
 }

@@ -132,6 +132,27 @@ const InferCompare = (() => {
     return [...groups.values()];
   }
 
-  return { decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
+  /**
+   * Requests of each task that are equal except for numbers, such as the same ticket text with other
+   * IDs. Both models tend to pass or fail them together, so they are weaker evidence than their
+   * count says. They still count, because a number can be the point of a request.
+   */
+  function nearCopies(pairs) {
+    const tasks = new Map();
+    for (const { task, currentModel, candidateModel, messages } of pairs) {
+      if (!messages?.length) continue;
+      const key = JSON.stringify([task, currentModel, candidateModel]);
+      if (!tasks.has(key)) tasks.set(key, { task, candidate: candidateModel, whole: new Set(), plain: new Set() });
+      const text = JSON.stringify(messages.map(({ role, content }) => [role, content])).toLowerCase().replace(/(\\[nrt]|\s)+/g, ' ');
+      tasks.get(key).whole.add(text);
+      tasks.get(key).plain.add(text.replace(/\d+([.,:/-]\d+)*/g, '0'));
+    }
+    return [...tasks.values()].map(({ task, candidate, whole, plain }) => ({ task, candidate, requests: whole.size, different: plain.size }));
+  }
+  /** One sentence for a task where a fifth or more of the requests are near copies, or nothing. */
+  const copyWarning = ({ requests, different }) => requests >= 10 && different <= requests * 0.8
+    ? (requests - different) + ' of ' + requests + ' requests repeat another one with other numbers. The evidence is weaker than the count says, so add requests from other people and days.' : '';
+
+  return { nearCopies, copyWarning, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferCompare;
