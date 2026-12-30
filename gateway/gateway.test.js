@@ -551,6 +551,8 @@ test('evidence expires', async t => {
   time += 31 * 86400000;
   assert.equal((await g.admin('promote', route)).status, 409);
   await g.admin('evidence', { ...route, ...good });
+  assert.equal((await g.admin('promote', route)).status, 409, 'the same checks are still expired');
+  await g.admin('evidence', { ...route, ...good, checked: 101, passed: 101 });
   assert.equal((await g.admin('promote', route)).status, 200);
 });
 
@@ -564,7 +566,8 @@ test('only an operator can clear a critical failure', async t => {
   assert.equal((await g.admin('clear', route)).status, 400);
   assert.equal((await g.admin('clear', { ...route, reason: 'Prompt fixed' })).body.status, 'More samples needed');
   assert.equal((await g.admin('clear', { ...route, reason: 'Again' })).status, 404);
-  assert.equal((await g.admin('promote', { ...route, evidence: good })).status, 200);
+  assert.equal((await g.admin('promote', { ...route, evidence: good })).status, 409, 'clear also retired the good checks');
+  assert.equal((await g.admin('promote', { ...route, evidence: { ...good, checked: 101, passed: 101 } })).status, 200);
 });
 
 test('a critical failure ends an override even when the clock stands still or moves back', async t => {

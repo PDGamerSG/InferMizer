@@ -58,7 +58,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     }
   }
 
-  let models;
+  let models, epochOf = () => undefined;
   function reprice(card) {
     const quote = prices(models, card.current, card.candidate);
     if (!models || card.prices === quote) return;
@@ -75,7 +75,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   function add(pair) {
     const { task, currentModel: current, candidateModel: candidate, date } = pair;
     const key = JSON.stringify([task, current, candidate]);
-    if (!cards.has(key)) cards.set(key, { task, current, candidate, targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    if (!cards.has(key)) cards.set(key, { task, current, candidate, epoch: epochOf({ task, current, candidate }), targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
     const card = cards.get(key), { days, seen } = card;
     reprice(card);
     if (pair.messages) {
@@ -130,13 +130,14 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     return { task, current, candidate, ...total, repeated, measured, ...result, ...(repriced && { repriced, status: 'Cost unknown' }), ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
   }
 
-  function reset({ task, current, candidate }) {
+  function reset({ task, current, candidate, epoch }, keepFailure = false) {
     const card = cards.get(JSON.stringify([task, current, candidate]));
     if (!card) return;
+    if (keepFailure) { card.epoch = epoch; changed(); return; }
     card.since ??= Object.keys(card.days).sort()[0] ?? '';
     if (card.all.pairs) card.starts = (card.starts ?? 0) + 1;
     changed();
-    Object.assign(card, { targets: targets(current, candidate), days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    Object.assign(card, { targets: targets(current, candidate), epoch, days: {}, repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
   }
   function forget(model) {
     for (const card of cards.values()) if (card.current === model || card.candidate === model) reset(card);
@@ -144,7 +145,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
 
   return {
     add, forget, reset, hopeless, configure,
-    candidates,
+    candidates, epochs(read) { epochOf = read; },
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */
     get(task, current, candidate, penalty = 1) {
       const card = cards.get(JSON.stringify([task, current, candidate]));
