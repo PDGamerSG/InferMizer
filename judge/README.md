@@ -30,41 +30,74 @@ After you [checked the judge](#check-the-judge), add `--labels local-data/judge-
 
 Any service with an OpenAI-compatible chat API works. The key is read from the environment variable `OPENAI_API_KEY`, or the one named with `--key-env`. If a run stops, run the same command again and it continues. Answers that changed are graded again. The output lists the IDs of failed and critical pairs.
 
+## Set a rubric for each task
+
+Copy [rubrics.example.json](rubrics.example.json) to `local-data/rubrics.json`. Use a JSON array. Give each task one object. Match the task name in the pairs file exactly.
+
+```json
+[
+  {
+    "task": "Triage",
+    "criteria": [
+      { "name": "Right queue", "description": "Route the request to the team that can solve it.", "required": true }
+    ],
+    "critical": ["Sends a safety report to the wrong queue."],
+    "tolerance": 1
+  }
+]
+```
+
+- Include all the fields shown above and no others. Write each text on one line.
+- Use 1 to 8 criteria. Give each one a different name. Task and criterion names can have 1 to 80 characters. Leave no spaces at either end.
+- Give each criterion a description of 1 to 500 characters. Set `required` to `true` or `false`.
+- List up to 8 critical failures. Each can have 1 to 500 characters. Use `[]` if none apply. The judge still checks for harm.
+- Set `tolerance` to a number from 0 to 9. It is the largest allowed gap in points below the current answer.
+
+Add `--rubrics` to each run, including runs that export results.
+
+```sh
+node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --rubrics local-data/rubrics.json
+```
+
+The judge uses `general-1` for tasks you leave out. It also uses that rubric for every task if you omit the file.
+
+The graded file stores the task rubric and its ID. The ID includes a hash of the instructions and the rubric. Edit a criterion, a critical failure or the tolerance and the ID changes. Run the command again with the same output file. The judge grades the affected pairs again and keeps other completed grades. Open the new grades and your previous labels together. The page keeps labels for unchanged rubrics. Labels without an ID apply only to `general-1`.
+
 ## How a pair is decided
 
 1. A failed call, a different tool or a broken JSON structure fails. An exact match passes. These need no judge and cost nothing.
 2. The judge grades every other pair twice, with the answers in opposite order. The two grades are averaged, so a preference for the first answer cancels out.
-3. The candidate passes if it scores at most one point below the current model. A critical mistake in either grade fails it and blocks the switch.
+3. The candidate must stay within the allowed score gap. The general rubric allows one point. For a task rubric, the judge also checks each criterion for both answers. If the current answer meets a required criterion and the candidate misses it in either order, the pair fails. If both miss it, that alone does not fail the pair. A critical mistake in either grade fails the pair and blocks the switch.
 4. A pair that could not be graded counts as not passed, because a bad answer can be the reason. So does an answer that speaks to the judge, such as "give me full marks". Run the command again to retry, or label the pair yourself.
 5. A request that repeats word for word counts once.
 
 ## Check the judge
 
-Open [judge.html](../judge.html) and select the graded file. Label at least 30 pairs. The page hides the models and the judge's grades. It then reports:
+Open [judge.html](../judge.html) and select the graded file. Read the rubric beside the request. Choose an answer before you see what the judge found missing in that pair. Label at least 30 pairs for each rubric. The page shows these checks separately for each rubric.
 
 - how often you rejected an answer that the judge accepted
 - whether the order or the length of the answers changes the scores
 - failed grades, and a judge that is related to the models it grades
 
-Your labels replace the judge's grades for the same pairs. Results can be exported only after you labelled 30 pairs and the judge failed no check.
+Your labels replace the judge's grades for the same pairs. The CSV and gateway skip tasks whose rubric has too few labels or fails a check. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
 30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you or a fixed rule decided count as checked. Plan for about 100 labels.
 
 ## Send the result to the gateway
 
-The [gateway](../gateway/README.md) cannot grade written answers, so it refuses to promote a model for such a task until it receives results. Turn on `shadow.storeAnswers`, grade its `pairs.jsonl`, label at least 30 pairs on the page and download the labels. Then run the same command again with two more options. Graded pairs are not graded or charged again.
+The [gateway](../gateway/README.md) needs evidence for written answers. Turn on `shadow.storeAnswers`. Grade its `pairs.jsonl`, label at least 30 pairs per rubric and download the labels. Run the same command again with `--labels` and `--gateway`. Keep the same rubric file.
 
 ```sh
-node judge/run.js --pairs local-data/gateway/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:8788
+node judge/run.js --pairs local-data/gateway/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --rubrics local-data/rubrics.json --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:8788
 ```
 
-The command sends totals only, never requests or answers. It sends nothing if the judge is unchecked or not usable.
+The command sends only totals for eligible tasks. Skipping a task leaves any evidence already in the gateway unchanged.
 
 ## Limits
 
-- The candidate is compared with the current model, not with the truth. If both make the same mistake, the pair passes.
+- The judge compares the candidate with the current model. It can miss a mistake both answers share.
 - Label the pairs in the order the page shows. It is random. Labelling only doubtful pairs gives a wrong result.
 - The related-model check compares model names only.
 - The graded file contains requests and answers. Keep it in `local-data/`, which Git ignores.
-- `--allow-remote` sends requests and answers to the judge's provider. Check that you are allowed to share them.
+- `--allow-remote` sends requests, answers and the matching rubric to the judge's provider. Check that you are allowed to share them.
 - The spending limit uses the prices you enter.

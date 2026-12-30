@@ -13,7 +13,7 @@ Open [app.html](app.html) from the local checkout in a browser. The workspace ru
 - [Set up the gateway](setup.html) with a form that writes its config file and lists the commands to start it.
 - Watch the gateway work with invented models on the [live page](live.html), served by the [demo server](hosted/README.md).
 - [Read stored answers](pairs.html) from both models side by side, and compare their speed and cost.
-- [Grade written answers with a judge](judge/README.md), then [check the judge](judge.html) against your own labels.
+- [Set a rubric for each task and grade written answers](judge/README.md), then [check the judge](judge.html) against your own labels for each rubric.
 - [Score local paired results](evaluation/README.md) or [convert usage into daily costs](proxy/README.md). The optional proxy requires separate credentials for live API traffic.
 
 Run `npm test` with Node.js 22 or newer. No dependency installation is required.
