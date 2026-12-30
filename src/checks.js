@@ -165,6 +165,7 @@ const InferChecks = (() => {
     const result = [];
     for (const { models, tested, planned } of collect(records).values()) {
       const trials = [...tested.values()].sort((a, b) => order(trial(a), trial(b)));
+      const floor = planned > new Set(trials.map(t => t.candidate)).size ? planned : 1;
       for (const list of models.values()) {
         const { task, current, candidate } = list[0];
         const named = list.filter(r => r.version), known = named.length > 0;
@@ -190,7 +191,7 @@ const InferChecks = (() => {
             const input = { ...all, task, current, candidate, employee, version, newest, cost, candidateCost,
               requests: part.length, excluded: rows.length - part.length, unknown: known ? part.filter(r => !r.version).length : 0,
               unknownCost: part.some(r => r.costMicros === null || r.candidateCostMicros === null),
-              tested: trials, planned, firstPass, single: true };
+              tested: trials, planned: floor, firstPass, single: true };
             if (part.some(r => !sure(r) && r.outcome !== 'ungraded')) input.sureView = view(part, sure, known);
             views.push(input);
           }

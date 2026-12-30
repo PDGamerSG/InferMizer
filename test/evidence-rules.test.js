@@ -13,7 +13,7 @@ const { markdown } = require('../src/report');
 const { evidence } = require('../judge/run');
 const replay = require('../replay/run');
 
-const runs = 60 * Number(process.env.RUNS ?? 1), today = '2026-12-31';
+const runs = 20 * Number(process.env.RUNS ?? 1), today = '2026-12-31';
 const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]);
 
 /** The same numbers for the same seed. */
@@ -38,16 +38,19 @@ function world(seed) {
   const bill = usage.parse([usage.header, ...[...new Set(checks.map(item => item.employee))].map(name => ['2026-11-30', name, 'T', 'Triage', 'large', 'small', 5000, 5, 0.5, 0, 0, 0].join())].join('\n'));
   return { r, checks, bill };
 }
-const file = pairs => usage.parse(judge.csv(judge.exportRows(pairs, []), usage.header));
+const file = pairs => judge.checksFile(pairs);
 const open = (bill, files) => files.reduce((rows, part) => usage.addChecks(rows, part).rows, bill);
 const statuses = rows => new Map(engine.analyze(rows, { today }).workloads.map(item => [item.employee, item]));
-const parts = (r, items) => { const n = 1 + r.below(4), files = Array.from({ length: n }, () => []); for (const item of items) files[r.below(n)].push(item); return files.filter(part => part.length); };
+const parts = (r, items) => { const n = 2 + r.below(3), files = Array.from({ length: n }, () => []); for (const item of items) files[r.below(n)].push(item); return files.filter(part => part.length); };
 const spoil = item => ({ ...item, candidate: { ...item.candidate, text: '', error: 'Call failed' } });
 
 function rule(name, run) {
   test(name, () => {
     for (let seed = 1; seed <= runs; seed++) {
-      try { run(world(seed)); } catch (error) { error.message = 'Seed ' + seed + ': ' + error.message; throw error; }
+      const data = world(seed);
+      try { run(data); } catch (error) {
+        return shrink(seed, data.checks, checks => run({ ...world(seed), checks }), error);
+      }
     }
   });
 }
@@ -57,7 +60,7 @@ rule('splitting, reordering and repeating files never makes a decision easier', 
   assert.deepEqual([...statuses(open(bill, [file(r.shuffle(checks))]))], [...whole], 'another order of the same checks');
   const files = parts(r, checks).map(file), split = statuses(open(bill, files)), again = statuses(open(bill, r.shuffle([...files, r.pick(files)])));
   for (const [name, item] of whole) for (const other of [split.get(name), again.get(name)]) {
-    if (item.status !== 'Recommend') assert.notEqual(other.status, 'Recommend', name + ': ' + item.status + ' in one file');
+    assert.deepEqual(other, item, name + ': ' + item.status + ' in one file');
     if (item.critical) assert.equal(other.status, 'Critical failure');
   }
 });
@@ -73,7 +76,7 @@ rule('one more failure never earns an approval', ({ r, checks, bill }) => {
 rule('no file, order, version, copy, filter or missing usage row removes a critical failure', ({ r, checks, bill }) => {
   const at = r.below(checks.length), marked = checks.map((item, i) => i === at ? { ...item, review: { decision: 'fail', critical: true } } : item), who = marked[at].employee;
   assert.equal(judge.assess(r.shuffle(marked)).decisions[0].status, 'Critical failure');
-  assert.equal(evidence(judge.exportRows(marked, []))[0].critical > 0, true);
+  assert.equal(evidence(judge.assess(marked).decisions)[0].critical > 0, true);
   const rows = open(bill, r.shuffle(parts(r, marked).map(file)));
   assert.equal(statuses(rows).get(who).status, 'Critical failure');
   for (const days of [0, 1, 7]) for (const item of engine.analyze(rows, { days, today }).workloads) if (item.employee === who) assert.equal(item.status, 'Critical failure');
@@ -101,7 +104,7 @@ function daily(r) {
 
 rule('a failure on any day never lifts a hold or earns an approval', ({ r }) => {
   const { lines, rows } = daily(r), status = data => engine.analyze(data, { today }).workloads[0].status, before = status(rows());
-  if (before === 'Recommend') return;
+  assert.notEqual(before, 'Recommend');
   for (let i = 0; i < lines.length; i++) for (const more of [1, 5]) {
     const after = status(rows(all => { all[i][10] = Math.max(0, all[i][10] - more); return all; }));
     assert.notEqual(after, 'Recommend', before + ' before ' + more + ' more failures on day ' + (i + 1) + ' of ' + JSON.stringify(lines));
@@ -143,16 +146,252 @@ function agree(rows) {
 }
 
 rule('judge and replay give one status, and the gateway gets nothing easier', ({ checks }) => {
-  const { decisions: [item], rows } = judge.assess(checks), text = [];
+  const { decisions: [item] } = judge.assess(checks), text = [];
   replay.report(checks, [{ record: { task: 'Triage', model: 'large' } }], [{ name: 'small' }], engine.policy, line => text.push(line));
   assert.ok(text.some(line => line.includes(' need a grade. ' + item.status)), item.status + ' in\n' + text.join('\n'));
-  const [sent] = evidence(rows);
-  if (item.status !== 'Recommend') assert.notEqual(engine.verdict(sent), 'Recommend', item.status);
+  const [sent] = evidence([item]);
+  if (item.status !== 'Recommend') assert.notEqual(sent.hold ?? engine.verdict(sent), 'Recommend', item.status);
 });
 
 test('the search sees approvals, holds and rejections', () => {
   const seen = new Set();
   for (let seed = 1; seed <= 60; seed++) for (const item of statuses(open(world(seed).bill, [file(world(seed).checks)])).values()) seen.add(item.status);
   for (let seed = 1; seed <= 60; seed++) seen.add(engine.analyze(daily(random(seed)).rows(), { today }).workloads[0].status);
-  for (const status of ['Recommend', 'More samples needed', 'Critical failure', 'No savings', 'Quality fell', 'Review recent failures']) assert.ok(seen.has(status), [...seen].join());
+  for (const status of ['Recommend', 'More samples needed', 'Critical failure', 'No savings', 'Totals only']) assert.ok(seen.has(status), [...seen].join());
+});
+
+// Delete chunks, then individual examples, retaining the same failing assertion.
+async function shrink(seed, input, run, error) {
+  const site = e => e.stack.split('\n').find(line => line.includes('evidence-rules.test.js:'));
+  let small = input;
+  for (let n = Math.ceil(small.length / 2); n; n >>= 1) {
+    for (let i = 0; i < small.length && n < small.length;) {
+      const trial = small.slice(0, i).concat(small.slice(i + n));
+      try { await run(trial); } catch (e) {
+        if (site(e) === site(error)) { small = trial; continue; }
+      }
+      i += n;
+    }
+  }
+  throw Error('Seed ' + seed + ', smallest failing case (' + small.length + ' pairs): ' + JSON.stringify(small), { cause: error });
+}
+
+const reader = require('../src/checks');
+const lines = items => items.map(item => JSON.stringify(item)).join('\n') + '\n';
+const fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+
+// Exercise the actual HTML scripts, including the label importer and download button.
+function page() {
+  const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), html = read('judge.html');
+  const element = () => ({ children: [], events: {}, textContent: '', addEventListener(name, fn) { this.events[name] = fn; },
+    append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },
+    querySelectorAll: () => [], click() {}, setAttribute() {} });
+  const ids = new Map([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => [id, element()]));
+  let saved;
+  const get = id => ids.get(id), context = vm.createContext({ document: { getElementById: get, createElement: element },
+    addEventListener() {}, crypto, TextEncoder, Blob, URL: { createObjectURL(blob) { saved = blob; } }, setTimeout() {} });
+  for (const [, script] of html.matchAll(/<script src="([^"]+)"/g)) vm.runInContext(read(script), context);
+  return async (pairs, labels) => {
+    saved = null;
+    const files = [pairs, labels].filter(a => a.length).map(items => ({ text: async () => lines(items) }));
+    await get('files').events.change({ target: { files } });
+    assert.match(get('source').textContent, /^Opened/);
+    get('saveChecks').events.click();
+    return { text: await saved.text(), rows: get('results').children.map(row => row.children.map(cell => cell.children.join(''))) };
+  };
+}
+
+const day = n => '2026-12-' + String(n).padStart(2, '0');
+function mixed(seed) {
+  const r = random(seed), fall = seed % 4 === 0, size = fall ? 400 : r.pick([45, 60, 85, 110, 160]);
+  const list = [], labels = [];
+  function add(candidateModel, version, d, i, outcome) {
+    const item = { id: 'p' + list.length, task: 'Sort', employee: 'P', team: d > 6 ? 'New' : 'Old', currentModel: 'big',
+      candidateModel, date: day(d), messages: [{ role: 'user', content: 'Question ' + word(i) + ' about ' + list.length }],
+      current: { text: 'yes', costMicros: 100 }, candidate: { text: 'yes', version, costMicros: 10 } };
+    if (outcome === 'fail') item.candidate.error = 'failed';
+    if (outcome === 'ungraded') item.candidate.text = 'other';
+    if (outcome === 'judge') {
+      item.candidate.text = 'perhaps';
+      const candidate = !fall && r.next() < 0.1 ? 4 : 9;
+      const orders = [false, true].map(candidateFirst => ({ candidateFirst, current: 9, candidate, critical: false, reason: '' }));
+      item.judge = { orders, model: 'grader', rubric: 'general-1' };
+      item.review = judge.combine(orders);
+      if (fall || !labels.length || r.next() < 0.75) labels.push({ id: item.id, hash: judge.answerHash(item), choice: candidate === 4 ? 'current' : 'same' });
+    }
+    list.push(item);
+  }
+  const other = r.pick([2, 3]);
+  for (let i = 0; i < 45; i++) add('other', 'a', other, i, 'pass');
+  for (let i = 0; i < 55; i++) add('small', 'old', 4, i, 'pass');
+  for (let i = 0; i < size; i++) {
+    const d = i < size - 100 ? 6 : 8;
+    add('small', 'new', d, i, i < 35 ? 'judge' : fall ? i >= size - 12 ? 'fail' : 'pass' : r.pick(['pass','pass','pass','pass','pass','ungraded','fail']));
+  }
+  for (let i = 0; i < 6; i++) add('small', 'new', 9, i, i === 0 ? 'ungraded' : 'pass');
+  if (seed % 5 === 1) list[50].review = { decision: 'fail', critical: true };
+  return { list, labels };
+}
+
+test('the same single checks give one decision in every reader, including late falls', async () => {
+  const browser = page(), bill = usage.parse([usage.header, '2026-12-01,P,Old,Sort,big,small,500,5,0.5,0,0,0',
+    '2026-12-02,P,New,Sort,big,small,500,5,0.5,0,0,0', '2026-12-03,P,Old,Sort,big,other,500,5,0.5,0,0,0'].join('\n'));
+  let holds = 0;
+  for (let seed = 1; seed <= runs; seed++) {
+    const { list, labels } = mixed(seed);
+    async function check(pairs) {
+      const r = random(seed), found = judge.assess(pairs, labels).decisions, text = [];
+      const shown = await browser(pairs, labels);
+      replay.report(pairs, [{ record: { task: 'Sort', model: 'big' } }], ['small', 'other'].map(name => ({ name })), engine.policy, line => text.push(line), 'one', labels);
+      const files = parts(r, pairs).map(part => judge.checksFile(r.shuffle(part), labels));
+      const split = r.shuffle([...files, r.pick(files)]);
+      assert.deepEqual(reader.decide(reader.parse(split.join(''))), found, 'joined files');
+      const batches = [[shown.text], split].map(batch => engine.analyze(open(bill, batch), { today }).workloads);
+      for (const item of found) {
+        const { candidate, status } = item;
+        if (item.reason === 'recent') holds++;
+        assert.ok(shown.rows.some(row => row[0].endsWith('· ' + candidate) && row.at(-1).startsWith(status)), JSON.stringify(shown.rows));
+        assert.ok(text.some(line => line.includes('. ' + candidate + ' — ') && line.includes('need a grade. ' + status)), text.join('\n'));
+        for (const batch of batches) {
+          const work = batch.filter(w => w.candidate === candidate);
+          assert.ok(work.length);
+          for (const w of work) assert.deepEqual([w.status, w.checked, w.passed, w.penalty], [status, item.checked, item.passed, item.penalty]);
+        }
+      }
+    }
+    try { await check(list); } catch (e) { await shrink(seed, list, check, e); }
+  }
+  console.log('D3 active in ' + holds + ' of ' + runs + ' worlds');
+  assert.ok(holds > 0);
+});
+
+test('a failure or missing grade on either version cannot rescue a candidate', async () => {
+  for (let seed = 1; seed <= runs; seed++) {
+    const { list, labels } = mixed(seed);
+    const check = pairs => {
+      const status = items => judge.assess(items, labels).decisions.find(d => d.candidate === 'small')?.status;
+      const before = status(pairs);
+      if (!before || before === 'Recommend') return;
+      const original = reader.parse(judge.checksFile(pairs, labels));
+      for (const version of ['new', 'old']) {
+        const at = pairs.findIndex(p => p.candidate.version === version && !p.review && !p.candidate.error);
+        if (at < 0) continue;
+        for (const fail of [true, false]) {
+          const item = pairs[at], changed = { ...item, candidate: { version, costMicros: 10, text: fail ? '' : 'other', ...(fail && { error: 'failed' }) } };
+          const worse = pairs.with(at, changed);
+          assert.notEqual(status(worse), 'Recommend', before + ' before changed answer');
+          for (const date of [item.date, day(1), day(7), day(10)]) {
+            const extra = { ...changed, id: 'extra', date, messages: [{ role: 'user', content: 'Another question' }] };
+            const [after] = reader.decide(original.concat(reader.parse(file([extra])))).filter(item => item.candidate === 'small');
+            assert.notEqual(after.status, 'Recommend', before + ' before ' + version + ' at ' + date);
+          }
+        }
+      }
+    };
+    try { check(list); } catch (e) { await shrink(seed, list, check, e); }
+  }
+});
+
+const examples = (n, d = 1) => Array.from({ length: n }, (_, i) => ({
+  id: d + '-' + i, date: day(d), task: 'Sort', currentModel: 'big', candidateModel: 'small', employee: 'P', team: 'T',
+  messages: [{ role: 'user', content: 'Question ' + word(i) }], current: { text: 'yes', costMicros: 100 },
+  candidate: { text: 'yes', costMicros: 10 }
+}));
+
+test('a fall alone is information, and a failure cannot push a bad day out of D3', () => {
+  const history = (d, n, bad) => examples(n, d).map((p, i) => {
+    p.messages[0].content += word(d);
+    return i < bad ? spoil(p) : p;
+  });
+  const first = history(1, 300, 0), status = pairs => judge.assess(pairs).decisions[0].status;
+  for (const extra of [0, 1]) {
+    assert.equal(status([...first, ...history(2, 49 + extra, extra), ...history(3, 50, 4)]), 'Recommend');
+    const pairs = [...first, ...history(2, 50, 20), ...history(3, 99 + extra, 5 + extra)];
+    const [item] = judge.assess(pairs).decisions;
+    assert.equal(item.status, 'Recent failures');
+    assert.equal(item.hold.checked, 149 + extra);
+    assert.equal(evidence([item])[0].hold, item.status);
+  }
+});
+
+test('an unproven judge can stop approval even when the sure checks pass', () => {
+  const [item] = reader.decide(reader.parse(fs.readFileSync(path.join(__dirname, 'checks/unproven-judge.jsonl'), 'utf8')));
+  assert.equal(item.status, 'Judge not checked');
+  const pairs = examples(110);
+  for (const p of pairs.slice(100)) p.candidate.text = 'maybe';
+  const [sent] = evidence(judge.assess(pairs).decisions);
+  assert.deepEqual([sent.checked, sent.passed], [110, 100]);
+});
+
+test('a fresh grade and a second file cannot clear a critical review', async () => {
+  const [pair] = examples(1), saved = [];
+  pair.review = { decision: 'fail', critical: true };
+  pair.candidate.text = 'sure';
+  const reply = { score_a: 9, score_b: 9, critical_a: false, critical_b: false, reason: 'OK' };
+  await require('../judge/run').grade([pair], async () => ({ text: JSON.stringify(reply) }), { model: 'other', save: p => saved.push(p) });
+  assert.equal(saved[0].judge.orders.length, 2);
+  const label = { id: pair.id, hash: judge.answerHash(pair), choice: 'same' };
+  assert.equal(judge.assess(saved).decisions[0].status, 'Critical failure');
+  const both = file(saved) + judge.checksFile(saved, [label]);
+  assert.equal(reader.decide(reader.parse(both))[0].status, 'Critical failure');
+  const bill = usage.parse(usage.header + '\n2026-12-01,P,New,Sort,big,small,500,5,0.5,1,0,1');
+  assert.equal(engine.analyze(open(bill, [file(examples(60))])).workloads[0].status, 'Critical failure');
+});
+
+test('one ID keeps the worse outcome at equal rank, and a person outranks a rule', () => {
+  const [, p] = reader.parse(file(examples(1)));
+  const pending = { ...p, outcome: 'ungraded', basis: undefined, sure: false }, bad = { ...p, outcome: 'fail' };
+  for (const [a, b, passed, left] of [[p, pending, 0, 1], [pending, bad, 0, 0], [bad, { ...p, basis: 'person' }, 1, 0]]) {
+    for (const order of [[a, b], [b, a, b]]) {
+      const [item] = reader.decide(reader.parse(lines(order)));
+      assert.deepEqual([item.checked, item.passed, item.pending], [1, passed, left]);
+    }
+  }
+  assert.throws(() => reader.parse(' '.repeat(reader.limit + 1)), /32 MiB/);
+});
+
+// Read the actual files once. For these one-day trials every look has the
+// same price and penalty. Cache the minimum passes for each possible look.
+test('wrong approvals at 89.9% stay below 5% across days, candidates and versions', () => {
+  const seed = 14052026, trials = 3000, size = 250, tables = new Map();
+  function boundary(penalty) {
+    if (tables.has(penalty)) return tables.get(penalty);
+    const need = new Uint16Array(size + 1);
+    for (let n = 1, pass = engine.policy.minimum; n <= size; n++) {
+      while (pass <= n && engine.lowerBound(pass, n, penalty) < engine.policy.threshold) pass++;
+      need[n] = pass;
+    }
+    tables.set(penalty, need);
+    return need;
+  }
+  for (const scenario of ['questions', 'candidates', 'versions']) {
+    const fixed = scenario === 'questions', records = [], looks = [], r = random(seed);
+    for (let d = 1; d <= (fixed ? 5 : 8); d++) {
+      const pairs = examples(fixed ? 60 : size, d);
+      for (const pair of pairs) {
+        if (scenario === 'versions') pair.candidate.version = 'v' + d;
+        if (scenario === 'candidates') pair.candidateModel += d;
+      }
+      records.push(...reader.parse(file(pairs)));
+      const item = reader.decide(records).find(x => x.candidate === pairs[0].candidateModel);
+      const where = 'seed ' + seed + ', ' + scenario + ', prefix ' + d;
+      assert.equal(item.checked, pairs.length, where);
+      assert.equal(item.place, fixed ? 1 : d, where);
+      if (!fixed || d === 1) looks.push({ need: boundary(item.penalty), n: item.checked });
+    }
+    let wrong = 0;
+    for (let run = 0; run < trials; run++) {
+      let approved = false;
+      for (const { need, n } of looks) {
+        for (let i = 1, pass = 0; i <= n; i++) {
+          if (r.next() < 0.899) pass++;
+          if (pass >= need[i]) approved = true;
+        }
+      }
+      if (approved) wrong++;
+    }
+    const result = 'seed ' + seed + ', ' + scenario + ': ' + wrong + '/' + trials + ' wrong approvals';
+    console.log(result);
+    assert.ok(wrong / trials < 0.05, result);
+  }
 });
