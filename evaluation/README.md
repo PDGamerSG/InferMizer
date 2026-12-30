@@ -57,6 +57,10 @@ Choose the margin in advance. For another margin, call `InferParity.assess(count
 
 Repeated prompts, correlated sessions and selection of the best result from many trials can make uncertainty estimates misleading. Keep examples representative of actual usage and test rare critical cases separately. Re-evaluate after changing the task, model version, prompt or tools.
 
+## Test on real models
+
+[The plan](../docs/coderoute-plan.md) for a public set of 2,000 coding requests was fixed before the data was opened. Run it with `node evaluation/coderoute.js FOLDER`.
+
 ## Replay recorded questions
 
 Use one JSON line per question and model. Use opaque question IDs. Include every model on the same set of questions within each task. The reader rejects duplicates and missing results. Keep the input private. Output includes task and model names.

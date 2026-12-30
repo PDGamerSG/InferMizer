@@ -173,6 +173,11 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
         if (choice.complete && wantsCopy && copies.sampleBack(body)) copies.enqueue({ tags, body, model: model.name, candidate: choice.candidate, answer: result.answer });
         return;
       }
+      // A refused call is free. Any other failure may still be charged.
+      if (tags && !result.error.reason?.startsWith('Status ')) {
+        ledger.lost({ task: tags.task, asked: model.name, served: choice.candidate, date: today() });
+        changed.add('costs.json');
+      }
       if (result.sent) {
         counts.failed++;
         observe('candidate', { ok: false });

@@ -713,6 +713,26 @@ test('the status shows what a switch really saved', async t => {
   assert.equal((await find()).savingMicros, 11200);
 });
 
+test('a broken-off call of the smaller model lowers the measured saving, a refused one is free', () => {
+  const { costs } = require('./costs');
+  const ledger = costs([], () => 'same'), where = { task: 'Triage', asked: 'large', served: 'small', date: '2026-12-10' };
+  ledger.lost(where); // Nothing is known yet, so nothing can be estimated.
+  assert.deepEqual(ledger.list(), []);
+  for (let i = 0; i < 20; i++) { ledger.add({ ...where, costMicros: 90 }); ledger.add({ ...where, served: 'large', costMicros: 100 }); }
+  const saving = () => ledger.saving({ task: 'Triage', current: 'large', candidate: 'small' });
+  assert.equal(saving(), 200);
+  for (let i = 0; i < 3; i++) ledger.lost(where);
+  assert.ok(saving() < 0, 'three paid failures in 23 calls make the cheaper model dearer');
+});
+test('three candidates for one task each need stronger evidence', async t => {
+  const g = await setup(t, undefined, { shadow: { sample: 0 } });
+  const evidence = { cost: 1000, candidateCost: 100, checked: 60, passed: 59, critical: 0 }, item = { task: 'Triage', current: 'large', candidate: 'small' };
+  assert.equal((await g.admin('evidence', { ...item, ...evidence, passed: 60 })).body.status, 'Recommend');
+  assert.equal((await g.admin('evidence', { ...item, ...evidence, checked: 40, passed: 40 })).body.status, 'Recommend');
+  assert.equal((await g.admin('evidence', { ...item, ...evidence, checked: 40, passed: 40, compared: 5 })).body.status, 'More samples needed');
+  assert.equal((await g.admin('promote', item)).status, 409);
+  assert.equal((await g.admin('evidence', { ...item, ...evidence, compared: 0 })).status, 400);
+});
 test('list the configured models', async t => {
   const g = await setup(t);
   const list = token => fetch(g.base + '/v1/models', { headers: { authorization: 'Bearer ' + token } });

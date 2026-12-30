@@ -25,6 +25,17 @@ function costs(saved = [], targets) {
     for (const old of Object.keys(days).sort().slice(0, -keep)) delete days[old];
   }
 
+  /**
+   * A candidate's call that broke off or timed out. The provider can still charge for it, and the
+   * current model answers the request again. The charge is unknown, so it counts as an average one.
+   */
+  function lost({ task, asked, served, date }) {
+    const row = rows.get(name({ task, asked, served })), { priced, costMicros } = total(row);
+    if (!priced) return;
+    const day = row.days[date] ??= { requests: 0, priced: 0, costMicros: 0 };
+    day.costMicros += Math.round(costMicros / priced);
+  }
+
   const total = row => Object.values(row?.days ?? {}).reduce((sum, day) =>
     ({ requests: sum.requests + day.requests, priced: sum.priced + day.priced, costMicros: sum.costMicros + day.costMicros }), { requests: 0, priced: 0, costMicros: 0 });
 
@@ -39,7 +50,7 @@ function costs(saved = [], targets) {
     const lookup = served => total(rows.get(name({ task, asked: current, served })));
     return saving(lookup(candidate), lookup(current));
   }
-  return { add, list, saving: measured, save: () => [...rows.values()] };
+  return { add, lost, list, saving: measured, save: () => [...rows.values()] };
 }
 
 module.exports = { costs, saving };

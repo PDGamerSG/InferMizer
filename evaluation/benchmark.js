@@ -66,9 +66,9 @@ function summary(hits, budget, runs = 1) {
   return { approval:Math.min(1, approved / runs), median, p90 };
 }
 
-function exactAbsolute(rate) {
+function exactAbsolute(rate, rules = cuts) {
   const results = {};
-  for (const [rule, cut] of Object.entries(cuts)) {
+  for (const [rule, cut] of Object.entries(rules)) {
     const budget = cut.length - 1;
     const live = new Float64Array(budget + 1), hits = new Float64Array(budget + 1);
     live[0] = 1;
@@ -173,6 +173,27 @@ function benchmark() {
   return { seed, runs, minimum, limit, delta, rows };
 }
 
+// Several equally bad candidates that fail independently. One wrong approval is enough to mislead a team.
+function several() {
+  const rows = [];
+  for (const candidates of [1, 2, 3, 5, 8]) {
+    const own = [];
+    for (let n = minimum; n <= limit; n++) own[n] = firstPassing(n, k => lowerBound(k, n, candidates) >= target);
+    const rules = { plain:cuts.InferMizer, split:own };
+    const any = rate => Object.values(exactAbsolute(rate, rules)).map(result => 1 - (1 - result.approval) ** candidates);
+    const [plain, split] = any(0.88), [edgePlain, edgeSplit] = any(0.8999), good = exactAbsolute(0.95, rules);
+    rows.push({ candidates, plain, split, edgePlain, edgeSplit, checksPlain:good.plain.median, checksSplit:good.split.median });
+  }
+  return rows;
+}
+
+function severalTable(rows) {
+  const pct = x => (x * 100).toFixed(2) + '%';
+  return ['            Each 88% right    Each 89.99% right  Median checks at 95%', 'Candidates  Same 5%  Split    Same 5%  Split      Same 5%  Split',
+    ...rows.map(r => [String(r.candidates).padEnd(10), pct(r.plain).padStart(8), pct(r.split).padStart(6), pct(r.edgePlain).padStart(10), pct(r.edgeSplit).padStart(6),
+      String(r.checksPlain).padStart(10), String(r.checksSplit).padStart(6)].join(' '))].join('\n') + '\n';
+}
+
 function table({ seed, runs, rows }) {
   const pct = x => x === null ? '-' : (x * 100).toFixed(2) + '%';
   const lines = ['Seed ' + seed + '   ' + runs + ' simulated runs per pair',
@@ -186,7 +207,7 @@ function table({ seed, runs, rows }) {
 }
 
 if (require.main === module) {
-  const data = benchmark();
-  process.stdout.write(process.argv.includes('--json') ? JSON.stringify(data, null, 2) + '\n' : table(data));
+  const data = { ...benchmark(), several:several() };
+  process.stdout.write(process.argv.includes('--json') ? JSON.stringify(data, null, 2) + '\n' : table(data) + '\nSeveral candidates for one task\n' + severalTable(data.several));
 }
-module.exports = { exactAbsolute, exactParity, simulate, trials, random, seed, limit, table };
+module.exports = { several, exactAbsolute, exactParity, simulate, trials, random, seed, limit, table };

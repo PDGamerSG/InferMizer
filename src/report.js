@@ -19,6 +19,7 @@ const InferReport = (() => {
     const target = percent(limits.threshold, 0);
     if (item.critical) return ['Keep ' + safe(item.current), count(item.critical, 'critical failure') + ' in ' + count(item.checked, 'check') + '. This blocks a switch at any quality target.'];
     if (item.candidateCost >= item.cost) return ['Keep ' + safe(item.current), 'The candidate does not cost less for this workload.'];
+    if (engine.savesNothing(item, limits)) return ['Keep ' + safe(item.current), 'The candidate costs less for each request, but answering its failed share again with the current model costs more than the switch saves.'];
     if (proof.stage === 'Not tested') return ['Test first', 'No candidate answers have been checked. At least ' + limits.minimum + ' are needed.'];
     if (proof.stage === 'Promising') return ['Keep testing', 'The measured rate is above ' + target + ', but the evidence is thin. About ' + count(proof.needed, 'more check') + ' at the same rate would be enough.'];
     if (proof.stage === 'Not ready') return ['Keep ' + safe(item.current), 'The measured rate does not support the ' + target + ' target.'];
@@ -51,10 +52,12 @@ const InferReport = (() => {
       '| Measure | Current | Candidate |', '| --- | --- | --- |',
       '| Model | ' + safe(item.current) + ' | ' + safe(item.candidate) + ' |',
       '| Cost of ' + count(item.requests, 'request') + ' | ' + usd(item.cost) + ' | ' + usd(item.candidateCost) + ' |',
+      ...(item.checked ? ['| Cost with failed answers repeated on the current model | ' + usd(item.cost) + ' | ' + usd(item.candidateCost + engine.redoCost(item)) + ' |'] : []),
       '| Cost per 1,000 requests | ' + usd(item.cost / item.requests * 1000) + ' | ' + usd(item.candidateCost / item.requests * 1000) + ' |', '',
       '## Evidence', '',
       '- Checks passed: ' + (item.checked ? item.passed + ' of ' + item.checked + ' (' + percent(proof.rate) + ')' : 'none yet'),
       '- Lowest pass rate supported at 95% confidence: ' + (item.checked ? percent(proof.bound) : 'unknown'),
+      ...(item.compared > 1 ? ['- Candidates compared for this task: ' + item.compared + '. Each one needs stronger evidence, because several candidates have several chances to look good by luck.'] : []),
       '- Critical failures: ' + item.critical,
       '- Change over time: ' + (change.status === 'Too few checks' ? 'too few checks to tell'
         : change.status.toLowerCase() + ' (latest ' + share(change.recent) + ', before ' + share(change.before) + ')')];

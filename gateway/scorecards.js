@@ -50,18 +50,23 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     for (const old of Object.keys(days).sort().slice(0, -keep)) delete days[old];
   }
 
-  function summary({ task, current, candidate, repeated, days }) {
+  // Several candidates for one task have several chances of a wrong approval.
+  const candidates = (task, current) => [...cards.values()].filter(card => card.task === task && card.current === current).map(card => card.candidate);
+
+  function summary({ task, current, candidate, repeated, days }, compared) {
     const total = Object.fromEntries(fields.map(field => [field, Object.values(days).reduce((sum, day) => sum + day[field], 0)]));
-    return { task, current, candidate, ...total, repeated, ...decision(total, limits) };
+    return { task, current, candidate, ...total, repeated, ...decision(total, { ...limits, alpha: 0.05 / Math.max(1, compared) }) };
   }
 
   return {
     add,
-    get(task, current, candidate) {
+    candidates,
+    /** `compared` is the number of candidates, if the caller knows of more than the cards show. */
+    get(task, current, candidate, compared = 1) {
       const card = cards.get(JSON.stringify([task, current, candidate]));
-      return card && summary(card);
+      return card && summary(card, Math.max(compared, candidates(task, current).length));
     },
-    list: () => [...cards.values()].map(summary),
+    list: () => [...cards.values()].map(card => summary(card, candidates(card.task, card.current).length)),
     save: () => [...cards.values()]
   };
 }

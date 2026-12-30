@@ -31,9 +31,9 @@ const {addChecks} = require('../src/usage');
 const spend = '2026-12-01,User A,Support,FAQ,Big,Small,5000,5000,500,0,0,0', graded = '2026-12-20,User A,Support,FAQ,Big,Small,50,0.45,0.05,50,50,0';
 test('checks join the real bill instead of replacing it',()=>{
   const usage = read(spend), {rows,...added} = addChecks(usage, read(graded)), result = analyze(rows);
-  assert.deepEqual(added,{workloads:1,checks:50,already:0,critical:0,unknown:0});
+  assert.deepEqual(added,{workloads:1,checks:50,already:0,critical:0,unknown:0,estimate:500e6,measured:555555556});
   assert.equal(result.cost,5000e6);
-  assert.equal(result.savings,4500e6);
+  assert.equal(result.savings,5000e6-555555556,'the measured cost replaces the estimate');
   assert.equal(result.requests,5000);
   assert.equal(result.end,'2026-12-01');
   assert.equal(usage[0].checked,0,'the opened usage must not change');
@@ -48,10 +48,27 @@ test('the same checks never count twice, but a new critical failure does',()=>{
 });
 test('checks for other people or models are reported and not used',()=>{
   const {rows,...added} = addChecks(read(spend), read(graded.replace('User A','User B')+'\n'+graded.replace('Small','Medium').replace('12-20','12-21')));
-  assert.deepEqual(added,{workloads:0,checks:0,already:0,critical:0,unknown:100});
+  assert.deepEqual(added,{workloads:0,checks:0,already:0,critical:0,unknown:100,estimate:0,measured:0});
   assert.equal(rows[0].checked,0);
 });
 test('checks land on the nearest earlier day, so quality over time stays readable',()=>{
   const {rows} = addChecks(read(spend+'\n'+spend.replace('12-01','12-10')), read(graded.replace('12-20','12-05')+'\n'+graded+'\n'+graded.replace('12-20','11-20')));
   assert.deepEqual(rows.map(r=>r.checked),[100,50]);
+});
+test('a model with a lower price but longer answers turns out to be dearer',()=>{
+  // The estimate used equal token counts. On 60 real requests the smaller model wrote and reasoned more.
+  const {rows,estimate,measured} = addChecks(read(spend), read('2026-12-01,User A,Support,FAQ,Big,Small,60,1.20,1.50,60,60,0'));
+  assert.deepEqual([estimate,measured],[500e6,6250e6]);
+  assert.equal(analyze(rows).workloads[0].status,'No savings');
+});
+test('fewer than 20 compared requests do not replace the estimate',()=>{
+  const {rows} = addChecks(read(spend), read('2026-12-01,User A,Support,FAQ,Big,Small,19,0.19,0.10,19,19,0'));
+  assert.equal(rows[0].candidateCost,500e6);
+});
+test('the number of compared models travels with the checks',()=>{
+  const file = rest => parse(header+',compared\n'+rest), row = graded+',4';
+  assert.equal(file(row)[0].compared,4);
+  assert.equal(addChecks(read(spend),file(row)).rows[0].compared,4);
+  assert.equal(read(graded)[0].compared,undefined);
+  for (const bad of [graded,graded+',0',graded+',101',graded+',x']) assert.throws(()=>file(bad));
 });

@@ -75,6 +75,15 @@ test('checks from the judge page turn an untested sample workload into a promisi
   assert.equal(find(before).proof.stage, 'Not tested');
   assert.equal(find(after).item.checked, 40);
   assert.equal(find(after).item.cost, find(before).item.cost);
-  assert.equal(explainAdded(added), 'Added 40 checks to 1 workload. They stay in this page until you close it. 1 workload already had checks, so it was not counted again.');
+  assert.equal(explainAdded(added), 'Added 40 checks to 1 workload. They stay in this page until you close it. The smaller model would cost $2.12, measured on the compared requests. The estimate was $1.90. 1 workload already had checks, so it was not counted again.');
   assert.equal(explainAdded({ workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0 }), 'The file has no checked answers.');
+});
+
+test('a cheap model that fails often is not a saving, and the advice says why', () => {
+  // 10% cheaper, but one answer in eight must be answered again.
+  const dear = { ...rows()[0], cost: 100e6, candidateCost: 90e6, requests: 1000, checked: 200, passed: 175, critical: 0 };
+  const [entry] = entries([dear]);
+  assert.equal(entry.item.status, 'No savings');
+  assert.match(advice(entry, base), /12\.5% of its answers failed\. Answering those again with Large costs more/);
+  assert.equal(setupLink(entry), null);
 });

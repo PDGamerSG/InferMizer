@@ -129,7 +129,7 @@ function evidence(rows) {
   const totals = new Map();
   for (const { task, current, candidate, ...row } of rows) {
     const key = JSON.stringify([task, current, candidate]);
-    if (!totals.has(key)) totals.set(key, { task, current, candidate, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
+    if (!totals.has(key)) totals.set(key, { task, current, candidate, ...(row.compared > 1 && { compared: row.compared }), cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
     for (const field of ['cost', 'candidateCost', 'checked', 'passed', 'critical']) totals.get(key)[field] += row[field];
   }
   return [...totals.values()];
@@ -210,7 +210,13 @@ async function main(args) {
     if (!token) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
   }
 
-  const pairs = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8')).filter(pair => !options.candidate || pair.candidateModel === options.candidate);
+  const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8')), pairs = all.filter(pair => !options.candidate || pair.candidateModel === options.candidate);
+  // Choosing one of several candidates afterwards does not make the others unseen.
+  const tried = new Map();
+  for (const { task, currentModel, candidateModel } of all) {
+    const key = JSON.stringify([task, currentModel]);
+    tried.set(key, (tried.get(key) ?? new Set()).add(candidateModel));
+  }
   if (!pairs.length) throw new Error('No pair has that candidate model');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
@@ -266,7 +272,8 @@ async function main(args) {
     if (!general && !part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const rows = options.csv || options.gateway ? judge.exportRows(results, labels) : [];
+  const rows = (options.csv || options.gateway ? judge.exportRows(results, labels) : [])
+    .map(row => ({ ...row, compared: tried.get(JSON.stringify([row.task, row.current])).size }));
   if (options.csv) {
     if (!report.usable) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);

@@ -108,6 +108,11 @@ test('command line: grade, continue, protect and export', async () => {
     assert.match((await cli(...many)).text, /already exists/);
     fs.appendFileSync(file('in'), '\n' + JSON.stringify({ ...pair(9), candidateModel:'micro' }));
     assert.match((await cli(...base, '--url', url, '--csv', file('new'))).text, /one candidate[^]*--candidate/);
+    // One candidate is exported, but both were compared, so the file must say so.
+    fs.writeFileSync(file('two'), Array.from({ length:40 }, (_, i) => [pair(i), { ...pair(i), id:'m' + i, candidateModel:'micro' }]).flat().map(item => JSON.stringify(item)).join('\n'));
+    const two = await cli('--pairs', file('two'), '--out', file('out3'), '--model', 'grader', '--url', url, '--labels', file('labels'), '--csv', file('csv2'), '--candidate', 'tiny');
+    assert.equal(two.code, 0, two.text);
+    assert.match(fs.readFileSync(file('csv2'), 'utf8'), /critical,compared\n[^]*big,tiny,40,0.004000,0.000400,40,39,0,2/);
     calls = 6;
     for (const [args, message] of [
       [[...base, '--url', 'https://api.example.com/v1'], /allow-remote/],

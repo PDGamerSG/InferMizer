@@ -53,16 +53,16 @@ const InferCharts = (() => {
   }
 
   // The 95% lower bound at each number of checks if the pass rate stays the same. Evenly spaced on a log axis.
-  function curve(rate, from, to, include = [], steps = 120) {
+  function curve(rate, from, to, include = [], compared = 1, steps = 120) {
     const counts = Array.from({ length: steps + 1 }, (_, i) => Math.round(from * (to / from) ** (i / steps)));
     return [...new Set([...counts, ...include])].sort((a, b) => a - b)
-      .map(checks => ({ checks, bound: engine().lowerBound(rate * checks, checks) }));
+      .map(checks => ({ checks, bound: engine().lowerBound(rate * checks, checks, compared) }));
   }
 
   // What the evidence for one workload means, and the sentence that says so.
   function outlook(item, limits) {
     const { threshold, minimum } = policy().check(limits), target = percent(threshold) + ' target';
-    const { passed, checked, critical } = item;
+    const { passed, checked, critical, compared } = item;
     if (critical) return { kind: 'critical', total: null,
       caption: plural(critical, 'critical failure') + ' in ' + plural(checked, 'check') + (critical === 1 ? ' blocks' : ' block') + ' this workload at any target, whatever the pass rate.' };
     if (!checked) {
@@ -70,8 +70,8 @@ const InferCharts = (() => {
       return { kind: 'empty', total: null, caption: 'No answers have been checked yet'
         + (best === null ? '.' : '; if every answer passed, ' + plural(best + 1, 'check') + ' would be enough for the ' + target + '.') };
     }
-    const rate = passed / checked, bound = engine().lowerBound(passed, checked), needed = policy().checksNeeded(item, limits);
-    const end = item.candidateCost >= item.cost ? ', but the other model would not cost less.' : '.';
+    const rate = passed / checked, bound = engine().lowerBound(passed, checked, compared), needed = policy().checksNeeded(item, limits);
+    const end = item.candidateCost >= item.cost ? ', but the other model would not cost less.' : engine().savesNothing(item, { minimum, threshold }) ? ', but redoing the failed answers would cost more than the switch saves.' : '.';
     if (needed === 0) return { kind: 'past', total: null, caption: passed.toLocaleString('en-US') + ' of ' + plural(checked, 'check')
       + ' passed, which supports a pass rate of at least ' + percent(bound, 1) + ' against the ' + target + end };
     if (needed === null) return { kind: 'never', total: null, caption: rate <= threshold
@@ -308,9 +308,9 @@ const InferCharts = (() => {
     const note = make('figcaption', {}, caption);
     if (!checked) return make('figure', { class: 'chart' }, message(kind === 'critical' ? 'Critical failure' : 'No checks yet'), note);
 
-    const rate = item.passed / checked, bound = engine().lowerBound(item.passed, checked);
+    const rate = item.passed / checked, bound = engine().lowerBound(item.passed, checked, item.compared);
     const counts = roundCounts(Math.min(10, checked), Math.max(total ?? 0, checked, minimum) * (kind === 'never' ? 8 : 2));
-    const points = curve(rate, counts[0], counts.at(-1), [...counts, checked, ...(total ? [total] : [])]);
+    const points = curve(rate, counts[0], counts.at(-1), [...counts, checked, ...(total ? [total] : [])], item.compared);
     const indexOf = checks => points.findIndex(point => point.checks === checks), today = indexOf(checked);
     const [floor, step] = [[0.8, 0.05], [0.6, 0.1], [0.4, 0.2], [0.2, 0.2]].find(([low]) => low <= Math.min(bound, threshold) - 0.03) ?? [0, 0.25];
     const top = total ? 66 : 46, bottom = top + 184, height = bottom + 46;

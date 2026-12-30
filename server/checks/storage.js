@@ -155,6 +155,18 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       for (const work of [() => viewer.importCSV(csv([row()])), () => viewer.decide(item.id, 'keep'), () => viewer.erase('Asha')]) await assert.rejects(work(), /may not/);
     });
 
+    await t.test('several candidates for one task need stronger evidence for a move', async () => {
+      const team = await tenant('candidates'), tested = (candidate, date) => row({ candidate, date, checked: 40, passed: 40 });
+      await team.importCSV(csv([tested('Small', '2026-12-01')]));
+      const [first] = (await team.recommendations()).workloads;
+      assert.equal((await team.decide(first.id, 'keep')).evidence.status, 'Recommend');
+      await team.importCSV(csv([tested('Tiny', '2026-12-02'), tested('Medium', '2026-12-03')]));
+      const { evidence } = await team.decide(first.id, 'keep');
+      assert.deepEqual([evidence.status, evidence.compared], ['More samples needed', 3]);
+      assert.equal((await team.recommendations()).workloads.find(item => item.id === first.id).status, evidence.status);
+      await assert.rejects(team.importCSV(header + ',compared\n2026-12-04,Asha,Support,Reply,Large,Small,100,9,1,100,100,0,3'), /several models/);
+    });
+
     await t.test('decisions keep their evidence, and the audit log cannot be edited', async () => {
       const team = await tenant('decisions');
       await team.importCSV(csv([row(), row({ task: 'Notes', passed: 50 })]));
