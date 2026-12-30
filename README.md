@@ -25,6 +25,7 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 | Claim | Kind | Evidence |
 |---|---|---|
 | A small local model got 44 of 48 tickets right at 93% lower cost, and was rejected for two critical mistakes | **Measured** answers, time and power. The tickets are invented, and the cost of the hosted model is estimated | [Local test](local/README.md#a-real-result) |
+| Two small local models tried three office tasks with 150 requests each, and none was approved. One was right in 95% of the meeting requests and still needs more checks | **Measured** answers, time and power, with a plan published before the run. The requests are invented | [Local study](docs/local-study.md#result) |
 | Replaying 48 recorded requests took 19 seconds and sent nothing twice after a restart | **Measured** on the same local model, with invented requests | [Replay](replay/README.md#a-real-run) |
 | The gateway works with a hosted provider | **Measured** with one provider, Sarvam, on invented tasks | [Gateway guide](gateway/README.md#test-an-indian-language-model) |
 | The approval rule lets a model that is right 88% of the time through in 0.9% of cases | **Calculated**, and checked by simulation | [Benchmark](docs/benchmark.md) |
