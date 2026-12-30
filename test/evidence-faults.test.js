@@ -187,3 +187,60 @@ test('the judge selects versions by date before audit and keeps the largest comp
   const [item] = evidence(judge.exportRows(pairs, []));
   assert.deepEqual([item.checked, item.passed, item.compared], [3, 1, 5]);
 });
+
+test('a saved label is bound to both answers, tools, versions and the request', () => {
+  const input = pair(1), label = { id: input.id, choice: 'same', hash: judge.answerHash(input) };
+  const saved = judge.parseLabels(lines([label]));
+  assert.equal(judge.matchingLabels([input], saved).length, 1);
+  for (const change of [{ text: 'No' }, { tools: [{ name: 'charge', arguments: '{}' }] }, { version: 'new' }]) {
+    for (const side of ['candidate', 'current']) {
+      const changed = { ...input, [side]: { ...input[side], ...change } };
+      assert.equal(judge.matchingLabels([changed], saved).length, 0);
+      assert.equal(judge.applyLabels([changed], saved)[0].review, undefined);
+    }
+  }
+  assert.equal(judge.matchingLabels([{ ...input, messages: [] }], saved).length, 0);
+  assert.equal(judge.matchingLabels([input], [{ ...label, rubric: 'other' }]).length, 0);
+  assert.throws(() => judge.parseLabels(lines([{ ...label, hash: '' }])), /hash/);
+});
+
+test('unconfirmed old labels cannot qualify a judge and a confirmed critical label alone can leave it', () => {
+  const pairs = require('../src/judge-sample').pairs().filter(p => p.task === 'Meeting notes');
+  const old = pairs.map(({ id }) => ({ id, choice: 'same' }));
+  assert.equal(judge.matchingLabels(pairs, old).length, 0);
+  assert.deepEqual(judge.exportRows(pairs, old), []);
+  const confirmed = old.map((label, i) => ({ ...label, hash: judge.answerHash(pairs[i]) }));
+  assert.equal(judge.exportRows(pairs, confirmed)[0].passed, 40);
+  const [critical] = judge.exportRows(pairs, [{ ...confirmed[0], critical: true }]);
+  assert.deepEqual([critical.checked, critical.passed, critical.critical], [1, 0, 1]);
+  const changed = pairs.map(p => ({ ...p, candidate: { ...p.candidate, text: 'Refused' } }));
+  assert.deepEqual(judge.exportRows(changed, confirmed), []);
+});
+
+test('the page asks before binding old labels and warns when a replay changes the answer', async () => {
+  const vm = require('node:vm');
+  const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8'), html = read('judge.html');
+  const element = () => ({ children: [], events: {}, addEventListener(name, fn) { this.events[name] = fn; },
+    querySelectorAll() { return []; }, replaceChildren() {}, append() {}, setAttribute() {}, click() {} });
+  const elements = new Map([...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => [id, element()]));
+  const get = id => elements.get(id), saved = [];
+  const context = vm.createContext({ addEventListener() {}, document: { getElementById: get, createElement: element }, crypto, TextEncoder, Blob,
+    URL: { createObjectURL(blob) { saved.push(blob); } }, setTimeout() {} });
+  for (const [, script] of html.matchAll(/<script src="([^"]+)"/g)) vm.runInContext(read(script), context);
+  const open = (...items) => get('files').events.change({ target: { files: items.map(item => ({ text: async () => JSON.stringify(item) })) } });
+  const [item] = require('../src/judge-sample').pairs();
+  await open(item, { id: item.id, choice: 'same' });
+  assert.match(get('legacy').textContent, /no answer hash/);
+  assert.match(get('saveLabels').textContent, /Confirm/);
+  assert.match(get('saveUsage').textContent, /Confirm/);
+  get('saveLabels').events.click();
+  const label = JSON.parse(await saved[0].text());
+  assert.equal(label.hash, judge.answerHash(item));
+  const other = { ...item, current: { ...item.current, text: 'New reference' } };
+  await open(other, label);
+  assert.match(get('source').textContent, /Ignored 1/);
+  assert.equal(get('bar').value, 0);
+  get('choices').events.click({ target: { dataset: { choice: 'same' } } });
+  get('saveLabels').events.click();
+  assert.equal(JSON.parse(await saved[1].text()).hash, judge.answerHash(other));
+});

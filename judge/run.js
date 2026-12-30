@@ -239,7 +239,7 @@ async function main(args) {
   const copies = options['count-copies'] ? 'each' : 'one';
   // Check everything that can be wrong before any paid call.
   const rubrics = options.rubrics ? await judge.parseRubrics(fs.readFileSync(options.rubrics, 'utf8')) : new Map();
-  const labels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
+  const savedLabels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
   const token = process.env.INFERMIZER_ADMIN_TOKEN;
   if (options.gateway) {
     if (!local(new URL(options.gateway).hostname)) throw new Error('The gateway must run on this computer');
@@ -269,6 +269,11 @@ async function main(args) {
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
+  const labels = judge.matchingLabels(results, savedLabels);
+  const legacy = savedLabels.filter(label => !label.hash).length;
+  if (legacy) console.log(legacy + ' old labels have no answer hash. Only critical warnings count. Open the original grades and labels on judge.html to confirm them.');
+  const skipped = savedLabels.filter(label => label.hash).length - labels.filter(label => label.hash).length;
+  if (skipped) console.log('Ignored ' + skipped + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
   const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels);
   const scripts = byScript(decided);
   const tasks = new Map();

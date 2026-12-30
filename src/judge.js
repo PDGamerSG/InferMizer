@@ -2,7 +2,7 @@
 // Everything here is pure. judge/run.js makes the calls and judge.html shows the results.
 const InferJudge = (() => {
   const inPage = typeof InferEngine !== 'undefined';
-  const { policy } = inPage ? InferEngine : require('./engine');
+  const { policy, failing } = inPage ? InferEngine : require('./engine');
   const compare = inPage ? InferCompare : require('./compare');
   const { interval } = inPage ? InferDrift : require('./drift');
 
@@ -241,10 +241,29 @@ Reply with one JSON object and nothing else:
 
   const accepted = label => label.choice !== 'current' && !label.critical;
 
-  // Old labels predate task rubrics and refer only to general-1.
-  function matchingLabels(pairs, labels) {
-    const ids = new Map(pairs.map(p => [p.id, p.judge?.rubric ?? rubric.id]));
-    return labels.filter(label => ids.get(label.id) === (label.rubric ?? rubric.id));
+  // Replay ids describe jobs. Bind a choice to what was read as well, without
+  // invalidating it for a change in price or latency. This is a check for stale
+  // files, not a signature against a person who can edit the files.
+  function answerHash(pair) {
+    const side = answer => [answer.text, answer.tools, answer.error, answer.version];
+    const text = JSON.stringify([pair.task, pair.currentModel, pair.candidateModel, pair.messages, side(pair.current), side(pair.candidate)]);
+    let a = 2166136261, b = 5381;
+    for (let i = 0; i < text.length; i++) {
+      a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+      b = Math.imul(b ^ text.charCodeAt(i), 2246822507);
+    }
+    return [a, b].map(n => (n >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+
+  // Old choices can be previewed against the original grades before a person
+  // confirms them. Only a critical warning survives without confirmation.
+  function matchingLabels(pairs, labels, preview = false) {
+    const ids = new Map(pairs.map(pair => [pair.id, pair]));
+    return labels.filter(label => {
+      const pair = ids.get(label.id);
+      if (!pair || (pair.judge?.rubric ?? rubric.id) !== (label.rubric ?? rubric.id)) return false;
+      return label.hash === undefined ? preview || label.critical === true : label.hash === answerHash(pair);
+    });
   }
 
   // Neither the CSV nor the gateway can distinguish two versions of one task.
@@ -270,7 +289,7 @@ Reply with one JSON object and nothing else:
       groups.get(id).push(pair);
     }
     if (!groups.size) groups.set(rubric.id, []);
-    const byId = new Map(matchingLabels(pairs, labels).map(label => [label.id, label]));
+    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label]));
     const reports = [...groups].map(([id, group]) => {
       const tasks = [...new Set(group.map(p => p.task))];
       if (id === null) return { id, tasks, status: 'Do not use', usable: false, graded: 0, failed: 0,
@@ -330,7 +349,7 @@ Reply with one JSON object and nothing else:
 
   // A person's label replaces the judge's grade for that pair.
   function applyLabels(pairs, labels) {
-    const byId = new Map(matchingLabels(pairs, labels).map(label => [label.id, label]));
+    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label]));
     return pairs.map(pair => {
       const label = byId.get(pair.id);
       return label ? { ...pair, review: { ...pair.review, decision: accepted(label) ? 'pass' : 'fail', critical: label.critical === true } } : pair;
@@ -357,7 +376,7 @@ Reply with one JSON object and nothing else:
 
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
   function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold, copies } = {}) {
-    const byId = new Map(matchingLabels(pairs, labels).map(label => [label.id, label])), tasks = new Map();
+    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map();
     const asked = new Set();
     for (const pair of consistent(pairs)) {
       const key = workload(pair), request = pair.messages?.length ? key + compare.requestKey(pair.messages, copies) : '';
@@ -399,7 +418,7 @@ Reply with one JSON object and nothing else:
     const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
     // Easy answers match word for word, and hard ones need a judge. If only the labelled part of the
     // hard ones counts, the same part of the easy ones may count, or the easy ones hide the hard ones.
-    const labelled = new Set(matchingLabels(pairs, labels).map(label => label.id)), judged = new Map();
+    const labelled = new Set(matchingLabels(pairs, labels, true).map(label => label.id)), judged = new Map();
     for (const pair of pairs) if (pair.judge?.orders) {
       const total = judged.get(workload(pair)) ?? { all: 0, known: 0 };
       total.all++;
@@ -457,7 +476,16 @@ Reply with one JSON object and nothing else:
 
   function exportRows(pairs, labels, options) {
     pairs = currentPairs(pairs);
-    return usageRows(trusted(pairs, labels, { ...options, forExport: true }), options);
+    const verified = matchingLabels(pairs, labels);
+    const ready = trusted(pairs, verified, { ...options, forExport: true });
+    const rows = usageRows(ready, options);
+    // A provisional result can still show a clear rejection. Give every old
+    // choice the benefit of the doubt, but never use it to qualify a task.
+    const pending = matchingLabels(pairs, labels, true);
+    if (pending.length === verified.length) return rows;
+    const included = new Set(ready.map(pair => pair.task));
+    const preview = trusted(pairs, pending, { ...options, forExport: true }).filter(pair => !included.has(pair.task));
+    return rows.concat(usageRows(preview, options).filter(row => failing([row])));
   }
 
   // One usage row per day and workload, ready for the dashboard's importer.
@@ -519,7 +547,7 @@ Reply with one JSON object and nothing else:
 
   function parseLabels(text) {
     const seen = new Set();
-    return parseLines(text).map(({ id, choice, critical, rubric: version }, i) => {
+    return parseLines(text).map(({ id, choice, critical, rubric: version, hash }, i) => {
       const key = JSON.stringify([id, version ?? rubric.id]);
       if (seen.has(key)) throw new Error('Label ' + (i + 1) + ' repeats an id for this rubric');
       seen.add(key);
@@ -527,11 +555,15 @@ Reply with one JSON object and nothing else:
       if (version !== undefined && !short(version, 120)) throw new Error('A label needs a valid rubric id');
       const label = { id, choice, critical: critical === true };
       if (version !== undefined) label.rubric = version;
+      if (hash !== undefined) {
+        if (typeof hash !== 'string' || !/^[0-9a-f]{16}$/.test(hash)) throw new Error('Label ' + (i + 1) + ' has an invalid answer hash');
+        label.hash = hash;
+      }
       return label;
     });
   }
 
-  return { rubric, defaults, parseRubrics, messages, parseReply, combine, verifyGrades, needsJudge, addressesJudge, passes, audit, matchingLabels, applyLabels,
+  return { rubric, defaults, parseRubrics, messages, parseReply, combine, verifyGrades, needsJudge, addressesJudge, passes, audit, answerHash, matchingLabels, applyLabels,
     stratifiedLower, support, trusted, usageRows, currentPairs, exportRows, csv, parsePairs, parseLabels };
 })();
 if (typeof module !== 'undefined') module.exports = InferJudge;

@@ -65,7 +65,7 @@ node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl -
 
 The judge uses `general-1` for tasks you leave out. It also uses that rubric for every task if you omit the file.
 
-The graded file stores the task rubric and its ID. The ID includes a hash of the instructions and the rubric. Edit a criterion, a critical failure or the tolerance and the ID changes. Run the command again with the same output file. The judge grades the affected pairs again and keeps other completed grades. Open the new grades and your previous labels together. The page keeps labels for unchanged rubrics. Labels without an ID apply only to `general-1`.
+The graded file stores the task rubric and its ID. The ID includes a hash of the instructions and the rubric. Edit a criterion, a critical failure or the tolerance and the ID changes. Run the command again with the same output file. The judge grades the affected pairs again and keeps other completed grades. Open the new grades and your previous labels together. The page keeps labels for unchanged rubrics, requests and answers. Labels without an ID apply only to `general-1`.
 
 ## How a pair is decided
 
@@ -82,6 +82,10 @@ Open [judge.html](../judge.html) and select the graded file. Read the rubric bes
 - how often you rejected an answer that the judge accepted
 - whether the order or the length of the answers changes the scores
 - failed grades, and a judge that is related to the models it grades
+
+Each new label stores a short hash of the request, model names and both answers, including tool calls and versions. The page and command ignore a label if its hash or rubric no longer matches. They say how many labels were ignored. The hash detects changes. It cannot prove who wrote the file.
+
+Old label files still open. Without a hash, an old choice cannot qualify a task. The command keeps critical warnings and tells you to confirm the rest. To keep your work, open the old labels with the **original graded file** on the page. The checks are a preview. If these are the exact answers you read, choose **Confirm original answers and download labels**. Use that copy with the command. If you are unsure, open the graded file alone and label it again. Never confirm an old file against a new replay.
 
 Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV and gateway include only critical failures marked by a person. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 

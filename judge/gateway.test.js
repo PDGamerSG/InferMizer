@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { evidence } = require('./run');
+const { answerHash } = require('../src/judge');
 const { configure } = require('../gateway/config');
 const { createGateway } = require('../gateway');
 const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
@@ -61,8 +62,10 @@ test('a written task goes from copied traffic to a promotion', async t => {
     child.on('close', code => resolve({ code, text }));
   });
   assert.match((await cli('--gateway', base)).text, /Give --labels/);
-  const ids = fs.readFileSync(file('pairs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).id);
-  const save = n => fs.writeFileSync(file('labels'), ids.slice(0, n).map(id => JSON.stringify({ id, choice:'same' })).join('\n'));
+  const readPairs = () => fs.readFileSync(file('pairs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  const ids = readPairs().map(pair => pair.id);
+  const save = (n, rejected = []) => fs.writeFileSync(file('labels'), readPairs().slice(0, n)
+    .map(pair => JSON.stringify({ id:pair.id, hash:answerHash(pair), choice:rejected.includes(pair.id) ? 'current' : 'same' })).join('\n'));
   save(5);
   const early = await cli('--labels', file('labels'), '--gateway', base);
   assert.equal(early.code, 1);
@@ -78,7 +81,7 @@ test('a written task goes from copied traffic to a promotion', async t => {
     const lines = fs.readFileSync(file(name), 'utf8').trim().split('\n').map(line => JSON.parse(line));
     fs.writeFileSync(file(name), lines.map(pair => JSON.stringify(hindi.includes(pair.id) ? { ...pair, messages:[{ role:'user', content:'आशा को जवाब लिखो ' + word(Number(pair.id.replace(/\D/g, '')) || 0) + pair.id }] } : pair)).join('\n'));
   }
-  fs.writeFileSync(file('labels'), ids.map(id => JSON.stringify({ id, choice:hindi.slice(0, 5).includes(id) ? 'current' : 'same' })).join('\n'));
+  save(ids.length, hindi.slice(0, 5));
   const mixed = await cli('--labels', file('labels'), '--gateway', base);
   assert.match(mixed.text, /Devanagari script: passed 15 of 20, (unproven|failing)/);
   assert.match(mixed.text, /Gateway, Replies: More samples needed/);

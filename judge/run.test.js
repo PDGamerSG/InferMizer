@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { client, budget, grade } = require('./run');
+const { answerHash } = require('../src/judge');
 const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const pair = i => ({ id:'p' + i, date:'2026-12-01', employee:'E', team:'T', task:'Write', currentModel:'big', candidateModel:'tiny',
@@ -100,7 +101,7 @@ test('command line: grade, continue, protect and export', async () => {
     assert.equal(fs.readFileSync(file('out'), 'utf8').trim().split('\n').length, 3);
 
     fs.writeFileSync(file('many'), Array.from({ length:40 }, (_, i) => JSON.stringify(pair(i))).join('\n'));
-    fs.writeFileSync(file('labels'), Array.from({ length:40 }, (_, i) => JSON.stringify({ id:'p' + i, choice:i ? 'same' : 'current' })).join('\n'));
+    fs.writeFileSync(file('labels'), Array.from({ length:40 }, (_, i) => JSON.stringify({ id:'p' + i, hash:answerHash(pair(i)), choice:i ? 'same' : 'current' })).join('\n'));
     const many = ['--pairs', file('many'), '--out', file('out2'), '--model', 'grader', '--url', url, '--labels', file('labels'), '--csv', file('csv')];
     const full = await cli(...many);
     assert.equal(full.code, 0, full.text);

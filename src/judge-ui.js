@@ -122,6 +122,11 @@
       make('td', {}, counts.get(task) < need ? 'Needs ' + plural(need - counts.get(task), 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
       ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for confirmed critical failures. Check each rubric above.' : '';
+    const legacy = labels.filter(label => !label.hash).length;
+    $('legacy').hidden = !legacy;
+    $('legacy').textContent = legacy ? legacy + ' old labels have no answer hash. These results are a preview. Confirm only if you opened the original answers you read. Otherwise open the grades alone and label them again.' : '';
+    $('saveLabels').textContent = legacy ? 'Confirm original answers and download labels' : 'Download labels';
+    $('saveUsage').textContent = legacy ? 'Confirm original answers and download usage CSV' : 'Download usage CSV';
     $('saveLabels').disabled = !labels.length;
     $('saveUsage').disabled = !pairs.length || (!report.usable && !labels.some(label => label.critical));
   }
@@ -136,7 +141,7 @@
     const { choice } = event.target.dataset;
     if (!choice || !shown) return;
     const first = hash(shown.id + 'side') % 2 === 0;
-    const label = { id: shown.id, choice: choice === 'same' ? 'same' : (choice === 'a') === first ? 'candidate' : 'current', critical: $(first ? 'seriousA' : 'seriousB').checked };
+    const label = { id: shown.id, hash: InferJudge.answerHash(shown), choice: choice === 'same' ? 'same' : (choice === 'a') === first ? 'candidate' : 'current', critical: $(first ? 'seriousA' : 'seriousB').checked };
     if (shown.judge.definition) label.rubric = shown.judge.rubric;
     labels.push(label);
     queue.shift();
@@ -163,7 +168,9 @@
       const notes = [];
       nextPairs = InferJudge.currentPairs(nextPairs, undefined, note => notes.push(note));
       await InferJudge.verifyGrades(nextPairs);
-      nextLabels = InferJudge.matchingLabels(nextPairs, nextLabels);
+      const count = nextLabels.length;
+      nextLabels = InferJudge.matchingLabels(nextPairs, nextLabels, true);
+      if (nextLabels.length < count) notes.push('Ignored ' + (count - nextLabels.length) + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
       InferJudge.audit(nextPairs, nextLabels);
       InferCompare.tally(nextPairs);
       [pairs, labels] = [nextPairs, nextLabels];
@@ -171,10 +178,16 @@
       reset();
     } catch (error) { $('source').textContent = 'Could not open the file. ' + error.message + '. Your current data is unchanged.'; }
   });
-  $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', labels.map(label => JSON.stringify(label)).join('\n') + '\n'));
+  // Both download buttons explicitly ask for confirmation when old labels are open.
+  function confirmed() {
+    const byId = new Map(pairs.map(pair => [pair.id, pair]));
+    return labels.map(label => label.hash ? label : { ...label, hash: InferJudge.answerHash(byId.get(label.id)) });
+  }
+
+  $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', confirmed().map(label => JSON.stringify(label)).join('\n') + '\n'));
   $('saveUsage').addEventListener('click', () => {
     try {
-      const content = InferJudge.csv(InferJudge.exportRows(pairs, labels), InferUsage.header);
+      const content = InferJudge.csv(InferJudge.exportRows(pairs, confirmed()), InferUsage.header);
       InferUsage.parse(content);
       save('graded-usage.csv', content);
       $('saveNote').textContent = 'Saved. In the workspace, choose “Add checks” and open this file.';

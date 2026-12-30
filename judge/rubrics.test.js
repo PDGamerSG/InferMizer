@@ -128,7 +128,7 @@ async function fixture(t, input) {
     const { stdout } = await promisify(execFile)(process.execPath, [...base, ...args], { cwd:dir, env:{ INFERMIZER_ADMIN_TOKEN:'invented' } });
     return stdout;
   };
-  const label = rows => write('labels', lines(rows.map(p => ({ id:p.id, choice:'same', rubric:p.judge.rubric }))));
+  const label = rows => write('labels', lines(rows.map(p => ({ id:p.id, hash:judge.answerHash(p), choice:'same', rubric:p.judge.rubric }))));
   return { write, read, calls, sent, run, url, label };
 }
 
@@ -212,7 +212,7 @@ test('a failing audit blocks only its own rubric, including in the browser expor
   const general = await one(notes, () => reply);
   const input = [p, { ...general, task:'Other' }].flatMap(item => Array.from({ length:40 }, (_, i) =>
     ({ ...item, id:item.task + i, messages:[{ role:'user', content:'Q ' + word(i) }] })));
-  const labels = input.map(item => ({ id:item.id, rubric:item.judge.rubric, choice:item.task === 'Other' ? 'same' : 'current' }));
+  const labels = input.map(item => ({ id:item.id, hash:judge.answerHash(item), rubric:item.judge.rubric, choice:item.task === 'Other' ? 'same' : 'current' }));
   const report = judge.audit(input, labels);
   assert.deepEqual(report.reports.map(r => [r.people.falsePass, r.usable]), [[40, false], [0, true]]);
   assert.deepEqual(judge.exportRows(input, labels).map(r => [r.task, r.checked]), [['Other', 40]]);
