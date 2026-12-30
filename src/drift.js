@@ -54,8 +54,12 @@ const InferDrift = (() => {
   // One result per workload, using the same grouping as the engine.
   function detectAll(rows, options) {
     const groups = new Map();
+    const reader = rows.records && (typeof InferChecks !== 'undefined' ? InferChecks : require('./checks'));
+    const singles = reader && reader.workspace(rows);
     for (const row of rows) {
       const key = JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]);
+      const item = singles?.get(reader.key(row));
+      if (item) { groups.set(key, item.checkDays); continue; }
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
     }

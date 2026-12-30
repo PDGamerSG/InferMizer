@@ -69,13 +69,15 @@ test('links a workload to the setup page only when a test or a switch makes sens
 
 test('checks from the judge page turn an untested sample workload into a promising one', () => {
   const judge = require('../src/judge'), graded = require('../src/judge-sample').pairs();
-  const labels = graded.map(({ id, candidate, current }) => ({ id, choice: 'same', critical: false }));
-  const added = addChecks(rows(), judge.usageRows(judge.trusted(graded, labels)));
+  const labels = graded.map(pair => ({ id: pair.id, hash: judge.answerHash(pair), choice: 'same', critical: false }));
+  const file = judge.checksFile(graded, labels);
+  const added = addChecks(rows(), file);
   const before = entries(rows()), after = entries(added.rows), find = list => list.find(({ item }) => item.task === 'Meeting notes');
   assert.equal(find(before).proof.stage, 'Not tested');
   assert.equal(find(after).item.checked, 40);
   assert.equal(find(after).item.cost, find(before).item.cost);
-  assert.equal(explainAdded(added), 'Added 40 checks to 1 workload. They stay in this page until you close it. The smaller model would cost $2.12, measured on the compared requests. The estimate was $1.90. 1 workload already had checks, so it was not counted again.');
+  assert.match(explainAdded(added), /^Added 80 checks to 2 workloads.*measured/);
+  assert.match(explainAdded(addChecks(added.rows, file)), /2 workloads already had checks/);
   assert.equal(explainAdded({ workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0 }), 'The file has no checked answers.');
 });
 

@@ -8,7 +8,7 @@ const row = { date: '2026-12-27', employee: 'Ana', team: 'Sales', task: 'Email',
   requests: 200, cost: 1000, candidateCost: 200, checked: 100, passed: 99, critical: 0 };
 const list = [row, { ...row, employee: 'Bea', cost: 2000, candidateCost: 500, passed: 100 },
   { ...row, employee: 'Cam', cost: 4000, candidateCost: 100, critical: 1, passed: 98 }];
-const analysis = analyze(list);
+const analysis = analyze(require('./checked')(list));
 const key = name => analysis.workloads.find(item => item.employee === name).key;
 
 test('a full rollout without extra costs matches the dashboard', () => {
@@ -32,7 +32,7 @@ test('ineligible and unknown selections earn nothing', () => {
   assert.equal(result.items.length, 0);
 });
 test('a stricter policy removes a selected workload', () => {
-  const strict = analyze(list, { limits: { minimum: 40, threshold: 0.95 } });
+  const strict = analyze(require('./checked')(list), { limits: { minimum: 40, threshold: 0.95 } });
   assert.deepEqual(eligible(strict).map(item => item.employee), ['Bea']);
   assert.equal(plan(strict, { selected: [key('Ana'), key('Bea')] }).net, 1500);
 });
@@ -88,5 +88,7 @@ test('reject assumptions outside their range', () => {
 test('the importer accepts the built-in sample data', () => {
   const { header, parse } = require('../src/usage'), cell = value => /[",]/.test(value) ? '"' + value + '"' : value, usd = micros => (micros / 1e6).toFixed(6);
   const list = rows(), text = [header, ...list.map(r => [r.date, r.employee, r.team, r.task, r.current, r.candidate, r.requests, usd(r.cost), usd(r.candidateCost), r.checked, r.passed, r.critical].map(cell).join(','))].join('\n');
-  assert.deepEqual(parse(text), list);
+  assert.deepEqual(parse(text), [...list]);
+  const records = require('../src/checks').file(list.records);
+  assert.deepEqual(analyze(require('../src/usage').addChecks(parse(text), records).rows), analyze(list));
 });
