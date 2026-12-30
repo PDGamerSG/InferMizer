@@ -1,12 +1,13 @@
 'use strict';
 
+const { prices } = require('./config');
 const { createHash } = require('node:crypto');
 const { decide, requestKey } = require('../src/compare');
 const { verdict, sequence, standing, failing } = require('../src/engine');
 
 const keep = 30; // Days of cost history. Quality counts from the first pair, see `summary`.
 const remembered = 2000; // Requests per card that are recognized when they come again.
-const fields = ['pairs', 'passed', 'failed', 'unscored', 'cost', 'candidateCost', 'priced'];
+const fields = ['pairs', 'passed', 'failed', 'unscored', 'cost', 'candidateCost', 'priced', 'answered'];
 
 // The same question asked again is not new evidence.
 const fingerprint = (messages, copies) => createHash('sha256').update(requestKey(messages, copies)).digest('base64url').slice(0, 12);
@@ -18,7 +19,7 @@ function decision(row, limits, prices = row) {
   const strict = verdict({ cost, candidateCost, checked: pairs, passed, critical }, limits);
   // A few known prices say nothing about the others, which can be the dear ones.
   if (!missed && prices.priced !== undefined && ['Recommend', 'No savings'].includes(strict) &&
-      prices.priced < Math.max(limits.minimum, 0.8 * (prices.pairs - prices.failed))) return { missed, status: 'Cost unknown' };
+      prices.priced < Math.max(limits.minimum, 0.8 * (prices.answered ?? (prices.pairs - prices.failed)))) return { missed, status: 'Cost unknown' };
   return { missed, status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
 }
 
@@ -52,18 +53,34 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   for (const card of cards.values()) {
     if (card.targets !== targets(card.current, card.candidate)) reset(card);
     for (const day of Object.values(card.days)) {
+      day.answered ??= day.pairs - day.failed;
       if (![day.priced, day.cost, day.candidateCost].every(known)) day.priced = day.cost = day.candidateCost = 0;
     }
+  }
+
+  let models, epochOf = () => undefined;
+  function reprice(card) {
+    const quote = prices(models, card.current, card.candidate);
+    if (!models || card.prices === quote) return;
+    card.prices = quote;
+    card.repriced = true;
+    for (const day of Object.values(card.days)) day.cost = day.candidateCost = day.priced = day.answered = 0;
+    changed();
+  }
+  function configure(configured) {
+    models = configured;
+    for (const card of cards.values()) reprice(card);
   }
 
   function add(pair) {
     const { task, currentModel: current, candidateModel: candidate, date } = pair;
     const key = JSON.stringify([task, current, candidate]);
-    if (!cards.has(key)) cards.set(key, { task, current, candidate, targets: targets(current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    if (!cards.has(key)) cards.set(key, { task, current, candidate, epoch: epochOf({ task, current, candidate }), targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
     const card = cards.get(key), { days, seen } = card;
+    reprice(card);
     if (pair.messages) {
       const print = fingerprint(pair.messages, limits.copies);
-      if (seen.includes(print)) { card.repeated++; return; }
+      if (seen.includes(print)) { card.repeated++; return false; }
       seen.push(print);
       if (seen.length > remembered) seen.shift();
     }
@@ -78,12 +95,14 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     if (outcome === 'pass') card.all.passed++;
     if (outcome === 'fail') { card.all.failed++; person[1]++; }
     // A failed call costs little, so it must not make the candidate look cheaper.
+    if (outcome !== 'fail') day.answered++;
     if (!pair.candidate.error && known(pair.current.costMicros) && known(pair.candidate.costMicros)) {
       day.priced++;
       day.cost += pair.current.costMicros;
       day.candidateCost += pair.candidate.costMicros;
     }
     for (const old of Object.keys(days).sort().slice(0, -keep)) delete days[old];
+    return true;
   }
 
   // Several candidates for one task have several chances of a wrong approval. Files from before
@@ -99,31 +118,35 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
    * two models. A window would start the evidence again every month, and each new start is another
    * chance to approve a bad model by luck. A recent drop still counts: the window can only take away.
    */
-  function summary({ task, current, candidate, repeated, days, all, people }, penalty) {
+  function summary(card, penalty) {
+    reprice(card);
+    const { task, current, candidate, repeated, days, all, people } = card;
     const recent = Object.fromEntries(fields.map(field => [field, Object.values(days).reduce((sum, day) => sum + day[field], 0)]));
     const total = { ...recent, ...all, unscored: all.pairs - all.passed - all.failed }, share = { ...limits, alpha: 0.05 / penalty };
     const result = decision(total, share, recent), weak = failing(Object.values(people).map(([pairs, failed]) => ({ checked: pairs, passed: pairs - failed })), limits);
     const missed = result.missed || Boolean(weak) || decision(recent, share).missed;
     // Enough prices to compare the costs, whatever the answers were worth.
-    const measured = recent.priced >= Math.max(limits.minimum, 0.8 * (recent.pairs - recent.failed));
-    return { task, current, candidate, ...total, repeated, measured, ...result, ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
+    const measured = recent.priced >= Math.max(limits.minimum, 0.8 * recent.answered);
+    const repriced = Boolean(card.repriced && !measured);
+    return { task, current, candidate, ...total, repeated, measured, ...result, ...(repriced && { repriced, status: 'Cost unknown' }), ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
   }
 
-  function reset({ task, current, candidate }) {
+  function reset({ task, current, candidate, epoch }, keepFailure = false) {
     const card = cards.get(JSON.stringify([task, current, candidate]));
     if (!card) return;
+    if (keepFailure) { card.epoch = epoch; changed(); return; }
     card.since ??= Object.keys(card.days).sort()[0] ?? '';
     if (card.all.pairs) card.starts = (card.starts ?? 0) + 1;
     changed();
-    Object.assign(card, { targets: targets(current, candidate), days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    Object.assign(card, { targets: targets(current, candidate), epoch, days: {}, repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
   }
   function forget(model) {
     for (const card of cards.values()) if (card.current === model || card.candidate === model) reset(card);
   }
 
   return {
-    add, forget, reset, hopeless,
-    candidates,
+    add, forget, reset, hopeless, configure,
+    candidates, epochs(read) { epochOf = read; },
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */
     get(task, current, candidate, penalty = 1) {
       const card = cards.get(JSON.stringify([task, current, candidate]));

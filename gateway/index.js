@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { once } = require('node:events');
 const { createHash, timingSafeEqual } = require('node:crypto');
-const { load, tokens, label } = require('./config');
+const { load, tokens, label, prices } = require('./config');
 const { start, Failure, empty } = require('./upstream');
 const { budget, readFile, writeFile, journal, forget } = require('./budget');
 const { alerts } = require('./alerts');
@@ -61,7 +61,7 @@ function readTags(headers) {
 }
 
 // `onPair` receives every compared pair, for a program that runs the gateway inside itself.
-function createGateway(config, secrets, { random, now, onPair } = {}) {
+function createGateway(config, secrets, { random, now, onPair, gradePair } = {}) {
   const file = name => path.join(config.dataDir, name);
   const timeout = config.timeoutSeconds * 1000;
   fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
@@ -82,13 +82,19 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
     write: (name, value) => track('budget.json', () => writeFile(name, value)), report: notices.budget });
   const changed = new Set();
   const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets, () => changed.add('scorecards.json'));
-  const ledger = costs(readFile(file('costs.json'), []), targets);
+  const previous = readFile(file('costs.json'), []);
+  const ledger = costs(previous, (asked, served) => JSON.stringify([targets(asked, served), prices(config.models, asked, served)]));
+  if (ledger.save().length !== previous.length) changed.add('costs.json');
   const past = fs.existsSync(file('rollouts.jsonl'))
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
   // Recovery records belong in the journal. The rollout API lists routing decisions.
   const history = past.filter(entry => entry.action !== 'critical').slice(-200);
+  const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
+    live.forget(name);
+    notices.modelChanged(name, from, to);
+  });
   const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), targets, random, now,
-    ended: notices.ended, checked: notices.quality,
+    currentVersion: served.current, ended: notices.ended, checked: notices.quality,
     save: state => track('routes.json', () => writeFile(file('routes.json'), state)),
     log(entry) {
       track('rollouts.jsonl', () => addEvent(entry));
@@ -100,10 +106,6 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
 
   // Counters are saved once per second. A write that fails is tried again the next time.
   const writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': () => served.save() };
-  const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
-    live.forget(name);
-    notices.modelChanged(name, from, to);
-  });
   const note = (name, version) => { if (served.note(name, version)) changed.add('versions.json'); };
   let swept = '';
   function maintain() {
@@ -119,14 +121,19 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   const timer = setInterval(maintain, 1000);
   timer.unref();
   const copies = shadow({ settings: config.shadow, recheck: config.rollout.recheck, hopeless: cards.hopeless, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
-    onPair(pair, called) {
+    async onPair(pair, called, stamp) {
+      if (!live.accepts(pair, stamp)) return;
       note(called, pair[called === pair.candidateModel ? 'candidate' : 'current'].version);
       // One half can be older than a change of its model. Such a pair compares nothing that exists.
       if (!served.current(pair.currentModel, pair.current.version) || !served.current(pair.candidateModel, pair.candidate.version)) return;
-      cards.add(pair);
+      if (gradePair) {
+        pair = await gradePair(pair);
+        if (!live.accepts(pair, stamp)) return;
+      }
+      const counted = cards.add(pair);
       changed.add('scorecards.json');
       quietly(() => live.compared(pair));
-      onPair?.(pair);
+      onPair?.(pair, counted);
       if (config.shadow.storeAnswers) quietly(() => track('pairs.jsonl', () => addPair(pair)));
     } });
 
@@ -164,6 +171,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
     const wantsCopy = tags && req.headers['x-infermizer-shadow']?.trim().toLowerCase() !== 'off';
     // Text comparisons cannot justify moving private requests, attachments or multiple choices.
     const choice = wantsCopy && (body.n ?? 1) === 1 && !attachments(body.messages) && live.pick(tags, model.name);
+    const stamp = live.stamp();
     const observe = (side, result) => { if (choice && !closing) quietly(() => live.record(choice, side, result)); };
     // Token counts of a stream arrive only on request. Ask for them, and hide the extra event from the user.
     const ask = (target, needed) => {
@@ -185,7 +193,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
       if (result.ok) {
         pay(choice.candidate, result.answer);
         observe('candidate', { ok: !empty(result.answer), milliseconds: result.answer.milliseconds });
-        if (choice.complete && wantsCopy && copies.sampleBack(body)) copies.enqueue({ tags, body, model: model.name, candidate: choice.candidate, answer: result.answer });
+        if (choice.complete && wantsCopy && copies.sampleBack(body)) copies.enqueue({ tags, body, stamp, model: model.name, candidate: choice.candidate, answer: result.answer });
         return;
       }
       // A refused call is free. Any other failure may still be charged.
@@ -211,7 +219,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
       // The candidate is blamed only when the current model could answer the same request.
       if (blame && !(blame === 'Empty answer' && empty(result.answer))) observe('candidate', { ok: false });
       observe('current', { ok: true, milliseconds: result.answer.milliseconds });
-      if (sampled) copies.enqueue({ tags, body, model: model.name, answer: result.answer });
+      if (sampled) copies.enqueue({ tags, body, stamp, model: model.name, answer: result.answer });
       return;
     }
     counts.failed++;
@@ -227,7 +235,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
     if (req.method === 'GET') {
       if (url === '/api/status' || url === '/api/alerts') notices.refresh(live, ledger, spend);
       if (url === '/api/alerts') return send(res, 200, { alerts: notices.list() });
-      if (url === '/api/status') return send(res, 200, { ...counts, openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), routes: live.list(), costs: ledger.list() });
+      if (url === '/api/status') return send(res, 200, { ...counts, openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions: live.decisions(), routes: live.list(), costs: ledger.list() });
       if (url === '/api/scorecards') return send(res, 200, { scorecards: cards.list() });
       if (url === '/api/rollouts') return send(res, 200, { rollouts: [...history, ...live.unwritten().filter(entry => entry.action !== 'critical')] });
     }

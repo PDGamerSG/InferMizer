@@ -32,7 +32,7 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
   const sampleBack = body => (body.n ?? 1) === 1 && random() < recheck;
 
   // With `candidate`, that model already answered, and the copy goes to the old model.
-  function enqueue({ tags, body, model, answer, candidate: served }) {
+  function enqueue({ tags, body, model, answer, candidate: served, stamp }) {
     counts.sampled++;
     const { stream, stream_options, ...request } = body;
     const size = JSON.stringify(request).length;
@@ -41,7 +41,7 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
       // Its share of the daily cap goes to the others. One copy in twenty still shows a better version.
       if (!served && hopeless(tags.task, model, candidate) && random() >= 0.05) { counts.spared++; continue; }
       if (queue.length >= settings.queue || stop.signal.aborted) { counts.dropped++; continue; }
-      queue.push({ tags, request, model, candidate, answer, back: Boolean(served) });
+      queue.push({ tags, request, model, candidate, answer, stamp, back: Boolean(served) });
     }
     work();
   }
@@ -54,7 +54,7 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
     if (!running && !queue.length) for (const resolve of idle.splice(0)) resolve();
   }
 
-  async function run({ tags, request, model, candidate, answer, back }) {
+  async function run({ tags, request, model, candidate, answer, stamp, back }) {
     const target = models.get(back ? model : candidate), parts = attachments(request.messages);
     if (parts && target.price.attachment === undefined) { counts.unpriced++; return; }
     // One token is at least one byte, so the request size is a safe upper limit for its tokens.
@@ -86,8 +86,8 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
     if (!trial.error && empty(trial) && !empty(current)) trial.error = 'Empty answer';
     else if (trial.cut) trial.error = 'Cut off at the token limit';
     counts.completed++;
-    onPair({ id: randomUUID(), date: now().toISOString().slice(0, 10), ...tags, currentModel: model, candidateModel: candidate,
-      messages: transcript(request.messages), current, candidate: trial }, target.name);
+    await onPair({ id: randomUUID(), date: now().toISOString().slice(0, 10), ...tags, currentModel: model, candidateModel: candidate,
+      messages: transcript(request.messages), current, candidate: trial }, target.name, stamp);
   }
 
   return {

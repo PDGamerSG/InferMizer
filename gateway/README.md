@@ -81,7 +81,7 @@ The command sends 48 invented support tickets through the gateway to one current
 
 A name such as `small-latest` can point to a new model from one day to the next, and some vendors send requests for an old model to a newer one. Then every earlier check is about a model that nobody uses any more.
 
-The gateway remembers the model named in each reply. A new name raises an alert and starts the checks again. Sending the same checked and passed counts again does not make them new. A critical failure still blocks until you clear it. An active switch keeps its share while it waits for fresh checks.
+The gateway remembers the model named in each reply. A new name raises an alert and starts the checks again. Sending the same checked and passed counts again does not make them new. A critical failure still blocks until you clear it. The next request goes to the current model. This also ends an override.
 
 This works only if the provider tells the truth in the `model` field. A provider that changes a model without a new name stays unnoticed here. The copies after a completed switch can still find worse answers.
 
@@ -121,7 +121,7 @@ An open alert keeps its ID across restarts. The gateway sends it once when it op
 | no saving | A live switch saves zero or costs more. Both models need 20 priced answers each. The alert closes when savings turn positive, become unknown or the route ends. |
 | price ends | A model's last price day is at most seven UTC days away or has passed. Update the date or remove the offer and restart. A new date in the warning period gets its own alert. |
 | model ends | The vendor stops this model, or sends its requests to another one, within 90 days or already. The [list](../src/retirements.js) covers OpenAI and Google and is copied by hand. Test another model and update the config. |
-| model changed | A provider's reply names another model than before under the same configured name. Its evidence starts again. A running switch stays where it is and does not advance. The alert closes after a week. |
+| model changed | A provider's reply names another model than before under the same configured name. Its evidence starts again. Traffic returns to the current model. The alert closes after a week. |
 | budget used | Spending reaches the daily cap or the remaining budget cannot cover a copy. Money held by other workers alone does not count. A new UTC day or a changed cap resets the alert. |
 | cannot write | The gateway failed to save a file. The alert closes after it can write each affected file again. |
 
@@ -151,7 +151,7 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/status` | Counters, copy spend, active routes, live cost, savings and the count `openAlerts` |
+| `GET /api/status` | Counters, copy spend, promotion decisions with their counts and reasons, active routes, live cost, savings and the count `openAlerts` |
 | `GET /api/alerts` | An `alerts` list with `open` set to true or false for each entry |
 | `GET /api/scorecards` | Automatic results per task and model pair |
 | `GET /api/rollouts` | The last 200 log entries |
@@ -160,11 +160,18 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 | `POST /api/promote` | `{task, current, candidate}`, with optional `evidence`, `override` (a reason) and `split` |
 | `POST /api/rollback` | `{task, current}`, with an optional `reason` |
 
+The optional `newest` field is the UTC date of the newest check, in YYYY-MM-DD form. The gateway counts from the start of that day. Without it, the first receipt sets the clock. A repeated pair of checked and passed counts cannot refresh the clock. A repeated `digest` (SHA-256 in hex over the sorted answer hashes) also identifies the same checks. If you send `version`, it must match the version the provider names for the candidate once known.
+
+An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry of supplied evidence. The gateway remembers old totals and digests across restarts. Send new checks. A dated report must be from a later UTC day than the reset. A rollback you request keeps the checks. A critical block survives every reset until you clear it with a reason.
+
+The gateway checks permission again before sending traffic. When costs need new measurements, the switch pauses at zero traffic while copies collect prices. The status explains the pause. An override needs a reason and applies only to that switch.
+
 Four things protect this evidence:
 
-- **No new start by time.** Quality counts from the first comparison of the two models and not only from the last 30 days, because each new start would be another chance to approve a bad model by luck. A clear drop in the last 30 days still blocks.
+- **No moving quality window.** Between resets, quality counts from the first comparison of the two models and not only from the last 30 days, because each new start would be another chance to approve a bad model by luck. A clear drop in the last 30 days still blocks.
 - **No hidden person.** A switch moves a task for everybody. If the candidate clearly fails for one person, the task is not ready, however good the total is. The gateway stores a code for the person here, not the label.
 - **Enough prices.** The gateway checks prices for the last 30 days with comparisons. Both prices must be known for at least 40 pairs and 80% of answered pairs in those days. Otherwise the cost is unknown. Supplied savings cannot overrule a measured loss or an expired price.
+  If either price changes, quality checks stay. The gateway drops the old cost measurements and reports `Cost unknown` until enough new pairs have both prices. Supplied costs cannot fill this gap. This also applies to changes in the currency, exchange rate, cached input, attachment price or last day of an offer, and to older files without a price record. Live savings start again with the new prices.
 - **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
 
 Replacing a batch, clearing a critical failure or changing a model starts a new set of checks. Each new start needs stronger evidence. This applies to copies and supplied results. The gateway keeps the highest number of candidates reported. Check the clock if it says that evidence comes from the future.

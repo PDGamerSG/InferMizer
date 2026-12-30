@@ -14,7 +14,14 @@ async function record() {
   const demo = await createDemo(), frames = [];
   const find = async () => (await demo.state()).tasks.find(item => item.task === task);
   const save = async (title, text) => frames.push({ title, text, state: JSON.parse(JSON.stringify(await demo.state(), (key, value) => round(value))) });
-  const until = async ready => { while (!await ready()) { await demo.tick(); await later(200); } };
+  const until = async ready => {
+    const start = Date.now();
+    while (!await ready()) {
+      if (Date.now() - start > 90000) throw new Error('The demo did not reach the next step within 90 seconds');
+      await demo.tick();
+      await later(200);
+    }
+  };
   const act = async (action, name = task) => demo.act({ action, task: name });
   try {
     await until(async () => (await find()).status === 'Recommend');
@@ -29,7 +36,7 @@ async function record() {
     await act('break');
     await save('Break the smaller model', 'Every call to the smaller model now fails. The current model answers instead, so users still get answers.');
     await until(async () => !(await find()).route);
-    await save('Take it back', 'The gateway noticed the failures and moved all traffic back without help.');
+    await save('Take it back', 'The gateway noticed the failures and moved all traffic back. Ticket routing needs new checks before another switch.');
   } finally { await demo.close(); }
   return { date: new Date().toISOString().slice(0, 10), frames };
 }
@@ -38,7 +45,7 @@ const text = run => '// Written by hosted/record.js. The gateway is real. The mo
   JSON.stringify(run) + ';\nif (typeof module !== \'undefined\') module.exports = InferRecorded;\n';
 
 if (require.main === module) record().then(run => {
-  fs.writeFileSync(path.join(__dirname, '../src/live-recorded.js'), text(run));
+  fs.writeFileSync(process.argv[2] ?? path.join(__dirname, '../src/live-recorded.js'), text(run));
   console.log(run.frames.map(frame => frame.title).join(', '));
 }).catch(error => { console.error(error.message); process.exitCode = 1; });
 module.exports = { record };
