@@ -34,7 +34,7 @@ const InferDetails = (() => {
     const href = setupLink(entry);
     if (!href) return [];
     const link = make('p', {}, make('a', { class: 'button', href }, 'Set up the gateway for this task'));
-    if (entry.proof.stage === 'Ready') return [link, make('p', { class: 'note' }, 'The gateway moves the task in steps and takes it back if it fails.')];
+    if (entry.proof.stage === 'Ready') return [link, make('p', { class: 'note' }, 'The gateway can move traffic in steps and roll back if it detects a problem.')];
     return [link, make('ol', { class: 'route' },
       make('li', {}, 'The gateway sends copies of real requests to ' + entry.item.candidate + '. Users still get the answer from ' + entry.item.current + '.'),
       make('li', {}, 'A ', make('a', { href: 'judge.html' }, 'judge that you check'), ' grades written answers. Fixed answers need no judge.'),
@@ -50,7 +50,7 @@ const InferDetails = (() => {
     const sides = InferExplain.caution(item, limits, days);
     if (!sides) return [];
     const scale = Math.max(20, Math.min(100, sides.most * 1.15)), at = value => value / scale * 100 + '%';
-    const range = make('i', { class: sides.most <= sides.limit ? 'ok' : sides.least > sides.limit ? 'bad' : '' }), line = make('b', {}), name = make('span', {}, 'limit ' + sides.limit);
+    const range = make('i', { class: item.status === 'Recommend' ? 'ok' : item.reason === 'low' ? 'bad' : '' }), line = make('b', {}), name = make('span', {}, 'limit ' + sides.limit);
     range.style.left = at(sides.least);
     range.style.width = at(Math.max(1, sides.most - sides.least));
     line.style.left = name.style.left = at(sides.limit);
@@ -80,12 +80,12 @@ const InferDetails = (() => {
         ...notices(entry)),
       make('dl', { class: 'stats' },
         figure('Cost now', usd(item.cost)),
-        figure('Cost after', usd(item.candidateCost)),
+        figure('Candidate estimate', usd(item.candidateCost)),
         figure('Saving', usd(item.savings), !item.savings ? 'Counted only when ready' : item.checked > item.passed ? usd(item.savings - InferEngine.redoCost(item)) + ' if ' + item.current + ' answers the bad ones again' : '')),
       make('div', { class: 'panel-body' }, ...balance(item, limits, days), ...(setupLink(entry) ? [part('Next step', ...route(entry))] : []),
         make('details', { class: 'numbers' }, make('summary', {}, 'The numbers behind this'),
           make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '. ' + (options.days ? 'Checks count over all days. ' : '')
-            + plural(item.checked, 'answer') + ' checked of ' + plural(item.requests, 'request') + ', ' + item.passed.toLocaleString('en-US') + ' good enough, ' + plural(item.critical, 'serious mistake') + '.'),
+            + plural(item.checked, 'answer') + ' checked. Usage in this period covers ' + plural(item.requests, 'request') + ', ' + item.passed.toLocaleString('en-US') + ' good enough, ' + plural(item.critical, 'serious mistake') + '.'),
           InferCharts.evidence(item, limits),
           ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several models have several chances to look good by luck.'))] : []),
           make('p', {}, explainDrift(change))),

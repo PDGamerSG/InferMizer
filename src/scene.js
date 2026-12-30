@@ -5,7 +5,7 @@ const InferScene = (() => {
   const engine = typeof InferEngine !== 'undefined' ? InferEngine : require('./engine');
   const target = engine.policy.threshold;
   const bounds = Array.from({ length: checked }, (_, i) => engine.lowerBound(passed / checked * (i + 1), i + 1));
-  const readyFrom = bounds.findIndex((bound, i) => bound >= target && i + 1 >= engine.policy.minimum) + 1;
+  const readyFrom = engine.checksNeeded({ passed: passed / checked, checked: 1 }, engine.policy) + 1;
   const clamp = value => Math.max(0, Math.min(1, value)), mix = (a, b, t) => a + (b - a) * t;
   const smooth = t => t * t * (3 - 2 * t);
   // Always the same scatter, so the scene looks the same after a resize.

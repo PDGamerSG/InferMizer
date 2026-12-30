@@ -32,16 +32,14 @@
   }
 
   function renderOverview() {
-    const count = result.recommendations.length, ready = entries.filter(e => e.item.savings);
-    const ending = ready.filter(e => e.ending.candidate?.urgent).length, falling = ready.filter(e => e.falling && !e.ending.candidate?.urgent).length;
-    const { threshold, minimum } = options.limits, any = entries.length > 0;
+    const count = result.recommendations.length, any = entries.length > 0;
+    const holds = entries.filter(e => ['drop', 'recent'].includes(e.item.reason)).length;
     $('headline').textContent = !any ? 'No usage matches these filters'
       : count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
     $('subline').textContent = !any ? 'Choose a longer period or another person.'
-      : count ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
-        + (falling ? ' Hold ' + falling + ' of them for now, because recent quality has fallen.' : '')
-        + (ending ? ' Choose another model for ' + ending + ' of them, because the vendor stops the smaller one.' : '')
-      : 'Nothing meets a ' + percent(threshold) + ' target with at least ' + plural(minimum, 'check') + '. The steps below show what is missing.';
+      : (count ? 'Estimated saving before retries and checks is ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
+        : 'No switch meets all the requirements.')
+      + (holds ? ' Recent quality puts ' + plural(holds, 'workload') + ' on hold.' : '');
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
     const steps = InferWorkloads.actions(entries);
     $('steps').replaceChildren(...steps.map(({ entry, title, reason }) => make('li', {},
@@ -112,7 +110,7 @@
     $('keyTarget').textContent = percent(options.limits.threshold);
     // An example built by the real rule, so the key always matches the rows.
     const example = { checked: 200, passed: 192, critical: 0, cost: 2, candidateCost: 1 };
-    $('keyTrack').replaceChildren(InferCharts.track(InferPolicy.evidence(example, base), base));
+    $('keyTrack').replaceChildren(InferCharts.track(InferPolicy.evidence(example, options.limits), options.limits));
     markSelected();
   }
 
@@ -139,6 +137,13 @@
 
   function renderTarget() {
     const { threshold, minimum } = options.limits, small = InferWorkloads.totals(result);
+    if (!small.length) {
+      $('outcome').textContent = usd(0);
+      $('outcomeNote').textContent = 'No usage matches these filters.';
+      for (const id of ['sweep', 'effect', 'changes']) $(id).replaceChildren();
+      swept = '';
+      return;
+    }
     const { savingsChange, added, removed } = InferPolicy.compare(small, options.limits, { base });
     const standard = threshold === base.threshold && minimum === base.minimum;
     $('targetValue').textContent = percent(threshold);
@@ -195,7 +200,7 @@
     analyze();
     const { threshold, minimum } = options.limits;
     $('count').textContent = entries.length.toLocaleString('en-US');
-    $('policyText').textContent = 'Ready means evidence for a pass rate of at least ' + percent(threshold) + ', from ' + plural(minimum, 'check') + ' or more.';
+    $('policyText').textContent = 'Ready requires evidence for a pass rate of at least ' + percent(threshold) + ', from ' + plural(minimum, 'check') + ' or more, lower cost even with retries and no safety hold.';
     $('activePolicy').hidden = route.view === 'target';
     $('clear').hidden = !options.days && !options.employee;
     for (const view of document.querySelectorAll('[data-view]')) view.hidden = view.dataset.view !== route.view;

@@ -48,7 +48,10 @@ const InferDrift = (() => {
     if (recent.checked < minimum || before.checked < minimum) return { status: 'Too few checks', recent, before };
     const result = difference(recent, before);
     const status = result.high < 0 ? 'Worse' : result.low > 0 ? 'Better' : 'Steady';
-    return { status, recent, before, ...result };
+    // A worse answer in the earlier window must never lift a hold. Check
+    // whether even a perfect earlier window could have triggered one.
+    const sensitive = difference(recent, { ...before, passed: before.checked }).high < 0;
+    return { status, recent, before, sensitive, ...result };
   }
 
   // One result per workload, using the same grouping as the engine.

@@ -92,7 +92,7 @@
         </div>
         <div class="key-track">
           <div id="keyTrack" aria-hidden="true"></div>
-          <p class="note">The dot is the measured pass rate. The bar reaches back to the lowest rate the evidence supports. The upright line is your <span id="keyTarget"></span> target. A workload is ready when the whole bar is past the line.</p>
+          <p class="note">The dot is the measured pass rate. The bar reaches back to the lowest rate the evidence supports. The upright line is your <span id="keyTarget"></span> target. The bar shows quality only. Open a workload to see what else affects its decision.</p>
         </div>
         <div class="tools">
           <div class="segments" id="stages" role="group" aria-label="Stage"></div>
@@ -150,7 +150,7 @@
         <div class="pair">
         <section>
           <h2 class="heading">Savings at each quality target</h2>
-          <p class="note">A stricter target needs stronger evidence, so fewer workloads qualify.</p>
+          <p class="note">A stricter target needs stronger evidence, so fewer workloads may qualify.</p>
           <div id="sweep"></div>
         </section>
         <section>
@@ -184,11 +184,11 @@
   </div>
   <div class="drop" id="drop" hidden><p class="title">Drop the CSV file to open it</p></div>
   <noscript>This page needs JavaScript to calculate recommendations.</noscript>
+  <script src="src/drift.js"></script>
+  <script src="src/retirements.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/policy.js"></script>
-  <script src="src/drift.js"></script>
   <script src="src/rollout.js"></script>
-  <script src="src/retirements.js"></script>
   <script src="src/explain.js"></script>
   <script src="src/report.js"></script>
   <script src="src/usage.js"></script>
