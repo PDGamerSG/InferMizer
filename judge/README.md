@@ -79,7 +79,7 @@ Open [judge.html](../judge.html) and select the graded file. Read the rubric bes
 - whether the order or the length of the answers changes the scores
 - failed grades, and a judge that is related to the models it grades
 
-Your labels replace the judge's grades for the same pairs. The CSV and gateway skip tasks whose rubric has too few labels or fails a check. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
+Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV and gateway include only critical failures marked by a person. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
 30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
 
@@ -91,7 +91,9 @@ The [gateway](../gateway/README.md) needs evidence for written answers. Turn on 
 node judge/run.js --pairs local-data/gateway/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --rubrics local-data/rubrics.json --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:8788
 ```
 
-The command sends only totals for eligible tasks. Skipping a task leaves any evidence already in the gateway unchanged.
+The command sends totals. If the model fails for one person or writing system, those counts stand for the task. If there are critical failures, it sends the full counts so that none are lost. A stopped run exports nothing.
+
+The command tries every result even if the gateway refuses one. It lists all errors at the end and exits with an error. Check each failed delivery. A task that did not reach the gateway keeps its previous evidence.
 
 ## Limits
 

@@ -57,7 +57,7 @@
     $('advice').hidden = Boolean(visible.length);
     $('checks').replaceChildren(...visible.map(({ id, tasks, status, checks, usable }) => make('section', {},
       make('h3', {}, (id || tasks.join(', ')) + ' — ' + advice[status][0]),
-      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + '.')),
+      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + ' except for confirmed critical failures.')),
       make('dl', { class: 'panel soft checks' }, ...checks.map(({ name, state, text: detail }) => make('div', {}, make('dt', {}, name),
         make('dd', {}, make('span', { class: 'badge ' + states[state][0] }, states[state][1])), make('dd', {}, detail)))))));
 
@@ -120,10 +120,10 @@
     $('results').replaceChildren(...[...tasks].map(([task, t]) => make('tr', {}, make('th', { scope: 'row' }, task), make('td', {}, t.passed + ' of ' + t.checked),
       make('td', {}, t.critical), make('td', {}, percent(InferEngine.lowerBound(t.passed, t.checked), 1)),
       make('td', {}, counts.get(task) < need ? 'Needs ' + plural(need - counts.get(task), 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
-    $('saveNote').textContent = report.usable && report.reports.some(r => !r.usable)
-      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + '. Check each rubric above.' : '';
+    $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
+      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for confirmed critical failures. Check each rubric above.' : '';
     $('saveLabels').disabled = !labels.length;
-    $('saveUsage').disabled = !pairs.length || !report.usable;
+    $('saveUsage').disabled = !pairs.length || (!report.usable && !labels.some(label => label.critical));
   }
 
   function save(name, content) {

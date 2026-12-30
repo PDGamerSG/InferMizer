@@ -391,7 +391,10 @@ Reply with one JSON object and nothing else:
     if (options?.forExport || pairs.some(p => p.judge && p.judge.rubric !== rubric.id)) {
       const { reports } = audit(pairs, labels, options);
       const usable = new Set(reports.filter(r => r.usable).flatMap(r => r.tasks));
-      pairs = pairs.filter(p => usable.has(p.task));
+      const critical = new Set(matchingLabels(pairs, labels).filter(label => label.critical).map(label => label.id));
+      // A confirmed failure stands on its own, even with too few labels or mixed rubrics.
+      pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical.has(pair.id)
+        ? [{ ...pair, judge: undefined, review: { decision: 'fail', critical: true } }] : []);
     }
     const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
     // Easy answers match word for word, and hard ones need a judge. If only the labelled part of the

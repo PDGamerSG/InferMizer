@@ -144,22 +144,33 @@ function evidence(rows) {
   return [...totals].map(([key, total]) => {
     const weak = failing([...people.get(key).values()]);
     if (!weak) return total;
-    console.log(total.task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). That result is sent for the whole task');
-    return { ...total, checked: weak.checked, passed: weak.passed, critical: Math.min(total.critical, weak.checked - weak.passed) };
+    return failingResult(total, weak, 'one person (' + weak.passed + ' of ' + weak.checked + ')');
   });
 }
 
+// A subgroup cannot stand in for the task's critical failures. Send the real
+// totals in that case. Even one critical failure blocks the whole task.
+function failingResult(total, weak, reason) {
+  console.log(total.task + ' fails for ' + reason + (total.critical
+    ? '. Sending the whole task to include all critical failures' : '. That result is sent for the whole task'));
+  return total.critical ? total : { ...total, checked: weak.checked, passed: weak.passed };
+}
+
 async function sendEvidence(url, token, items, transport = fetch) {
+  const errors = [];
   for (const item of items) {
-    const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
-    const reply = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error('The gateway refused the result for ' + item.task + ': status ' + response.status);
-    if (!['Critical failure', 'No savings', 'More samples needed', 'Recommend', 'Below quality target'].includes(reply?.status)) {
-      throw new Error('Unreadable gateway result for ' + item.task);
-    }
-    console.log('Gateway, ' + item.task + ': ' + reply.status);
+    const name = item.task + ' (' + item.current + ' to ' + item.candidate + ')';
+    try {
+      const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
+      const reply = await response.json().catch(() => ({}));
+      if (!response.ok) errors.push('The gateway refused the result for ' + name + ': status ' + response.status);
+      else if (!['Critical failure', 'No savings', 'More samples needed', 'Recommend', 'Below quality target'].includes(reply?.status)) {
+        errors.push('Unreadable gateway result for ' + name);
+      } else console.log('Gateway, ' + item.task + ': ' + reply.status);
+    } catch { errors.push('Could not reach the gateway for ' + name); }
   }
+  if (errors.length) throw new Error(errors.join('\n'));
 }
 
 const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined });
@@ -284,28 +295,27 @@ async function main(args) {
     const general = report.reports.length === 1 && part.id === judge.rubric.id;
     console.log((general ? 'Judge' : 'Judge for ' + part.id) + ': ' + part.status);
     for (const check of part.checks) console.log('  ' + check.name + ': ' + check.text);
-    if (!general && !part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above.');
+    if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Confirmed critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
   const rows = (options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [])
     .map(row => ({ ...row, compared: tried.get(JSON.stringify([row.task, row.current])).size }));
   if (options.csv) {
-    if (!report.usable) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
+    if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
     parse(text);
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
     console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
   }
   if (options.gateway) {
-    if (!report.usable) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    if (!rows.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
     const items = evidence(rows);
     for (const item of items) {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
         other.task === item.task && other.current === item.current && other.candidate === item.candidate);
       if (!weak) continue;
       // The gateway keeps one result per task, so a script that fails must stand for the whole task.
-      Object.assign(item, { checked: weak.checked, passed: weak.passed });
-      console.log(item.task + ' fails for ' + weak.script + ' script. That result is sent for the whole task');
+      Object.assign(item, failingResult(item, weak, weak.script + ' script'));
     }
     await sendEvidence(options.gateway, token, items);
   }

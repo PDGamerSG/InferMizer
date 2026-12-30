@@ -154,3 +154,25 @@ test('overlapping check files keep failures, measured costs, dates and compariso
   assert.deepEqual([item.checked, item.passed, item.critical, item.compared], [60, 10, 3, 8]);
   assert.equal(once[0].passed, 60);
 });
+
+test('gateway delivery reports every failure after trying all tasks', async () => {
+  const { sendEvidence } = require('../judge/run');
+  const sent = [];
+  const transport = async (_, { body }) => {
+    const { task } = JSON.parse(body);
+    sent.push(task);
+    if (task === 'Offline') throw Error('private');
+    if (task === 'Old') return new Response('private', { status: 400 });
+    return Response.json({ status: task === 'Broken' ? 'private' : 'Critical failure' });
+  };
+  const tasks = ['Old', 'Offline', 'Broken', 'Last'];
+  await assert.rejects(sendEvidence('http://localhost', 'test', tasks.map(task => row(1, 0, { task, critical: 1 })), transport),
+    error => /Old.*400[^]*Offline[^]*Broken/.test(error.message) && !/private/.test(error.message));
+  assert.deepEqual(sent, tasks);
+});
+
+test('a failing person cannot truncate a larger critical count', () => {
+  const [item] = evidence([row(1000, 950, { critical: 50 }), row(25, 0, { employee: 'B' })]);
+  assert.equal(item.critical, 50);
+  assert.ok(item.checked >= item.passed + item.critical);
+});
