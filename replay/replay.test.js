@@ -307,7 +307,8 @@ test('G. A dry run needs no provider key and counts the larger cached rate and e
 test('B. The unmodified judge command consumes the file and needs no paid calls for exact tools', async t => {
   const x = await setup(t, 1);
   await x.run();
-  const graded = x.out + '.graded';
+  const graded = x.out + '.graded.jsonl';
+  assert.ok(x.log.some(line => line.includes(graded)));
   const child = spawn(process.execPath, [path.join(__dirname, '../judge/run.js'), '--pairs', x.out,
     '--out', graded, '--model', 'grader', '--url', 'http://127.0.0.1:1/v1'], { stdio: 'ignore', env });
   const [code] = await once(child, 'exit');

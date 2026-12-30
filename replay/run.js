@@ -246,7 +246,7 @@ async function main(args, { env = process.env, print = console.log } = {}) {
   if (pairs.some(p => p.candidate.costUpperBound)) print('Missing provider usage. Candidate costs include full reservations for those answers.');
   report(pairs, jobs, models, config.policy, print);
   if (pairs.length) print('Next, choose a separate local judge and replace MODEL.\nnode judge/run.js --pairs ' + quote(out) +
-    ' --out ' + quote(out + '.graded') + ' --model MODEL --url http://127.0.0.1:11434/v1');
+    ' --out ' + quote(out + '.graded.jsonl') + ' --model MODEL --url http://127.0.0.1:11434/v1');
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => {
