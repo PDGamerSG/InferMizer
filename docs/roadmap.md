@@ -8,6 +8,7 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 |---|---|
 | See what each person and task spends | [Workspace](../app.html), [connectors](../connectors/README.md) for Anthropic, OpenAI and LiteLLM |
 | Test a cheaper model | [Answer comparison](../compare.html), [judge](../judge/README.md) with a check against your own labels, [local models](../local/README.md) |
+| Compare models on saved requests | [Replay](../replay/README.md) samples each task and reports quality, cost and speed |
 | Decide | One approval rule that stays valid however often you look |
 | Switch and take back | [Gateway](../gateway/README.md) with gradual steps, automatic rollback and measured savings |
 | Keep the records | [Team storage](../server/README.md) for usage, decisions, switches and savings in Postgres, with private links for members and roles, and an optional Neo4j graph |
