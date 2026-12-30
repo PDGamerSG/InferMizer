@@ -7,6 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const { decisions } = require('../test/checked');
 const { evidence } = require('../judge/run');
 const judge = require('../src/judge');
 const replay = require('../replay/run');
@@ -60,7 +61,7 @@ test('a failing script stands for the whole task at the gateway', async t => {
 });
 
 test('a failing person does not erase critical failures elsewhere', () => {
-  const [item] = evidence([row(1000, 996, { critical: 4 }), row(50, 10, { employee: 'B' })]);
+  const [item] = evidence(decisions([row(1000, 996, { critical: 4 }), row(50, 10, { employee: 'B' })]));
   assert.equal(item.critical, 4);
   assert.ok(item.passed + item.critical <= item.checked);
 });
@@ -172,7 +173,7 @@ test('gateway delivery reports every failure after trying all tasks', async () =
 });
 
 test('a failing person cannot truncate a larger critical count', () => {
-  const [item] = evidence([row(1000, 950, { critical: 50 }), row(25, 0, { employee: 'B' })]);
+  const [item] = evidence(decisions([row(1000, 950, { critical: 50 }), row(25, 0, { employee: 'B' })]));
   assert.equal(item.critical, 50);
   assert.ok(item.checked >= item.passed + item.critical);
 });
@@ -184,7 +185,7 @@ test('the judge selects versions by date before audit and keeps the largest comp
   const notes = [], current = judge.currentPairs(pairs, 'small', note => notes.push(note));
   assert.deepEqual(current.map(p => p.id), ['p2', 'p4', 'p5']);
   assert.match(notes.join(' '), /2 answers from older/);
-  const [item] = evidence(judge.exportRows(pairs, []));
+  const [item] = evidence(judge.assess(pairs).decisions);
   assert.deepEqual([item.checked, item.passed, item.compared], [3, 1, 5]);
 });
 

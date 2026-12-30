@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { decisions } = require('../test/checked');
 const { evidence } = require('./run');
 const { answerHash } = require('../src/judge');
 const { configure } = require('../gateway/config');
@@ -13,7 +14,7 @@ const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); /
 
 test('results are added over people and days', () => {
   const row = { task:'T', current:'large', candidate:'small', cost:10, candidateCost:1, checked:2, passed:1, critical:1 };
-  assert.deepEqual(evidence([{ ...row, employee:'A' }, { ...row, employee:'B' }, { ...row, task:'U' }]).map(item => [item.task, item.cost, item.checked, item.critical]),
+  assert.deepEqual(evidence(decisions([{ ...row, employee:'A' }, { ...row, employee:'B' }, { ...row, task:'U' }])).map(item => [item.task, item.cost, item.checked, item.critical]),
     [['T', 20, 4, 2], ['U', 10, 2, 1]]);
 });
 
@@ -67,9 +68,18 @@ test('a written task goes from copied traffic to a promotion', async t => {
   const save = (n, rejected = []) => fs.writeFileSync(file('labels'), readPairs().slice(0, n)
     .map(pair => JSON.stringify({ id:pair.id, hash:answerHash(pair), choice:rejected.includes(pair.id) ? 'current' : 'same' })).join('\n'));
   save(5);
-  const early = await cli('--labels', file('labels'), '--gateway', base);
-  assert.equal(early.code, 1);
-  assert.match(early.text, /Nothing was sent[^]*not checked yet/);
+  let blocked;
+  const receiver = await serve(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) text += chunk;
+    blocked = JSON.parse(text);
+    response.end(JSON.stringify({ status: blocked.hold }));
+  });
+  const early = await cli('--labels', file('labels'), '--gateway', receiver);
+  assert.equal(early.code, 0, early.text);
+  assert.equal(blocked.hold, 'Judge not checked');
+  assert.deepEqual([blocked.checked, blocked.passed], [60, 60]);
+  assert.equal((await call('/api/promote', secrets.admin, route)).status, 409);
   save(40);
   const sent = await cli('--labels', file('labels'), '--gateway', base);
   assert.equal(sent.code, 0, sent.text);

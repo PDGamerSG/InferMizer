@@ -6,6 +6,7 @@ const engine = require('../src/engine');
 const judge = require('../src/judge');
 const { choose } = require('../evaluation/coderoute');
 const { scorecards } = require('../gateway/scorecards');
+const { decisions } = require('../test/checked');
 const { evidence } = require('../judge/run');
 const { evaluate, demo, csv } = require('../evaluation/score');
 const { parse } = require('../src/usage');
@@ -44,9 +45,9 @@ test('a task with fixed answers only needs no labels', () => {
 
 test('a good total does not hide one person for whom the model fails', () => {
   const row = (employee, checked, passed) => ({ task: 'T', current: 'l', candidate: 's', employee, cost: 1000, candidateCost: 10, checked, passed, critical: 0 });
-  const [sent] = evidence([row('A', 1000, 1000), row('B', 50, 10)]);
-  assert.deepEqual([sent.checked, sent.passed, engine.verdict(sent)], [50, 10, 'Below quality target']);
-  assert.equal(engine.verdict(evidence([row('A', 1000, 980), row('B', 50, 46)])[0]), 'Recommend', 'ordinary differences between people do not block');
+  const [sent] = evidence(decisions([row('A', 1000, 1000), row('B', 50, 10)]));
+  assert.deepEqual([sent.checked, sent.passed, sent.hold], [1050, 1010, 'Below quality target']);
+  assert.equal(engine.verdict(evidence(decisions([row('A', 1000, 980), row('B', 50, 46)]))[0]), 'Recommend', 'ordinary differences between people do not block');
 });
 
 const comparison = (i, { employee = 'A', date = '2026-12-01', good = true, price = 1 } = {}) => ({ task: 'T', employee, currentModel: 'l', candidateModel: 's', date,

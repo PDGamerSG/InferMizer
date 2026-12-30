@@ -109,7 +109,7 @@ test('answers of an older version of the model are no evidence for the present o
   const version = (item, name) => ({ ...item, candidate: { ...item.candidate, version: name } });
   const old = list(300, i => version(pair(i), 'small-2026-10'));
   const now = list(10, i => version(pair(1000 + i, { date: '2026-12-20', current: { text: '{"a":1}', costMicros: 100 }, candidate: { text: 'no', costMicros: 10 } }), 'small-2026-12'));
-  const [item] = evidence(judge.exportRows([...old, ...now], []));
+  const [item] = evidence(judge.assess([...old, ...now]).decisions);
   assert.notEqual(engine.verdict(item), 'Recommend', item.passed + ' of ' + item.checked + ', and the present version failed 10 of 10');
 });
 

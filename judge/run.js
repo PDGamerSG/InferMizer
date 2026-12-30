@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
+const engine = require('../src/engine');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
 const { createHash } = require('node:crypto');
@@ -134,17 +135,14 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
 // everybody, so a person for whom the candidate clearly fails stands for the whole task.
 const digest = hashes => createHash('sha256').update([...hashes].sort().join('')).digest('hex');
 
-function evidence(rows) {
-  return judge.decisions(rows).map(item => {
+function evidence(decisions) {
+  return decisions.map(item => {
     const { task, current, candidate, checked, passed, critical, cost, candidateCost, compared, newest, version, hashes, weak } = item;
     const total = { task, current, candidate, checked, passed, critical, cost, candidateCost,
       ...(compared > 1 && { compared }), ...(newest && { newest }), ...(version && { version }),
       ...(hashes.length && { digest: digest(hashes) }) };
-    if (weak) return failingResult(total, weak, 'one person (' + weak.passed + ' of ' + weak.checked + ')');
-    if (['drop', 'recent', 'ending'].includes(item.reason)) {
-      console.log(task + ': ' + item.status + '. Withholding passes from the gateway.');
-      total.passed = 0;
-    }
+    if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status.slice(0, 200);
+    if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
     return total;
   });
 }
@@ -162,7 +160,7 @@ function failingResult(total, weak, reason) {
 }
 
 // The gateway answers with a status, or says why the result does not count.
-const answers = /^(Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+const answers = /^(Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
 
 async function sendEvidence(url, token, items, transport = fetch) {
   const errors = [];
@@ -173,6 +171,7 @@ async function sendEvidence(url, token, items, transport = fetch) {
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
       const reply = await response.json().catch(() => ({}));
       if (!response.ok) errors.push('The gateway refused the result for ' + name + ': status ' + response.status);
+      else if (item.hold && reply?.status === 'Recommend') errors.push('The gateway ignored the hold for ' + name + '. Do not switch. Update the gateway.');
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
       } else console.log('Gateway, ' + item.task + ': ' + reply.status);
@@ -318,7 +317,7 @@ async function main(args) {
     const general = report.reports.length === 1 && part.id === judge.rubric.id;
     console.log((general ? 'Judge' : 'Judge for ' + part.id) + ': ' + part.status);
     for (const check of part.checks) console.log('  ' + check.name + ': ' + check.text);
-    if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Critical failures still count.');
+    if (!part.usable) console.log('Skipped usage CSV rows for ' + part.tasks.join(', ') + ' because of the checks above. Critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
   const { rows, decisions } = judge.assess(results, labels, { copies });
@@ -339,8 +338,8 @@ async function main(args) {
     console.log('Wrote ' + options.csv + '. Daily totals show spend. Use --checks for approval.');
   }
   if (options.gateway) {
-    if (!rows.some(row => row.checked)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
-    const items = evidence(rows).filter(item => item.checked);
+    const items = evidence(decisions).filter(item => item.checked);
+    if (!items.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
     for (const item of items) {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
         other.task === item.task && other.current === item.current && other.candidate === item.candidate);

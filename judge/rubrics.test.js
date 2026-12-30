@@ -145,7 +145,7 @@ test('A: without --rubrics the general prompt and graded file are byte identical
 
 const notes = { ...rule, task:'Notes', criteria:[{ ...criterion, name:'Lists dates' }] };
 const args = ['--rubrics', 'rubrics'];
-test('E: only the task with 30 labels reaches both CSV and gateway', async t => {
+test('E: only the task with 30 labels enters the CSV and the gateway also gets the incomplete checks', async t => {
   const input = ['Triage', 'Notes'].flatMap(task => Array.from({ length:30 }, (_, i) => pair(task, i)));
   const f = await fixture(t, [...input, { ...pair('Notes', 31), candidate:pair().current }]);
   f.write('rubrics', JSON.stringify([rule, notes]));
@@ -156,7 +156,7 @@ test('E: only the task with 30 labels reaches both CSV and gateway', async t => 
   assert.match(output, /Notes-[\da-f]+.*Not checked yet[^]*5 of 30/);
   assert.match(output, /Skipped.*Notes/);
   assert.deepEqual(parse(f.read('usage')).map(p => [p.task, p.checked]), [['Triage', 30]]);
-  assert.deepEqual(f.sent.map(p => [p.task, p.checked]), [['Triage', 30]]);
+  assert.deepEqual(f.sent.map(p => [p.task, p.checked]).sort(), [['Notes', 31], ['Triage', 30]]);
   const labels = judge.parseLabels(f.read('labels'));
   assert.equal(judge.audit(pairs, labels.map(({ id, choice }) => ({ id, choice }))).usable, false);
   assert.equal(judge.audit(pairs, labels.map(l => ({ ...l, choice:'current' }))).usable, false);
