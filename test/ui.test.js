@@ -9,6 +9,9 @@ const root = join(__dirname, '..');
 test('formats money, rates, counts, stages and dates', () => {
   assert.equal(usd(12_345_678), '$12.35');
   assert.equal(usd(1_234_000_000), '$1,234');
+  assert.equal(usd(0), '$0.00');
+  assert.equal(usd(1_392), '$0.0014', 'a small cost is not free');
+  assert.equal(usd(5_000), '$0.01');
   assert.equal(percent(0.9, 0), '90%');
   assert.equal(percent(0.9666, 1), '96.7%');
   assert.equal(plural(1, 'check'), '1 check');

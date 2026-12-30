@@ -107,3 +107,16 @@ test('the dashboard imports the demo and recommends only ticket routing', async 
   assert.deepEqual(report.workloads.map(row => row.status).sort(),
     ['Critical failure', 'More samples needed', 'Recommend']);
 });
+
+test('the demo guide states what the demo really shows', async () => {
+  const { readFileSync } = require('node:fs'), { parse } = require('../src/usage'), { analyze } = require('../src/engine'), { evidence } = require('../src/policy');
+  const guide = readFileSync(require.resolve('../docs/demo.md'), 'utf8'), rows = parse(csv(await evaluate(demo())));
+  const at = threshold => new Map(analyze(rows, { limits: { minimum: 40, threshold } }).workloads.map(item => [item.task, { ...item, ...evidence(item, { minimum: 40, threshold }) }]));
+  for (const item of at(0.9).values()) {
+    const line = guide.split('\n').find(text => text.startsWith('| ' + item.task + ' | ' + item.stage + ' | ' + item.status + ' |'));
+    assert.ok(line, item.task + ' should be ' + item.stage + ', ' + item.status);
+    if (!item.critical) assert.ok(line.includes((item.bound * 100).toFixed(1) + '%'), item.task + ' supports ' + item.bound);
+  }
+  assert.deepEqual([0.95, 0.8, 0.78].map(threshold => [at(threshold).get('Ticket routing').stage, at(threshold).get('Invoice extraction').stage, at(threshold).get('Account changes').stage]),
+    [['Promising', 'Not ready', 'Not ready'], ['Ready', 'Promising', 'Not ready'], ['Ready', 'Ready', 'Not ready']]);
+});
