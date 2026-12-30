@@ -139,3 +139,30 @@ test('a price missing on either side or in an old daily record cannot support a 
   delete saved[0].days['2026-12-01'].priced;
   assert.equal(scorecards(saved, policy).list()[0].status, 'Cost unknown');
 });
+
+test('forgotten totals stay out after restart, even after another submission', () => {
+  let saved;
+  const { gate } = live({ save: state => { saved = structuredClone(state); } });
+  gate.supply(result(100));
+  gate.forget('small');
+  const next = live({ saved }).gate;
+  next.supply(result(10));
+  assert.match(next.supply({ ...result(100), cost: 2000 }).status, /model changed/i);
+  assert.throws(() => next.promote(place), /Not enough evidence/);
+  assert.equal(next.supply(result(101)).status, 'Recommend');
+});
+
+test('old saved evidence with a zero timestamp still needs a new batch', () => {
+  const { gate } = live({ saved: { evidence: [{ ...result(100), targets: 'same', at: 0 }] } });
+  assert.match(gate.supply(result(100)).status, /model changed/i);
+  assert.equal(gate.supply(result(45)).status, 'More samples needed');
+});
+
+test('automatic checks still need stronger evidence after a restart', () => {
+  const cards = scorecards([], policy);
+  cards.add(pair());
+  cards.forget('large');
+  const next = scorecards(structuredClone(cards.save()), policy);
+  for (let i = 0; i < 45; i++) next.add(pair());
+  assert.equal(next.list()[0].status, 'More samples needed');
+});

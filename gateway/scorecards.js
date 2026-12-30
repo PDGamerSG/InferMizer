@@ -22,19 +22,38 @@ function decision(row, limits, prices = row) {
   return { missed, status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
 }
 
+// Each discarded batch is another chance to approve the same candidate. Count it like an earlier day.
+function penaltyFor(tested, candidate, threshold) {
+  const first = new Map();
+  let starts = 0, compared = 1;
+  for (const item of tested) {
+    const since = item.since ?? '';
+    if (!first.has(item.candidate) || since < first.get(item.candidate)) first.set(item.candidate, since);
+    if (item.candidate === candidate) starts = Math.max(starts, item.starts ?? 0);
+    compared = Math.max(compared, item.compared ?? 1);
+  }
+  const earlier = Array.from({ length: starts }, (_, i) => ({ since: String(i) }));
+  const names = [...first].map(([name, since]) => ({ candidate: name, since: '~' + since }));
+  const { penalty } = standing([...earlier, ...names], candidate, threshold);
+  return Math.max(penalty, compared);
+}
+
 /**
  * Automatic results per task and model pair. These checks see failed calls, wrong tools,
  * broken JSON and exact matches. They cannot grade other text, so such a pair is "unscored".
  * `targets` names the models behind a pair of names. Results of other models are discarded.
  */
-function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate) {
+function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate, changed = () => {}) {
   const cards = new Map(saved.map(card => card.all ? card : { ...card, people: {}, all: Object.fromEntries(['pairs', 'passed', 'failed'].map(field =>
-    [field, Object.values(card.days ?? {}).reduce((sum, day) => sum + day[field], 0)])) }).filter(card => card.targets === targets(card.current, card.candidate)).map(card => [JSON.stringify([card.task, card.current, card.candidate]), card]));
+    [field, Object.values(card.days ?? {}).reduce((sum, day) => sum + day[field], 0)])) }).map(card => [JSON.stringify([card.task, card.current, card.candidate]), card]));
 
   // Older days can lack the count or one side of the price. Keep only matched amounts.
   const known = amount => Number.isSafeInteger(amount) && amount >= 0;
-  for (const card of cards.values()) for (const day of Object.values(card.days)) {
-    if (![day.priced, day.cost, day.candidateCost].every(known)) day.priced = day.cost = day.candidateCost = 0;
+  for (const card of cards.values()) {
+    if (card.targets !== targets(card.current, card.candidate)) reset(card);
+    for (const day of Object.values(card.days)) {
+      if (![day.priced, day.cost, day.candidateCost].every(known)) day.priced = day.cost = day.candidateCost = 0;
+    }
   }
 
   function add(pair) {
@@ -70,8 +89,8 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   // Several candidates for one task have several chances of a wrong approval. Files from before
   // `since` existed fall back to their oldest day.
   const candidates = (task, current) => [...cards.values()].filter(card => card.task === task && card.current === current)
-    .map(card => ({ candidate: card.candidate, since: card.since ?? Object.keys(card.days).sort()[0] ?? '' }));
-  const own = card => standing(candidates(card.task, card.current), card.candidate, limits.threshold).penalty;
+    .map(card => ({ candidate: card.candidate, starts: card.starts, since: card.since ?? Object.keys(card.days).sort()[0] ?? '' }));
+  const own = card => penaltyFor(candidates(card.task, card.current), card.candidate, limits.threshold);
   // The checks already prove that this candidate misses the target.
   const hopeless = (task, current, candidate) => { const card = cards.get(JSON.stringify([task, current, candidate])); return Boolean(card && summary(card, own(card)).missed); };
 
@@ -88,22 +107,29 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     return { task, current, candidate, ...total, repeated, ...result, ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
   }
 
-  /** Start again for every card with this model. */
+  function reset({ task, current, candidate }) {
+    const card = cards.get(JSON.stringify([task, current, candidate]));
+    if (!card) return;
+    card.since ??= Object.keys(card.days).sort()[0] ?? '';
+    if (card.all.pairs) card.starts = (card.starts ?? 0) + 1;
+    changed();
+    Object.assign(card, { targets: targets(current, candidate), days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+  }
   function forget(model) {
-    for (const card of cards.values()) if (card.current === model || card.candidate === model) Object.assign(card, { days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    for (const card of cards.values()) if (card.current === model || card.candidate === model) reset(card);
   }
 
   return {
-    add, forget, hopeless,
+    add, forget, reset, hopeless,
     candidates,
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */
     get(task, current, candidate, penalty = 1) {
       const card = cards.get(JSON.stringify([task, current, candidate]));
-      return card && summary(card, Math.max(penalty, own(card)));
+      return card?.all.pairs ? summary(card, Math.max(penalty, own(card))) : undefined;
     },
-    list: () => [...cards.values()].map(card => summary(card, own(card))),
+    list: () => [...cards.values()].filter(card => card.all.pairs).map(card => summary(card, own(card))),
     save: () => [...cards.values()]
   };
 }
 
-module.exports = { scorecards, decision };
+module.exports = { scorecards, decision, penaltyFor };

@@ -79,7 +79,7 @@ The command sends 48 invented support tickets through the gateway to one current
 
 A name such as `small-latest` can point to a new model from one day to the next, and some vendors send requests for an old model to a newer one. Then every earlier check is about a model that nobody uses any more.
 
-The gateway remembers the exact model that a provider names in its replies. If that name changes, the results of that model start again, evidence sent by the judge no longer counts, and an alert says so. A critical failure still blocks until you clear it. A switch in progress does not go back by itself, because the new model can be good. Review its answers soon.
+The gateway remembers the model named in each reply. A new name raises an alert and starts the checks again. Sending the same checked and passed counts again does not make them new. A critical failure still blocks until you clear it. An active switch keeps its share while it waits for fresh checks.
 
 This works only if the provider tells the truth in the `model` field. A provider that changes a model without a new name stays unnoticed here. The copies after a completed switch can still find worse answers.
 
@@ -165,6 +165,8 @@ Four things protect this evidence:
 - **Enough prices.** The gateway checks prices for the last 30 days with comparisons. Both prices must be known for at least 40 pairs and 80% of answered pairs in those days. Otherwise the cost is unknown. Supplied savings cannot overrule a measured loss or an expired price.
 - **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
 
+Replacing a batch, clearing a critical failure or changing a model starts a new set of checks. Each new start needs stronger evidence. This applies to copies and supplied results. The gateway keeps the highest number of candidates reported. Check the clock if it says that evidence comes from the future.
+
 A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence, and a candidate that comes later needs much more. The gateway counts them by the day of their first check, so configure all of them before you start. When the checks prove that a candidate misses the target, only one copy in twenty still goes to it, and the daily cap serves the others. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
 
 ## How it decides
@@ -177,7 +179,7 @@ A promotion needs evidence that passes the same rule as the dashboard. When seve
 - If the smaller model fails or has nothing to say before it sends anything, the current model answers instead. The failure counts only if the current model could answer. Status 400, 413 and 422 never count, because a client can cause them.
 - Someone who leaves before the first word counts as an error of the model they waited for.
 - At the last step the current model has no traffic, so its last measured response time stays the reference.
-- After a complete switch, `rollout.recheck` sends some requests to the old model as well. If the newest answers clearly fail more often than the policy allows, traffic goes back.
+- After a complete switch, `rollout.recheck` sends some requests to the old model as well. If the newest answers clearly fail more often than the policy allows, traffic goes back. That task and model pair need new checks before another switch.
 - Each result on live traffic is judged at once. A step moves on after enough healthy requests and time.
 
 ## Files

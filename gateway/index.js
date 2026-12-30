@@ -80,7 +80,8 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
 
   const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())), {
     write: (name, value) => track('budget.json', () => writeFile(name, value)), report: notices.budget });
-  const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets);
+  const changed = new Set();
+  const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets, () => changed.add('scorecards.json'));
   const ledger = costs(readFile(file('costs.json'), []), targets);
   const past = fs.existsSync(file('rollouts.jsonl'))
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
@@ -96,10 +97,8 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   live.check(config.models, new Map(past.map(entry => [entry.id, entry.action])));
 
   // Counters are saved once per second. A write that fails is tried again the next time.
-  const changed = new Set(), writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': () => served.save() };
+  const writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': () => served.save() };
   const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
-    cards.forget(name);
-    changed.add('scorecards.json');
     live.forget(name);
     notices.modelChanged(name, from, to);
   });
