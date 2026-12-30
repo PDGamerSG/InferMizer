@@ -34,6 +34,7 @@ const InferEngine = (() => {
     return { low: passed ? end(0) : 0, high: failed ? end(1) : 1 };
   }
 
+  const supports = (bound, threshold) => bound >= threshold;
   const lowerBound = (passed, total, penalty = 1) => sequence(passed, total, 0.05 / penalty).low;
 
   /**
@@ -100,6 +101,7 @@ const InferEngine = (() => {
       supported: low >= limits.threshold, cheaper: !price, equal: retry === 0 };
     const result = (status, reason) => ({ ...evidence, status, reason, savings: status === 'Recommend' ? cost - candidateCost : 0 });
     if (row.critical) return result('Critical failure', 'critical');
+    if (row.unmatched) return result('Critical failure', 'unmatched');
     if (ending?.candidate?.urgent) return result('Model ending', 'ending');
     if (weak) return result('Below quality target', 'person');
     if (row.unknownCost) return result('Cost unknown', 'cost');
@@ -196,6 +198,7 @@ const InferEngine = (() => {
     const place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
     const checks = rows.flatMap(row => row.checkDays ?? (row.checked || row.version ? [row] : []));
     const version = versions(checks);
+    const unmatched = rows[0].unmatched ?? [];
     for (const row of rows) {
       const { employee: name, team, task, current, candidate } = row;
       const key = JSON.stringify([name, team, task, current, candidate]);
@@ -230,6 +233,7 @@ const InferEngine = (() => {
     for (const item of groups.values()) {
       Object.assign(item, quality.get(item.key));
       item.tested = [...(tested.get(place(item))?.values() ?? [])];
+      item.unmatched = unmatched.reduce((count, row) => count + (row.task === item.task && row.current === item.current && row.candidate === item.candidate ? row.critical : 0), 0);
       item.ending = notices(item.current, item.candidate, today);
       Object.assign(item, decide(item, limits));
       delete item.checkDays;
@@ -249,7 +253,7 @@ const InferEngine = (() => {
     }
     const workloads = [...groups.values()].sort(bySavings);
     return {
-      cost, savings, projected: cost - savings, requests, end, start,
+      unmatched, cost, savings, projected: cost - savings, requests, end, start,
       workloads, recommendations: workloads.filter(x => x.savings > 0),
       people: [...people.values()].sort(bySavings),
       models: [...models.values()].sort((a,b) => b.cost - a.cost),
@@ -257,6 +261,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, decide, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { analyze, decide, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

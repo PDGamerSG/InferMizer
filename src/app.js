@@ -40,6 +40,8 @@
       : (count ? 'Estimated saving before retries and checks is ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
         : 'No switch meets all the requirements.')
       + (holds ? ' Recent quality puts ' + plural(holds, 'workload') + ' on hold.' : '');
+    const missing = result.unmatched.reduce((n, row) => n + row.critical, 0);
+    if (missing) $('subline').textContent += ' ' + plural(missing, 'critical failure') + ' without matching usage. Matching tasks are on hold.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
     const steps = InferWorkloads.actions(entries);
     $('steps').replaceChildren(...steps.map(({ entry, title, reason }) => make('li', {},
@@ -276,7 +278,7 @@
       if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
       const added = InferUsage.addChecks(rows, InferUsage.parse(await file.text()));
       const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
-      if (!added.checks && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
+      if (!added.workloads && !added.unmatched && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
       load(added.rows, $('source').firstChild.textContent, sample, text, true);
       if (sample) $('source').lastChild.textContent = text;
     } catch (error) {

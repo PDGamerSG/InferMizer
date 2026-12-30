@@ -30,6 +30,9 @@ const InferExplain = (() => {
     const proof = policy.evidence({ ...item, change, ending }, { minimum, threshold }), keep = 'Keep ' + current, good = count(passed) + ' of ' + plural(checked, 'checked answer') + (passed === 1 ? ' was' : ' were') + ' good enough';
     if (proof.reason === 'ending') return { tone: 'stop', decision: 'Do not switch to ' + candidate, reason: ending.candidate.text,
       changes: 'Test ' + ending.candidate.to + ' or another model. Checks of ' + candidate + ' say nothing about a different model.', more: null };
+    if (proof.reason === 'unmatched') return { tone: 'stop', decision: keep,
+      reason: plural(item.unmatched, 'critical failure') + ' for this task and model pair had no matching usage.',
+      changes: 'Review these failures and open the complete usage file.', more: null };
     if (critical) return { tone: 'stop', decision: keep, reason: candidate + ' made ' + plural(critical, 'serious mistake') + ' in ' + plural(checked, 'checked answer') + '.',
       changes: 'Find the cause first. No number of good answers makes up for a serious mistake.', more: null };
     if (proof.reason === 'free') return { tone: 'stop', decision: keep, reason: 'The file shows no cost for these requests, so there is nothing to save.', changes: 'A file with the real cost.', more: null };

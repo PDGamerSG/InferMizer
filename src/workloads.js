@@ -84,6 +84,14 @@ const InferWorkloads = (() => {
       .filter(Boolean).join(' ') || 'The file has no checked answers.';
   }
 
+  function coverage(item) {
+    return [item.version && 'Candidate version ' + item.version + '.',
+      item.excluded && plural(item.excluded, 'older check') + ' excluded. Critical failures still count.',
+      item.unknown && plural(item.unknown, 'check') + ' without a version counted as failed.',
+      item.unmatched && plural(item.unmatched, 'critical failure') + ' without matching usage for this task and model pair.',
+      item.overlap && 'Overlapping daily totals disagree. Open one complete file before switching.'].filter(Boolean).join(' ');
+  }
+
   const rate = part => percent(part.passed / part.checked, 1);
 
   function explainDrift({ status, recent, before }) {
@@ -119,6 +127,6 @@ const InferWorkloads = (() => {
     ].filter(Boolean).slice(0, 4);
   }
 
-  return { route, list, search, sort, totals, verdict, advice, setupLink, explainAdded, explainDrift, actions, views, stages };
+  return { route, list, coverage, search, sort, totals, verdict, advice, setupLink, explainAdded, explainDrift, actions, views, stages };
 })();
 if (typeof module !== 'undefined') module.exports = InferWorkloads;

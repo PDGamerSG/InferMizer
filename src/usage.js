@@ -1,6 +1,7 @@
 const InferUsage = (() => {
   const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
   const several = header + ',compared'; // For checks of several candidates, of which the file holds one.
+  const versioned = several + ',version';
   const limit = 8 * 1024 * 1024;
 
   function split(line) {
@@ -34,8 +35,8 @@ const InferUsage = (() => {
   function parse(text) {
     if (text.length > limit) throw Error('File exceeds 8 MiB');
     const lines = text.replace(/^\uFEFF/,'').trimEnd().split(/\r?\n/);
-    const first = split(lines.shift()).join(','), width = first === several ? 13 : 12;
-    if (![header, several].includes(first)) throw Error('Use the column order in the template');
+    const first = split(lines.shift()).join(','), width = first === versioned ? 14 : first === several ? 13 : 12;
+    if (![header, several, versioned].includes(first)) throw Error('Use the column order in the template');
     if (!lines.length || lines.length>50000) throw Error('Include 1 to 50,000 daily records');
     const seen = new Set(), teams = new Map();
     let total = 0;
@@ -43,12 +44,13 @@ const InferUsage = (() => {
       try {
         const fields = split(line);
         if (fields.length !== width) throw Error('Expected ' + width + ' columns');
-        const [date,employee,team,task,current,candidate,n,costUSD,altUSD,s,p,f,m = '1'] = fields;
+        const [date,employee,team,task,current,candidate,n,costUSD,altUSD,s,p,f,m = '1',version] = fields;
         if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0,10)!==date) throw Error('Invalid calendar date');
         for (const label of [employee,team,task,current,candidate]) {
           if (!label || label.length>80 || /^[=+@-]|[\x00-\x1f\x7f]/.test(label)) throw Error('Invalid label');
         }
+        if (version && (version.length > 256 || /^[=+@-]|[\x00-\x1f\x7f]/.test(version))) throw Error('Invalid candidate version');
         if (current===candidate) throw Error('Choose two different models');
         if (teams.has(employee) && teams.get(employee)!==team) throw Error('Use a unique ID per employee and team');
         teams.set(employee,team);
@@ -61,7 +63,7 @@ const InferUsage = (() => {
         const cost = number(costUSD,true), candidateCost = number(altUSD,true);
         total += cost + candidateCost;
         if (!Number.isSafeInteger(total)) throw Error('Amounts exceed supported precision');
-        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical,...(compared > 1 && { compared }) };
+        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical,...(compared > 1 && { compared }),...(version && { version }) };
       } catch (err) { throw Error('Row '+(i+2)+' — '+err.message); }
     });
   }
@@ -71,65 +73,86 @@ const InferUsage = (() => {
     const key = row => JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]);
     const next = rows.map(row => ({ ...row })), groups = new Map(), found = new Map();
     for (const row of next) groups.has(key(row)) ? groups.get(key(row)).push(row) : groups.set(key(row), [row]);
-    for (const row of checks) if (row.checked) found.has(key(row)) ? found.get(key(row)).push(row) : found.set(key(row), [row]);
+    const engine = typeof InferEngine !== 'undefined' ? InferEngine : require('./engine');
+    const saved = day => day.checkDays ?? (day.checked || day.version ? [day] : []);
+    const version = engine.versions([...rows.flatMap(saved), ...checks]);
+    for (const row of checks) if (row.checked || row.version) {
+      if (!found.has(key(row))) found.set(key(row), []);
+      found.get(key(row)).push(row);
+    }
     const result = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0, estimate: 0, measured: 0 };
     const sum = (list, field) => list.reduce((total, row) => total + row[field], 0);
+    const unmatched = new Map((rows[0]?.unmatched ?? []).map(row => [key(row) + row.date, row]));
     for (const [id, list] of found) {
-      const days = groups.get(id)?.sort((a, b) => a.date.localeCompare(b.date));
-      if (!days) {
-        result.unknown += sum(list, 'checked');
-        const critical = sum(list, 'critical');
-        if (critical) result.unmatched = (result.unmatched ?? 0) + critical;
-        continue;
+      if (groups.has(id)) continue;
+      result.unknown += sum(list, 'checked');
+      for (const row of list) if (row.critical) {
+        const old = unmatched.get(id + row.date);
+        if (!old || old.critical < row.critical) unmatched.set(id + row.date, row);
+        result.unmatched = (result.unmatched ?? 0) + row.critical;
       }
-      const daily = new Map();
+    }
+    if (unmatched.size && next.length) next[0].unmatched = [...unmatched.values()];
+    for (const [id, days] of groups) {
+      const list = found.get(id) ?? [];
+      if (!list.length && !days.some(day => day.checkDays)) continue;
+      days.sort((a, b) => a.date.localeCompare(b.date));
+      const daily = new Map(), slot = day => JSON.stringify([day.date, day.version]);
       for (const day of days) {
-        const { date, checked, passed, critical, compared } = day;
-        for (const item of day.checkDays ?? (checked ? [{ date, checked, passed, critical, compared }] : [])) daily.set(item.date, item);
+        const { date, checked, passed, critical, compared, version, candidate } = day;
+        for (const item of day.checkDays ?? (checked || version ? [{ date, checked, passed, critical, compared, version, candidate }] : [])) daily.set(slot(item), item);
       }
       let added = false, repeated = false;
       for (const item of list) {
-        const old = daily.get(item.date);
+        const old = daily.get(slot(item));
         if (!old) {
-          daily.set(item.date, item);
+          daily.set(slot(item), item);
           result.checks += item.checked;
           result.critical += item.critical;
           added = true;
           continue;
         }
-        // Daily totals have no answer ids. Never add two totals for the same day.
+        // Overlapping daily totals cannot establish that any extra passes
+        // are independent. Merge with min/max, never with the last file.
         const passed = Math.min(old.passed, item.passed), critical = Math.max(old.critical, item.critical);
         const checked = passed + Math.max(old.checked - old.passed, item.checked - item.passed);
         const compared = Math.max(old.compared ?? 1, item.compared ?? 1);
-        const dearer = old.cost && item.cost && item.candidateCost / item.cost > old.candidateCost / old.cost;
-        if (checked === old.checked && passed === old.passed && critical === old.critical && compared === (old.compared ?? 1) && !dearer) {
+        const ratio = row => row.cost ? row.candidateCost / row.cost : Infinity;
+        const dearer = old.requests && (ratio(item) > ratio(old) || ratio(item) === ratio(old) &&
+          (item.cost > old.cost || item.cost === old.cost && item.requests > old.requests));
+        const overlap = old.overlap || Boolean(old.requests && ['requests','cost','candidateCost','checked','passed','critical'].some(k => item[k] !== old[k]));
+        if (checked === old.checked && passed === old.passed && critical === old.critical && compared === (old.compared ?? 1) && !dearer && overlap === Boolean(old.overlap)) {
           repeated = true;
           continue;
         }
-        daily.set(item.date, { ...(dearer ? item : old), checked, passed, critical, compared });
+        daily.set(slot(item), { ...(dearer ? item : old), checked, passed, critical, compared, overlap });
         result.critical += critical - old.critical;
         result.revised = (result.revised ?? 0) + 1;
       }
       if (repeated) result.already++;
       if (added) result.workloads++;
-      const ordered = [...daily.values()].sort((a, b) => a.date.localeCompare(b.date));
-      const priced = ordered.filter(item => item.requests), paid = sum(priced, 'cost');
+      const ordered = [...daily.values()].sort((a, b) => slot(a).localeCompare(slot(b)));
+      const priced = ordered.filter(item => item.requests && version(item) === 'current'), paid = sum(priced, 'cost');
       const ratio = paid && sum(priced, 'requests') >= 20 ? sum(priced, 'candidateCost') / paid : null;
       for (const day of days) {
         day.checked = day.passed = day.critical = 0;
         day.checkDays = [];
-        if (ratio !== null && added) {
-          result.estimate += day.candidateCost;
-          day.candidateCost = Math.round(day.cost * ratio);
+        day.estimate ??= day.candidateCost;
+        day.candidateCost = ratio === null ? day.estimate : Math.round(day.cost * ratio);
+        if (!Number.isSafeInteger(day.candidateCost)) throw Error('Measured cost exceeds supported precision');
+        if (list.length && ratio !== null && (added || !repeated)) {
+          result.estimate += day.estimate;
           result.measured += day.candidateCost;
-        } else if (ratio !== null) day.candidateCost = Math.max(day.candidateCost, Math.round(day.cost * ratio));
+        }
       }
       let index = 0;
       for (const item of ordered) {
         while (days[index + 1]?.date <= item.date) index++;
         const day = days[index];
         day.checkDays.push(item);
-        for (const field of ['checked', 'passed', 'critical']) day[field] += item[field];
+        day.checked += version(item) === 'older' ? item.critical : item.checked;
+        day.passed += version(item) === 'current' ? item.passed : 0;
+        day.critical += item.critical;
         if (item.compared > 1) day.compared = Math.max(day.compared ?? 1, item.compared);
       }
     }

@@ -77,7 +77,7 @@ const InferDetails = (() => {
           make('p', { class: 'decision-title' }, words.decision),
           make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ['More checks needed', InferExplain.checks(words)]]
             .map(([name, text]) => make('div', {}, make('dt', {}, name), make('dd', {}, text))))),
-        ...notices(entry)),
+        ...(InferWorkloads.coverage(item) ? [make('p', {}, InferWorkloads.coverage(item))] : []), ...notices(entry)),
       make('dl', { class: 'stats' },
         figure('Cost now', usd(item.cost)),
         figure('Candidate estimate', usd(item.candidateCost)),
