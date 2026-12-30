@@ -76,3 +76,16 @@ test('counts feed the recommendation engine directly', () => {
   const usage = { requests:400, cost:900, candidateCost:100 };
   assert.equal(analyze([{ ...counts, ...usage }]).savings, 800);
 });
+
+test('finds requests that differ only in numbers, and warns from a fifth of them', () => {
+  const { nearCopies, copyWarning } = require('../src/compare');
+  const pair = (text, task = 'Triage') => ({ task, currentModel: 'large', candidateModel: 'small', messages: [{ role: 'user', content: text }] });
+  const copies = Array.from({ length: 6 }, (_, i) => pair(`Ticket ${700 + i} of 2026-12-${10 + i}: I was charged $${i}.50 twice`));
+  const others = ['Reset my password', 'The export fails', 'Cancel my plan', 'Add a colleague', 'Where is my invoice?'].map(text => pair(text));
+  const [item] = nearCopies([...copies, ...others, others[0], { task: 'Notes', currentModel: 'a', candidateModel: 'b' }]);
+  assert.deepEqual(item, { task: 'Triage', candidate: 'small', requests: 11, different: 6 });
+  assert.match(copyWarning(item), /^5 of 11 requests repeat another one/);
+  assert.equal(copyWarning({ requests: 100, different: 90 }), '');
+  assert.equal(copyWarning({ requests: 5, different: 1 }), '');
+  assert.ok(!copyWarning(item).includes('charged'));
+});

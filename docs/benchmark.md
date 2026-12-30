@@ -163,7 +163,7 @@ Near copies of each question: 1 gives 3.6%, 2 gives 20.1%, 5 gives 54.2%, 10 giv
 Two things break the guarantee, and the tools cannot fully prevent them:
 
 - **Adding candidates one after another.** The first candidate was judged when nobody knew of the others. Three in a row give 5.8% and eight give 8.9%. Choose the candidates before you start.
-- **Near copies of a question.** If every question comes twice in slightly different words and both pass or fail together, wrong approvals rise from 3.6% to 20.1%. Five copies give 54.2%. The tools remove only requests that repeat word for word. Take requests at random from different people and days.
+- **Near copies of a question.** If every question comes twice in slightly different words and both pass or fail together, wrong approvals rise from 3.6% to 20.1%. Five copies give 54.2%. The tools remove requests that repeat word for word. The judge and the replay warn when a fifth or more of the requests are equal except for their numbers, but they cannot see copies in other words. Take requests at random from different people and days.
 
 ## What parity costs
 
