@@ -1,0 +1,113 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { evidence } = require('../judge/run');
+const judge = require('../src/judge');
+const replay = require('../replay/run');
+const engine = require('../src/engine');
+const policy = require('../src/policy');
+
+const list = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+const lines = items => items.map(item => JSON.stringify(item)).join('\n') + '\n';
+const pair = (i, extra = {}) => ({ id: 'p' + i, date: '2026-12-01', task: 'Reply', employee: 'A', team: 'T', currentModel: 'large', candidateModel: 'small',
+  messages: [{ role: 'user', content: 'Question ' + String.fromCodePoint(0x4e00 + i) }],
+  current: { text: 'Yes', costMicros: 100 }, candidate: { text: 'Yes', costMicros: 5 }, ...extra });
+const row = (checked, passed, extra = {}) => ({ task: 'Reply', employee: 'A', team: 'T', current: 'large', candidate: 'small',
+  requests: checked, cost: 1000, candidateCost: 50, checked, passed, critical: 0, ...extra });
+
+async function command(t, pairs, ...options) {
+  const dir = fs.mkdtempSync(path.join(__dirname, 'judge-')), sent = [];
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    sent.push(JSON.parse(body));
+    res.end('{"status":"More samples needed"}');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const url = 'http://127.0.0.1:' + server.address().port;
+  fs.writeFileSync(path.join(dir, 'pairs'), lines(pairs));
+  fs.writeFileSync(path.join(dir, 'labels'), '');
+  const args = [path.join(__dirname, '../judge/run.js'), '--url', url, '--model', 'grader', '--pairs', 'pairs', '--out', 'graded',
+    '--gateway', url, '--labels', 'labels', '--csv', 'usage', ...options];
+  const result = await promisify(execFile)(process.execPath, args, { cwd: dir, env: { INFERMIZER_ADMIN_TOKEN: 'test' } }).catch(error => error);
+  return { ...result, sent, csv: fs.existsSync(path.join(dir, 'usage')) };
+}
+
+test('a stopped judge run exports nothing even with finished pairs', async t => {
+  const result = await command(t, [pair(1), pair(2, { candidate: { text: 'Maybe', costMicros: 5 } })],
+    '--parallel', '1', '--price', '1,1', '--max-usd', '0');
+  assert.match(result.stdout, /1 of 2 pairs finished/);
+  assert.match(result.stderr, /spending limit/);
+  assert.equal(result.code, 1);
+  assert.equal(result.csv, false);
+  assert.deepEqual(result.sent, []);
+});
+
+test('a failing script stands for the whole task at the gateway', async t => {
+  const bad = list(30, i => pair(1000 + i, { messages: [{ role: 'user', content: 'उत्तर ' + String.fromCharCode(0x915 + i) }],
+    candidate: { error: 'timeout', costMicros: null } }));
+  const { sent, stderr } = await command(t, [...list(1000, i => pair(i)), ...bad]);
+  assert.equal(stderr, '');
+  assert.deepEqual(sent.map(item => [item.checked, item.passed]), [[30, 0]]);
+});
+
+test('a failing person does not erase critical failures elsewhere', () => {
+  const [item] = evidence([row(1000, 996, { critical: 4 }), row(50, 10, { employee: 'B' })]);
+  assert.equal(item.critical, 4);
+  assert.ok(item.passed + item.critical <= item.checked);
+});
+
+test('compared reaches the gateway after choosing a candidate', async t => {
+  const { sent, stderr } = await command(t, [pair(1), pair(2, { candidateModel: 'other' })], '--candidate', 'small');
+  assert.equal(stderr, '');
+  assert.deepEqual(sent.map(item => item.compared), [2]);
+});
+
+function report(pairs) {
+  const log = [];
+  replay.report(pairs, [{ record: { task: 'Reply', model: 'large' } }], [{ name: 'small' }], engine.policy, line => log.push(line));
+  return log.join('\n');
+}
+
+test('ungraded answers count as not passed in replay', () => {
+  const log = report(list(100, i => pair(i, i < 60 ? {} : { candidate: { text: 'Maybe', costMicros: 5 } })));
+  assert.match(log, /60 of 100 passed/);
+  assert.doesNotMatch(log, /Recommend/);
+});
+
+test('partly known costs cannot support replay savings', () => {
+  const log = report(list(60, i => pair(i, i ? {} : { candidate: { text: 'Yes', costMicros: null } })));
+  assert.match(log, /Cost unknown/);
+  assert.doesNotMatch(log, /Recommend/);
+});
+
+test('unsorted rows use the earliest check of each candidate', () => {
+  const rows = [row(20, 20, { date: '2026-12-03' }), row(45, 45, { date: '2026-12-02', candidate: 'other' }), row(25, 25, { date: '2026-12-01' })];
+  const other = engine.analyze(rows).workloads.find(item => item.candidate === 'other');
+  assert.equal(other.place, 2);
+  assert.equal(other.status, 'More samples needed');
+});
+
+test('near copies count once in the support shown on the judge page', () => {
+  const pairs = list(60, i => pair(i, { messages: [{ role: 'user', content: 'Order ' + i }] }));
+  assert.equal(judge.support(pairs, [])[0].low, judge.support(pairs.slice(0, 1), [])[0].low);
+  assert.equal(judge.support(pairs, [])[0].proven, true);
+});
+
+test('advice for more checks includes the comparison penalty', () => {
+  for (const extra of [{ compared: 5 }, { compared: 2, penalty: 15 }]) {
+    const item = row(40, 40, extra), { needed } = policy.evidence(item);
+    assert.ok(needed > 0);
+    const status = more => engine.verdict(row(40 + more, 40 + more, extra));
+    assert.equal(status(needed - 1), 'More samples needed');
+    assert.equal(status(needed), 'Recommend');
+  }
+});
