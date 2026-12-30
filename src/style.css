@@ -45,6 +45,7 @@ main { padding-top: clamp(1.75rem, 3.5vw, 3rem); }
 .steps strong { font-size: 1.0625rem; font-weight: 600; text-decoration: underline; text-decoration-color: var(--field); text-underline-offset: .2em; }
 .steps a:hover strong, .ruled a:hover, .people button:hover .who strong, tbody a:hover { text-decoration-color: currentColor; }
 .steps span { color: var(--quiet); }
+.prototype { margin: 0 0 1.5rem; padding: .7rem 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--sheet); }
 .steps .note, .people .note, .ruled .note { padding: .85rem 0; }
 .ruled li { display: flex; justify-content: space-between; gap: 1rem; }
 .ruled p { padding: .65rem 0; color: var(--quiet); }

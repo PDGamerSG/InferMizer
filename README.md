@@ -2,6 +2,8 @@
 
 InferMizer helps teams decide when a smaller language model can handle an employee's recurring task. It compares the cost of the same workload on two models and requires evidence of acceptable quality before recommending a switch.
 
+> **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found faults that could approve a model wrongly, and not all of them are fixed. Read answers yourself, and let a person decide.
+
 Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
