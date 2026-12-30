@@ -128,6 +128,12 @@
     $('savingsSaved').textContent = result ? usd(result.saving) + ' saved' : '';
   }
   $('savingsForm').addEventListener('input', showSavings);
+  $('caseFile').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([InferCase.csv(InferUsage.header)], { type: 'text/csv' }));
+    InferUI.make('a', { href: url, download: 'infermizer-real-test.csv' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
   for (const id of ['proofForm', 'savingsForm']) $(id).addEventListener('submit', event => event.preventDefault());
   showSavings();
 })();

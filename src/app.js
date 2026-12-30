@@ -366,6 +366,8 @@
   $('skip').addEventListener('click', event => { event.preventDefault(); headingOf(route.view).focus(); });
   addEventListener('hashchange', () => navigate());
   // The team server adds this script. Everywhere else the page starts with sample data.
-  if (typeof InferTeamData !== 'undefined') InferTeamData.open(load, loadSample);
+  if (new URLSearchParams(location.search).get('data') === 'ticket-test') {
+    load(InferUsage.parse(InferCase.csv(InferUsage.header)), 'Real test', false, 'Real answers of a small model to invented tickets. The cost of the hosted model is an estimate.', true);
+  } else if (typeof InferTeamData !== 'undefined') InferTeamData.open(load, loadSample);
   else loadSample();
 })();

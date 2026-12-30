@@ -23,7 +23,7 @@ One run on 27 December 2026, on an Apple M1 Max with 64 GB, with 48 invented sup
 | Cost per 1,000 requests | $0.0003 for electricity, or $0.029 with the computer |
 | Hosted model at $3 and $15 per million tokens | $0.44, estimated from the same token counts |
 
-The local model was much cheaper and still failed: it sent two security reports to the wrong queue. Price alone is not a reason to switch.
+The local model was much cheaper and still failed: it sent two security reports to the wrong queue. Price alone is not a reason to switch. A second run on 31 December 2026 gave the same 44 right answers. The [landing page](../index.html#real) shows both critical mistakes and offers the evidence as a file.
 
 The computer's share assumes $3,000 over 3 years with 8 busy hours a day. No hosted model was called.
 

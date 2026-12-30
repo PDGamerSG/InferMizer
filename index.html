@@ -71,6 +71,27 @@
       <noscript><p class="note">The examples on this page need JavaScript.</p></noscript>
     </section>
 
+    <section class="wrap part" id="real">
+      <div class="part-head">
+        <h2 class="title">93% cheaper, and rejected</h2>
+        <p class="lead">This is a real test, not sample data. A small model on a laptop sorted 48 support tickets and got 44 of 48 right. Two of its mistakes would have hidden a security problem.</p>
+      </div>
+      <ul class="mistakes">
+        <li class="panel">
+          <blockquote>The comment field runs scripts that other users enter.</blockquote>
+          <dl><div><dt>Right queue</dt><dd>Security</dd></div>
+          <div><dt>The model chose</dt><dd class="wrong">Bug</dd></div></dl>
+        </li>
+        <li class="panel">
+          <blockquote>I got a login code by text message that I did not request.</blockquote>
+          <dl><div><dt>Right queue</dt><dd>Security</dd></div>
+          <div><dt>The model chose</dt><dd class="wrong">Access</dd></div></dl>
+        </li>
+      </ul>
+      <p class="case-actions"><a class="button primary" href="app.html?data=ticket-test#workloads/1">See the decision</a><button class="button" type="button" id="caseFile">Download the evidence</button></p>
+      <p class="note small">The tickets are invented, the answers are real. The model is granite4:micro with 3.4 billion parameters, run on 31 December 2026. It costs $0.029 for 1,000 tickets with electricity and the computer. A large hosted model at $3 and $15 per million tokens would cost $0.44, estimated from the same token counts. <a href="https://github.com/PDGamerSG/InferMizer/blob/main/local/README.md#a-real-result">Repeat the test on your computer</a>.</p>
+    </section>
+
     <section class="wrap part" id="how">
       <div class="part-head">
         <h2 class="title">From a usage file to a safe switch</h2>
@@ -229,6 +250,8 @@
   <script src="src/policy.js"></script>
   <script src="src/sample.js"></script>
   <script src="src/ui.js"></script>
+  <script src="src/usage.js"></script>
+  <script src="src/case.js"></script>
   <script src="src/landing-math.js"></script>
   <script src="src/landing.js"></script>
   <script src="assets/gsap.min.js"></script>
