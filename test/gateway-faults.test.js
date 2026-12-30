@@ -111,3 +111,31 @@ test('a pair waiting for its copy when the current model changes is discarded', 
   await g.settled();
   assert.deepEqual(g.pairs.map(item => item.current.version), ['new']);
 });
+
+test('price coverage uses the same 30 days on both sides and quality keeps all 60', () => {
+  const cards = scorecards([], policy);
+  for (let i = 0; i < 60; i++) {
+    const date = new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
+    for (let j = 0; j < 2; j++) cards.add(pair({}, date));
+  }
+  const [card] = cards.list();
+  assert.deepEqual([card.pairs, card.priced, card.status], [120, 60, 'Recommend']);
+  for (let i = 0; i < 20; i++) cards.add(pair({ costMicros: null }, '2026-03-02'));
+  assert.equal(cards.list()[0].status, 'Cost unknown');
+});
+
+test('a price missing on either side or in an old daily record cannot support a switch', () => {
+  const cards = scorecards([], policy);
+  for (let i = 0; i < 60; i++) {
+    const item = pair();
+    if (i % 2) delete item.current.costMicros;
+    else delete item.candidate.costMicros;
+    cards.add(item);
+  }
+  const [card] = cards.list();
+  assert.deepEqual([card.priced, card.cost, card.candidateCost, card.status], [0, 0, 0, 'Cost unknown']);
+  const saved = cards.save();
+  Object.assign(saved[0].days['2026-12-01'], { cost: 100, candidateCost: 10 });
+  delete saved[0].days['2026-12-01'].priced;
+  assert.equal(scorecards(saved, policy).list()[0].status, 'Cost unknown');
+});

@@ -32,7 +32,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
   }
   // Orders evidence and overrides. A clock can move back, or give two events the same time.
   let sequence = Math.max(0, ...[...evidence.values(), ...active.values()].flatMap(item => [item.sequence ?? 0, item.blocked ?? 0, item.override ?? 0]));
-  let unsaved = false;
+  let unsaved = false, configured;
   const windows = new Map(); // Live results of the current step. A restart begins the step again.
   const size = Math.max(200, settings.requests * 2);
 
@@ -50,6 +50,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
    * a rollback that was logged but not saved must not come back to life.
    */
   function check(models, logged) {
+    configured = models;
     for (const route of [...active.values()]) {
       if (logged.get(route.id) === 'roll back') { active.delete(route.id); checks.delete(route.id); safely(persist); continue; }
       if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
@@ -77,6 +78,9 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     // An override accepts the evidence known at that time. Newer supplied evidence still counts.
     if (override) return fresh && supplied.sequence > override ? judged(supplied) : undefined;
     if (card?.missed) return card.status;
+    if (card?.status === 'No savings') return card.status;
+    const today = new Date(now()).toISOString().slice(0, 10);
+    if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today)) return 'Price expired';
     return fresh ? judged(supplied) : card?.status ?? 'More samples needed';
   }
 
@@ -112,7 +116,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     safely(persist);
     const route = find(task, current);
     if (route?.candidate === candidate) review(route);
-    return { status: blocked ? 'Critical failure' : verdict({ ...input, penalty: penaltyOf(input) }, policy) };
+    return { status: status(input) };
   }
 
   /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */

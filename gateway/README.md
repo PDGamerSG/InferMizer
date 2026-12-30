@@ -162,7 +162,7 @@ Four things protect this evidence:
 
 - **No new start by time.** Quality counts from the first comparison of the two models and not only from the last 30 days, because each new start would be another chance to approve a bad model by luck. A clear drop in the last 30 days still blocks.
 - **No hidden person.** A switch moves a task for everybody. If the candidate clearly fails for one person, the task is not ready, however good the total is. The gateway stores a code for the person here, not the label.
-- **Enough prices.** At least 40 comparisons, and 80% of the answered ones, need a known cost on both sides. Otherwise the status is "Cost unknown".
+- **Enough prices.** The gateway checks prices for the last 30 days with comparisons. Both prices must be known for at least 40 pairs and 80% of answered pairs in those days. Otherwise the cost is unknown. Supplied savings cannot overrule a measured loss or an expired price.
 - **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
 
 A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence, and a candidate that comes later needs much more. The gateway counts them by the day of their first check, so configure all of them before you start. When the checks prove that a candidate misses the target, only one copy in twenty still goes to it, and the daily cap serves the others. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.

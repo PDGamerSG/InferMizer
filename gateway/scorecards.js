@@ -12,11 +12,13 @@ const fields = ['pairs', 'passed', 'failed', 'unscored', 'cost', 'candidateCost'
 const fingerprint = (messages, copies) => createHash('sha256').update(requestKey(messages, copies)).digest('base64url').slice(0, 12);
 
 // An unscored pair never helps the candidate. Known failures alone can prove a miss.
-function decision({ cost, candidateCost, pairs, passed, failed, critical = 0, priced }, limits) {
+function decision(row, limits, prices = row) {
+  const { cost, candidateCost, pairs, passed, failed, critical = 0 } = row;
   const missed = pairs >= limits.minimum && sequence(pairs - failed, pairs, limits.alpha).high < limits.threshold;
   const strict = verdict({ cost, candidateCost, checked: pairs, passed, critical }, limits);
   // A few known prices say nothing about the others, which can be the dear ones.
-  if (strict === 'Recommend' && priced !== undefined && priced < Math.max(limits.minimum, 0.8 * (pairs - failed))) return { missed, status: 'Cost unknown' };
+  if (!missed && prices.priced !== undefined && ['Recommend', 'No savings'].includes(strict) &&
+      prices.priced < Math.max(limits.minimum, 0.8 * (prices.pairs - prices.failed))) return { missed, status: 'Cost unknown' };
   return { missed, status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
 }
 
@@ -28,6 +30,12 @@ function decision({ cost, candidateCost, pairs, passed, failed, critical = 0, pr
 function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate) {
   const cards = new Map(saved.map(card => card.all ? card : { ...card, people: {}, all: Object.fromEntries(['pairs', 'passed', 'failed'].map(field =>
     [field, Object.values(card.days ?? {}).reduce((sum, day) => sum + day[field], 0)])) }).filter(card => card.targets === targets(card.current, card.candidate)).map(card => [JSON.stringify([card.task, card.current, card.candidate]), card]));
+
+  // Older days can lack the count or one side of the price. Keep only matched amounts.
+  const known = amount => Number.isSafeInteger(amount) && amount >= 0;
+  for (const card of cards.values()) for (const day of Object.values(card.days)) {
+    if (![day.priced, day.cost, day.candidateCost].every(known)) day.priced = day.cost = day.candidateCost = 0;
+  }
 
   function add(pair) {
     const { task, currentModel: current, candidateModel: candidate, date } = pair;
@@ -51,7 +59,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     if (outcome === 'pass') card.all.passed++;
     if (outcome === 'fail') { card.all.failed++; person[1]++; }
     // A failed call costs little, so it must not make the candidate look cheaper.
-    if (!pair.candidate.error && pair.current.costMicros !== null && pair.candidate.costMicros !== null) {
+    if (!pair.candidate.error && known(pair.current.costMicros) && known(pair.candidate.costMicros)) {
       day.priced++;
       day.cost += pair.current.costMicros;
       day.candidateCost += pair.candidate.costMicros;
@@ -75,7 +83,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   function summary({ task, current, candidate, repeated, days, all, people }, penalty) {
     const recent = Object.fromEntries(fields.map(field => [field, Object.values(days).reduce((sum, day) => sum + day[field], 0)]));
     const total = { ...recent, ...all, unscored: all.pairs - all.passed - all.failed }, share = { ...limits, alpha: 0.05 / penalty };
-    const result = decision(total, share), weak = failing(Object.values(people).map(([pairs, failed]) => ({ checked: pairs, passed: pairs - failed })), limits);
+    const result = decision(total, share, recent), weak = failing(Object.values(people).map(([pairs, failed]) => ({ checked: pairs, passed: pairs - failed })), limits);
     const missed = result.missed || Boolean(weak) || decision(recent, share).missed;
     return { task, current, candidate, ...total, repeated, ...result, ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
   }
