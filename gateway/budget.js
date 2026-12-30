@@ -90,20 +90,25 @@ function forget(file, day) {
  * aside and saved before each call, so calls running together cannot pass the cap and a
  * crash cannot forget money already spent.
  */
-function budget(file, cap, now = () => new Date()) {
+function budget(file, cap, now = () => new Date(), { write = writeFile, report = () => {} } = {}) {
   const today = () => now().toISOString().slice(0, 10);
   const saved = readFile(file, { day: '', spent: 0 });
   if (typeof saved.day !== 'string' || !Number.isSafeInteger(saved.spent) || saved.spent < 0) throw new Error('Damaged file: ' + file);
   let { day, spent } = saved, held = 0;
   // A clock that moves back must not give the same day a second budget.
   const roll = () => { if (day < today()) { day = today(); spent = 0; held = 0; } };
-  const save = () => writeFile(file, { day, spent: spent + held });
+  const save = () => write(file, { day, spent: spent + held });
+  const status = () => { roll(); return { day, spentMicros: spent, reservedMicros: held, capMicros: cap }; };
   return {
     reserve(amount) {
       roll();
-      if (spent + held + amount > cap) return null;
+      if (spent + held + amount > cap) {
+        // A temporary reservation by another worker may still be released.
+        if (spent + amount > cap) report(status(), true);
+        return null;
+      }
       held += amount;
-      save();
+      try { save(); } catch (error) { held -= amount; throw error; }
       return { day, amount };
     },
     // `actual` is null when the cost is unknown. The whole reserved amount then counts as spent.
@@ -112,9 +117,10 @@ function budget(file, cap, now = () => new Date()) {
       if (ticket.day !== day) return;
       held -= ticket.amount;
       spent += actual ?? ticket.amount;
+      if (spent >= cap) report(status());
       save();
     },
-    status() { roll(); return { day, spentMicros: spent, reservedMicros: held, capMicros: cap }; }
+    status
   };
 }
 
