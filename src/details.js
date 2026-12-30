@@ -1,7 +1,7 @@
 // The panel for one workload: verdict, evidence, figures, next step, report and plan.
 const InferDetails = (() => {
-  const { make, usd, slug } = InferUI;
-  const { verdict, advice, setupLink, explainDrift } = InferWorkloads;
+  const { make, usd, plural } = InferUI;
+  const { setupLink, explainDrift } = InferWorkloads;
 
   function save(name, text, type) {
     const link = make('a', { download: name, href: URL.createObjectURL(new Blob([text], { type })) });
@@ -9,6 +9,7 @@ const InferDetails = (() => {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
+  // Verdict first, money second. The statistics stay one click away for whoever wants them.
   const figure = (name, value, note) => make('div', {}, make('dt', {}, name), make('dd', { class: 'figure' }, value), ...(note ? [make('dd', {}, note)] : []));
   const part = (title, ...children) => make('section', {}, make('h3', { class: 'heading' }, title), ...children);
 
@@ -44,6 +45,20 @@ const InferDetails = (() => {
   const notices = ({ ending }) => [ending.current, ending.candidate].filter(Boolean).map(({ text, note, source, urgent }) =>
     make('div', { class: 'ending' + (urgent ? ' urgent' : '') }, make('p', {}, text), make('p', { class: 'note small' }, make('a', { href: source, rel: 'noreferrer' }, 'Source'), '. ' + note)));
 
+  // The two sides of waiting. The bar shows bad answers per 100 against the limit.
+  function balance(item, limits, days) {
+    const sides = InferExplain.caution(item, limits, days);
+    if (!sides) return [];
+    const scale = Math.max(20, Math.min(100, sides.most * 1.15)), at = value => value / scale * 100 + '%';
+    const range = make('i', { class: sides.most <= sides.limit ? 'ok' : sides.least > sides.limit ? 'bad' : '' }), line = make('b', {}), name = make('span', {}, 'limit ' + sides.limit);
+    range.style.left = at(sides.least);
+    range.style.width = at(Math.max(1, sides.most - sides.least));
+    line.style.left = name.style.left = at(sides.limit);
+    return [part('Waiting and risk', make('p', {}, sides.wait), make('p', {}, sides.risk),
+      ...(sides.checked ? [make('div', { class: 'risk', role: 'img', 'aria-label': 'Bad answers per 100: ' + sides.least + ' to ' + sides.most + ', limit ' + sides.limit }, range, line),
+        make('p', { class: 'risk-ends', 'aria-hidden': 'true' }, make('span', {}, '0 bad'), name, make('span', {}, Math.round(scale) + ' of 100'))] : []))];
+  }
+
   const head = (title, onclose) => make('header', { class: 'panel-head' },
     make('h2', { class: 'heading', id: 'detailsTitle', tabindex: -1 }, title),
     make('button', { class: 'button close', type: 'button', onclick: onclose }, 'Close'));
@@ -53,25 +68,28 @@ const InferDetails = (() => {
    * number of days in the period.
    */
   function view(entry, { rows, options, days, onclose }) {
-    const { item, proof, change, falling } = entry, { limits } = options;
+    const { item, change } = entry, { limits } = options;
     const plan = InferSwitch.view({ item, days, drift: change.status });
+    const words = InferExplain.explain(item, limits, { change, ending: entry.ending });
     return [head(item.task, onclose),
       make('div', { class: 'panel-body' },
-        make('div', { class: 'verdict' }, make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '.'),
-          make('p', {}, make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [' ', make('span', { class: 'falling' }, 'Quality falling')] : [])),
-          make('p', { class: 'heading' }, verdict(entry))),
-        ...notices(entry),
-        InferCharts.evidence(item, limits),
-        ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several models have several chances to look good by luck.'))] : [])),
+        make('div', { class: 'decision ' + words.tone },
+          make('p', { class: 'decision-title' }, words.decision),
+          make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ['More checks needed', InferExplain.checks(words)]]
+            .map(([name, text]) => make('div', {}, make('dt', {}, name), make('dd', {}, text))))),
+        ...notices(entry)),
       make('dl', { class: 'stats' },
-        figure('Checked', item.checked.toLocaleString('en-US'), options.days ? 'over all days' : 'of ' + item.requests.toLocaleString('en-US')),
-        figure('Passed', item.passed.toLocaleString('en-US')),
-        figure('Critical failures', item.critical.toLocaleString('en-US')),
         figure('Cost now', usd(item.cost)),
         figure('Cost after', usd(item.candidateCost)),
-        figure('Saving', usd(item.savings), !item.savings ? 'Counted only when ready' : item.checked > item.passed ? usd(item.savings - InferEngine.redoCost(item)) + ' if ' + item.current + ' redoes the failed share' : '')),
-      make('div', { class: 'panel-body' }, part('Next step', make('p', {}, advice(entry, limits)), ...route(entry)),
-        part('Quality over time', make('p', {}, explainDrift(change))), report(item, rows, options)),
+        figure('Saving', usd(item.savings), !item.savings ? 'Counted only when ready' : item.checked > item.passed ? usd(item.savings - InferEngine.redoCost(item)) + ' if ' + item.current + ' answers the bad ones again' : '')),
+      make('div', { class: 'panel-body' }, ...balance(item, limits, days), ...(setupLink(entry) ? [part('Next step', ...route(entry))] : []),
+        make('details', { class: 'numbers' }, make('summary', {}, 'The numbers behind this'),
+          make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '. ' + (options.days ? 'Checks count over all days. ' : '')
+            + plural(item.checked, 'answer') + ' checked of ' + plural(item.requests, 'request') + ', ' + item.passed.toLocaleString('en-US') + ' good enough, ' + plural(item.critical, 'serious mistake') + '.'),
+          InferCharts.evidence(item, limits),
+          ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several models have several chances to look good by luck.'))] : []),
+          make('p', {}, explainDrift(change))),
+        report(item, rows, options)),
       ...(plan ? [make('div', { class: 'panel-body plan' }, plan)] : [])];
   }
 

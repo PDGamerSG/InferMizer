@@ -230,6 +230,17 @@ If the conditional mean given past checks stays at or below m, all factors are n
 
 This uses one direction of the [paired test in sections 2.2–2.4](https://arxiv.org/pdf/2611.29416#page=6) with direct labels and a fixed mixture. It skips the paper’s judge, adaptive sampling and three-way decision. Parity allows some loss. It does not establish identical accuracy or protect against a specific critical failure.
 
+## What waiting costs
+
+A strict rule misses or delays some good models. The workspace shows both sides for each workload:
+
+- **Waiting:** what the current model cost more than the candidate would have, in the period on the page. This is a difference of costs. It is a missed saving only if the candidate is good enough, and the text says so.
+- **Risk:** how many of 100 answers could be bad, as the range that the checks still allow, beside the limit. A model is approved only when the whole range lies under the limit.
+
+They stay two facts. Nobody has measured what a bad answer costs a team, so the page does not add them up. It shows no countdown and no "approve anyway".
+
+Other tools show one side or a combined value. [Datadog](https://docs.datadoghq.com/experiments/statistics/expected_regret_and_evsi/) compares the expected regret of a decision today with that after one more week. [VWO](https://help.wingify.com/hc/en-us/articles/59066062029977-How-Wingify-Calculates-a-Winning-Variation) decides when the potential loss is small enough. [Schultzberg and Frånberg](https://arxiv.org/abs/2608.12949) add a cost for each observation to the loss of a wrong decision. These need a value for a bad outcome, which a team rarely has for a model's answers. In a short search on 31 December 2026, no source showed this for the approval of a model.
+
 ## Limits
 
 - All candidates here cost less and have no critical failures. A real switch also needs cost, safety and capability checks. The dashboard still uses the absolute goal.
