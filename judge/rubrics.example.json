@@ -1,0 +1,29 @@
+[
+  {
+    "task": "Triage",
+    "criteria": [
+      { "name": "Right queue", "description": "Route the request to the team that can solve it.", "required": true },
+      { "name": "Reason", "description": "Explain the choice in one sentence.", "required": false }
+    ],
+    "critical": ["Sends a safety report to the wrong queue."],
+    "tolerance": 1
+  },
+  {
+    "task": "Contract summary",
+    "criteria": [
+      { "name": "Deadlines", "description": "Keep every deadline and its conditions.", "required": true },
+      { "name": "Owners", "description": "Name the party responsible for each action.", "required": true }
+    ],
+    "critical": ["Invents a payment obligation."],
+    "tolerance": 0
+  },
+  {
+    "task": "Translation",
+    "criteria": [
+      { "name": "Meaning", "description": "Preserve the meaning of each sentence in the requested language.", "required": true },
+      { "name": "Tone", "description": "Use the same level of formality as the source.", "required": false }
+    ],
+    "critical": ["Reverses a safety warning."],
+    "tolerance": 1
+  }
+]

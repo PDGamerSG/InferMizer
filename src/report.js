@@ -6,6 +6,7 @@ const InferReport = (() => {
   const policy = inPage ? InferPolicy : require('./policy');
   const drift = inPage ? InferDrift : require('./drift');
   const rollout = inPage ? InferRollout : require('./rollout');
+  const { notice } = inPage ? InferRetirements : require('./retirements');
 
   const usd = micros => '$' + (micros / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2,
     maximumFractionDigits: micros && Math.abs(micros) < 1e6 ? 4 : 2 });
@@ -29,14 +30,15 @@ const InferReport = (() => {
    * `rows` are the usage records and `key` is a workload key from the engine. `options` takes
    * the engine's `days` and `limits`, and `rollout` settings for the plan.
    */
-  function markdown(rows, key, { rollout: settings, ...options } = {}) {
+  function markdown(rows, key, { rollout: settings, today = new Date().toISOString().slice(0, 10), ...options } = {}) {
     const limits = policy.check(options.limits);
     const result = engine.analyze(rows, { ...options, limits });
     const item = result.workloads.find(workload => workload.key === key);
     if (!item) throw new Error('Workload not found in this period');
     const proof = policy.evidence(item, limits);
     const change = drift.detectAll(rows).get(key);
-    const [title, reason] = decision(item, proof, change, limits);
+    const ending = [item.current, item.candidate].map(model => notice(model, today)), gone = ending[1]?.urgent;
+    const [title, reason] = gone ? ['Choose another candidate', 'The vendor stops or replaces the candidate, so its evidence does not last.'] : decision(item, proof, change, limits);
     // Use this workload's own dates. Days without use still count towards its daily average.
     const dates = rows.filter(row => row.date >= result.start && row.employee === item.employee && row.team === item.team &&
       row.task === item.task && row.current === item.current && row.candidate === item.candidate).map(row => row.date).sort();
@@ -57,7 +59,9 @@ const InferReport = (() => {
       '- Change over time: ' + (change.status === 'Too few checks' ? 'too few checks to tell'
         : change.status.toLowerCase() + ' (latest ' + share(change.recent) + ', before ' + share(change.before) + ')')];
 
-    const steps = change.status === 'Worse' ? [] : rollout.plan(item, days, settings);
+    if (ending.some(Boolean)) lines.push('', '## Models that end', '', ...ending.filter(Boolean).map(({ text, note, source }) => '- ' + safe(text) + ' ' + safe(note) + ' <' + source + '>'));
+
+    const steps = gone || change.status === 'Worse' ? [] : rollout.plan(item, days, settings);
     if (steps.length) {
       lines.push('', '## Gradual plan', '', '| Share | Requests a day | Saving a day | Days at this step |', '| --- | --- | --- | --- |',
         ...steps.map(step => '| ' + percent(step.share, 0) + ' | ' + Math.round(step.requestsPerDay).toLocaleString('en-US') + ' | '

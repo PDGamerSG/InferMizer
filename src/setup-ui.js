@@ -3,6 +3,9 @@
   const $ = id => document.getElementById(id);
   const { make, usd, percent, plural } = InferUI;
   const form = InferSetup.example();
+  // The workspace can open this page for one task and two models.
+  const given = InferSetup.fromAddress(location.hash);
+  if (given) [form.models[0].name, form.models[1].name] = [given.current, given.candidate];
   const touched = new Set(), cleared = new Map(); // Fields that show their error, and fields where a key was removed.
   const rows = new Map(); // Row id to the parts of the row that change with its data.
   let shown, count = 10, clearedAt = 0;
@@ -129,8 +132,11 @@
 
   // ---- Changes ----
 
-  const clearedText = field => 'That looked like a secret key, so this page removed it. It was not stored or sent. ' +
-    (field.endsWith('.keyEnv') ? 'Enter only the name of the environment variable, such as PROVIDER_API_KEY.' : 'This page never needs a key.');
+  function clearedText(field) {
+    if (field.endsWith('.urlEnv')) return 'This page removed a possible secret. Enter only the variable name.';
+    return 'That looked like a secret key, so this page removed it. It was not stored or sent. ' +
+      (field.endsWith('.keyEnv') ? 'Enter only the name of the environment variable, such as PROVIDER_API_KEY.' : 'This page never needs a key.');
+  }
 
   function change(event) {
     const node = event.target, key = node.id.slice(2);
@@ -211,6 +217,7 @@
     }
     $('f-comparisons').disabled = form.models.length < 2;
     $('retention').hidden = !form.values['shadow.storeAnswers'];
+    $('webhook').hidden = !form.values.webhook;
     $('latency').hidden = !form.latencyLimit;
 
     const problems = InferSetup.problems(form), warnings = InferSetup.warnings(form);
@@ -348,7 +355,7 @@
   }
 
   function showSteps() {
-    const next = InferSetup.nextSteps(shown.config), p = (...parts) => make('p', {}, ...parts);
+    const next = InferSetup.nextSteps(shown.config, given?.task), p = (...parts) => make('p', {}, ...parts);
     const step = (name, ...parts) => make('li', {}, make('h3', { class: 'heading' }, name), make('div', { class: 'step' }, ...parts));
     const save = 'mkdir -p local-data && mv -i ~/Downloads/gateway.json local-data/gateway.json';
     $('steps').replaceChildren(
@@ -359,11 +366,19 @@
       step('Create two tokens', p('The gateway needs one token for applications and a different one for the person who controls the switch. Each has 32 to 256 characters: letters, digits, dots, hyphens, underscores or tildes. This command prints a new one:'),
         command(next.create, 'the command that creates a token'), p('Run it twice and keep both results in your password manager. Then set them the same way as a key:'),
         ...next.tokens.map(({ name, command: text }) => command(text, 'the command for ' + name))),
+      ...(next.webhook ? [step('Set the webhook address', p('Run this command and paste the HTTPS address in the terminal. Press Enter.'),
+        command(next.webhook.command, 'the command for ' + next.webhook.name))] : []),
       step('Start the gateway', command(next.start, 'the start command'), p('It prints its address when it is ready', next.anyPort ? '. With port 0 the port is different each time, so replace PORT below with the one it prints.' : ': ', ...(next.anyPort ? [] : [code(next.address), '.']), ' Leave this terminal open.')),
       step('Send a request', p('In your application, set the base URL to ', code(next.address), ', the API key to the first token and the model to ', code(next.model), '.'),
         p('Add three headers so that the gateway can compare and switch requests: ', code('x-infermizer-employee'), ', ', code('x-infermizer-team'), ' and ', code('x-infermizer-task'), '. Send all three or none, with up to 80 characters each. Use a pseudonym for the person.'),
         p('To try it, open a second terminal, set the first token there again and run:'), command(next.request, 'the example request')),
-      step('Watch the results', p('Set the second token in that terminal too. This shows copies, spending and active switches:'), command(next.status, 'the status command')));
+      step('Watch the results', p('Set the second token in that terminal too. This shows copies, spending and active switches:'), command(next.status, 'the status command')),
+      ...(next.candidate ? [
+        step('Grade written answers', ...(next.stored
+          ? [p('The gateway checks answers with a fixed form by itself. For free text, a third model grades the stored answers. Replace ', code('JUDGE'), ' with its name. This example uses a model on this computer:'), command(next.grade, 'the command that grades answers'),
+            p('Then open ', make('a', { href: 'judge.html' }, 'Check the judge'), ', label at least 30 pairs, save the labels in ', code('local-data'), ' and send the result to the gateway:'), command(next.send, 'the command that sends the result')]
+          : [p('The gateway checks answers with a fixed form by itself. To switch a task with free text, turn on “Store prompts and answers for review” above. This step then shows the commands.')])),
+        step('Switch the task', p('Run this when the evidence is complete. The gateway refuses if it is not. It then moves the task in steps, and takes all requests back if the smaller model fails:'), command(next.promote, 'the command that starts the switch'))] : []));
   }
 
   $('download').addEventListener('click', () => {
@@ -388,5 +403,9 @@
     // Leaving a field for a link or button must not move that control before the click lands.
     setTimeout(refresh, 150);
   });
+  if (given) {
+    $('given').textContent = `Filled in for ${given.task}: ${given.current} is the current model and ${given.candidate} the smaller one. Add their providers, model IDs and prices.`;
+    $('given').hidden = false;
+  }
   refresh();
 })();

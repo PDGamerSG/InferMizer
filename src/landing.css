@@ -96,6 +96,19 @@ html.lenis { height: auto; }
 .proof-controls, .savings-form { display: grid; align-content: start; background: var(--tint); border-right: 1px solid var(--line); }
 .proof-controls label, .savings-form label { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; font-weight: 500; }
 .proof output, .savings output { font-size: 1.25rem; font-weight: 560; }
+.odds { display: grid; gap: 1.25rem; margin-top: 3rem; }
+.odds figcaption { display: grid; gap: .25rem; max-width: 62ch; }
+.odds dl { display: grid; gap: .9rem; }
+.odds dl > div { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: center; gap: .35rem 1.5rem; }
+.odds dd { display: flex; align-items: center; gap: .75rem; }
+.odds i { flex: none; height: 1.5rem; min-width: 3px; border-radius: 4px; background: var(--current); }
+.odds b { font-size: 1.25rem; font-weight: 560; }
+/* The bars use one scale: 80% of the column is 100% of the models. */
+.odds div:nth-child(1) i { width: 55.04%; }
+.odds div:nth-child(2) i { width: 2.24%; }
+.odds div:nth-child(3) i { width: .72%; }
+.odds .ours i { background: var(--saved); }
+.odds .ours dt { font-weight: 600; }
 .proof-figures { display: grid; margin-block: .5rem 1.25rem; }
 .proof-figures > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; padding-block: .6rem; border-top: 1px solid var(--line); }
 .proof-figures dt { color: var(--quiet); }
@@ -139,6 +152,7 @@ html.lenis { height: auto; }
 .wordmark { display: flex; justify-content: space-between; margin-top: clamp(3rem, 9vw, 8rem); font-size: min(16.6vw, 14.8rem); line-height: .74; letter-spacing: -.04em; font-weight: 640; user-select: none; -webkit-user-select: none; }
 
 @media (max-width: 56rem) {
+  .odds dl > div { grid-template-columns: minmax(0, 1fr); }
   .part-head, .limits, .proof, .savings { grid-template-columns: minmax(0, 1fr); }
   .proof-controls, .savings-form { border-right: 0; border-bottom: 1px solid var(--line); }
   .story { grid-template-columns: minmax(0, 1fr); }

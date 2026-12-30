@@ -51,6 +51,9 @@ const InferCompareUI = (() => {
       if (critical) return ["A reviewer marked the smaller model's answer as a critical failure. No score can outweigh that.",
         'Fix the cause before you test this workload again.'];
       const scores = `The current model scored ${review.current} and the smaller model scored ${review.candidate}. `;
+      if (Array.isArray(review.missing) && review.missing.length) return [scores + 'The smaller model missed a required criterion that the current model met: ' + review.missing.join(', ') + '.',
+        'Check the answers against the task rubric.'];
+      tolerance = review.tolerance ?? tolerance;
       const gap = tolerance === 0 ? 'no gap' : 'a gap of ' + tolerance;
       return outcome === 'pass'
         ? [scores + (review.candidate >= review.current ? 'The smaller model did at least as well.' : `You allow ${gap}, so this is close enough.`),

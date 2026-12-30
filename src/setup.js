@@ -35,7 +35,7 @@ const InferSetup = (() => {
       if (allowed) for (const key of Object.keys(value)) need(allowed.includes(key), [...path, key], 'The gateway does not know this setting.');
       return true;
     };
-    if (!object(input, [], [...Object.keys(defaults), 'providers', 'models'])) return found;
+    if (!object(input, [], [...Object.keys(defaults), 'providers', 'models', 'alerts'])) return found;
 
     const { port, dataDir, timeoutSeconds } = { ...defaults, ...input };
     need(whole(port, 0, 65535), ['port'], 'Enter a whole number from 0 to 65535.');
@@ -64,6 +64,15 @@ const InferSetup = (() => {
     }
     need(models.size, ['models'], 'Add at least one model.');
 
+    if (input.alerts !== undefined && object(input.alerts, ['alerts'], ['webhook'])) {
+      const { webhook } = input.alerts;
+      if (webhook !== undefined && object(webhook, ['alerts', 'webhook'], ['urlEnv'])) {
+        need(typeof webhook.urlEnv === 'string' && /^[A-Z][A-Z0-9_]*$/.test(webhook.urlEnv), ['alerts', 'webhook', 'urlEnv'],
+          'Enter a variable name that starts with a capital letter. Use capital letters, digits and underscores.');
+        const used = ['INFERMIZER_GATEWAY_TOKEN', 'INFERMIZER_ADMIN_TOKEN', ...Object.values(input.providers ?? {}).map(p => p?.keyEnv)];
+        need(!used.includes(webhook.urlEnv), ['alerts', 'webhook', 'urlEnv'], 'Use a different variable for the webhook, provider keys and gateway tokens.');
+      }
+    }
     const parts = {};
     for (const part of ['shadow', 'rollout', 'policy']) {
       const given = input[part] ?? {};
@@ -139,7 +148,7 @@ const InferSetup = (() => {
       comparisons: [{ id: 'c1', current: 'm1', candidate: 'm2' }],
       traffic: {},
       latencyLimit: true,
-      values: { port: '8788', dataDir: defaults.dataDir, timeoutSeconds: '120',
+      values: { webhook: false, 'alerts.webhook.urlEnv': 'INFERMIZER_ALERT_URL', port: '8788', dataDir: defaults.dataDir, timeoutSeconds: '120',
         'shadow.sample': '10', 'shadow.dailyCapUsd': '5', 'shadow.storeAnswers': false, 'shadow.retentionDays': '30', 'shadow.workers': '4', 'shadow.queue': '200',
         'rollout.steps': '10, 25, 50, 100', 'rollout.requests': '50', 'rollout.errorRate': '5', 'rollout.latencyRatio': '1.5', 'rollout.stepSeconds': '60',
         'rollout.split': 'sticky', 'rollout.recheck': '2', 'policy.minimum': '40', 'policy.threshold': '90', 'policy.evidenceDays': '30' }
@@ -192,7 +201,8 @@ const InferSetup = (() => {
       providers: Object.fromEntries(form.providers.map(row => [row.name.trim(), { url: row.url.trim(),
         ...(row.needsKey && { keyEnv: row.keyEnv.trim() }), ...(!row.streamUsage && { streamUsage: false }) }])),
       models: Object.fromEntries(form.models.map(row => [row.name.trim(), { provider: nameOf(form.providers, row.provider), ...optional('model', row.model.trim()), price: price(row) }])),
-      ...part('shadow'), ...part('rollout'), ...part('policy') };
+      ...part('shadow'), ...part('rollout'), ...part('policy'),
+      ...(form.values.webhook && { alerts: { webhook: { urlEnv: form.values['alerts.webhook.urlEnv'].trim() } } }) };
   }
 
   // A form field is named like a config path, but with the id of its row: models.m1.input.
@@ -288,6 +298,7 @@ const InferSetup = (() => {
    */
   function looksLikeKey(field, text) {
     const plain = text.trim();
+    if (field.endsWith('.urlEnv') && /[:/?#]/.test(plain)) return true;
     if (/^sk-/i.test(plain)) return true;
     if (/(^|[^a-z0-9])(((sk|rk|pk)[-_]|gsk_|xai-|hf_|gh[oprsu]_|github_pat_|glpat-|AIza|AKIA|xox[abprs]-)[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}|bearer\s+\S{8,})/i.test(plain)) return true;
     const random = part => part.length >= 24 && (part.match(/\d/g) ?? []).length >= 3 && (part.match(/[a-z]/gi) ?? []).length >= 3;
@@ -353,21 +364,38 @@ const InferSetup = (() => {
   }
 
   /** The commands and names for the steps after the file. They never contain a key or a token. */
-  function nextSteps(config) {
+  const quoted = text => "'" + String(text).replaceAll("'", "'\\''") + "'";
+  // A header cannot carry every letter, and a shell gives some of them a meaning.
+  const headerText = text => encodeURIComponent(text).replace(/[!'()*]/g, letter => '%' + letter.charCodeAt(0).toString(16).toUpperCase());
+
+  /** Read what the workspace put in the address. Text that the gateway would refuse is ignored. */
+  function fromAddress(hash) {
+    const given = new URLSearchParams(hash.replace(/^#/, '')), read = name => given.get(name) ?? '';
+    const [task, current, candidate] = ['task', 'current', 'candidate'].map(read);
+    return [task, current, candidate].every(label) && current !== candidate ? { task, current, candidate } : null;
+  }
+
+  function nextSteps(config, task = 'Ticket routing') {
     const port = config.port ?? defaults.port, address = `http://127.0.0.1:${port || 'PORT'}/v1`;
     const [first] = Object.keys(config.shadow?.candidates ?? config.models);
     const body = JSON.stringify({ model: first, messages: [{ role: 'user', content: 'Hello' }] }).replaceAll("'", "'\\''");
+    const grade = `node judge/run.js --pairs ${quoted((config.dataDir ?? defaults.dataDir) + '/pairs.jsonl')} --out local-data/graded.jsonl --model JUDGE --url http://127.0.0.1:11434/v1`;
+    const candidate = config.shadow?.candidates?.[first]?.[0], atPort = port === defaults.port ? '' : ' --port ' + (port || 'PORT');
     const read = name => ({ name, command: `read -rs ${name} && export ${name}` });
     return { address, anyPort: port === 0, model: first,
+      ...(config.alerts?.webhook && { webhook: read(config.alerts.webhook.urlEnv) }),
       keys: [...new Set(Object.values(config.providers).map(provider => provider.keyEnv).filter(Boolean))].map(read),
       tokens: ['INFERMIZER_GATEWAY_TOKEN', 'INFERMIZER_ADMIN_TOKEN'].map(read),
       create: `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`,
       start: 'node gateway/index.js local-data/gateway.json',
       request: [`curl ${address}/chat/completions`, '-H "authorization: Bearer $INFERMIZER_GATEWAY_TOKEN"', '-H "content-type: application/json"',
-        '-H "x-infermizer-employee: person-1"', '-H "x-infermizer-team: support"', '-H "x-infermizer-task: ticket-routing"', `-d '${body}'`].join(' \\\n  '),
-      status: 'node gateway/ctl.js status' + (port === defaults.port ? '' : ' --port ' + (port || 'PORT')) };
+        '-H "x-infermizer-employee: person-1"', '-H "x-infermizer-team: support"', `-H "x-infermizer-task: ${headerText(task)}"`, `-d '${body}'`].join(' \\\n  '),
+      candidate, stored: Boolean(config.shadow?.storeAnswers),
+      grade, send: `${grade} --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:${port || 'PORT'}`,
+      promote: `node gateway/ctl.js promote --task ${quoted(task)} --current ${quoted(first)} --candidate ${quoted(candidate ?? 'CANDIDATE')}` + atPort,
+      status: 'node gateway/ctl.js status' + atPort };
   }
 
-  return { defaults, check, example, blankProvider, blankModel, build, problems, warnings, looksLikeKey, estimate, checksWithoutFailure, lines, nextSteps, toPath };
+  return { defaults, check, example, blankProvider, blankModel, build, problems, warnings, looksLikeKey, estimate, checksWithoutFailure, lines, fromAddress, nextSteps, toPath };
 })();
 if (typeof module !== 'undefined') module.exports = InferSetup;

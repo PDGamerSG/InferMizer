@@ -368,3 +368,10 @@ test('D. Keep unrelated masked headers out of requests and reject unsupported sp
   otlp.resourceSpans[0].scopeSpans[0].spans[0].attributes.push({ key: 'gen_ai.request.top_k', value: { intValue: '2' } });
   assert.equal(read(JSON.stringify(otlp)).records.length, 0);
 });
+
+test('a config with a webhook works without the webhook address', () => {
+  const { configure } = require('../gateway/config');
+  const input = { providers: { p: { url: 'http://127.0.0.1:1/v1', keyEnv: 'P_KEY' } }, models: { a: { provider: 'p', price: { input: 1, output: 1 } } }, alerts: { webhook: { urlEnv: 'HOOK' } } };
+  assert.deepEqual(configure(input, {}, { requireKeys: false }).alerts, { webhook: { urlEnv: 'HOOK' } });
+  assert.throws(() => configure(input, { P_KEY: 'x' }), /HOOK/);
+});

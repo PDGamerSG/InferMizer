@@ -8,6 +8,7 @@ const { createHash, timingSafeEqual } = require('node:crypto');
 const { load, tokens, label } = require('./config');
 const { start, Failure, empty } = require('./upstream');
 const { budget, readFile, writeFile, journal, forget } = require('./budget');
+const { alerts } = require('./alerts');
 const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
 const { shadow } = require('./shadow');
@@ -65,22 +66,29 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   const counts = { requests: 0, failed: 0, fallbacks: 0, writeErrors: 0 };
   let closing = false; // Stopping the gateway also cuts requests. That is no sign of a slow model.
-  const quietly = work => { try { return work(); } catch { counts.writeErrors++; } };
+  const failed = () => { counts.writeErrors++; };
+  const notices = alerts({ file: file('alerts.json'), config, now, failed });
+  function track(name, work) {
+    try { work(); } catch (error) { failed(); notices.write(name, false); throw error; }
+    notices.write(name, true);
+  }
+  const quietly = work => { try { return work(); } catch { /* A failed write was counted by track. */ } };
   const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
   const targets = (current, candidate) => config.models.get(current)?.target + '\n' + config.models.get(candidate)?.target;
   const addPair = journal(file('pairs.jsonl')), addEvent = journal(file('rollouts.jsonl'));
 
-  const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())));
+  const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())), {
+    write: (name, value) => track('budget.json', () => writeFile(name, value)), report: notices.budget });
   const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets);
   const ledger = costs(readFile(file('costs.json'), []), targets);
   const past = fs.existsSync(file('rollouts.jsonl'))
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
   const history = past.slice(-200);
   const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), targets, random, now,
-    failed: () => { counts.writeErrors++; },
-    save: state => writeFile(file('routes.json'), state),
+    ended: notices.ended, checked: notices.quality,
+    save: state => track('routes.json', () => writeFile(file('routes.json'), state)),
     log(entry) {
-      addEvent(entry);
+      track('rollouts.jsonl', () => addEvent(entry));
       history.push(entry);
       if (history.length > 200) history.shift();
     } });
@@ -91,11 +99,12 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   let swept = '';
   function maintain() {
     live.retry();
-    for (const name of changed) quietly(() => { writeFile(file(name), writers[name]()); changed.delete(name); });
+    for (const name of changed) quietly(() => { track(name, () => writeFile(file(name), writers[name]())); changed.delete(name); });
     if (config.shadow.retentionDays && swept !== today()) {
       swept = today();
-      quietly(() => forget(file('pairs.jsonl'), new Date(Date.parse(swept) - config.shadow.retentionDays * 86400000).toISOString().slice(0, 10)));
+      quietly(() => track('retention', () => forget(file('pairs.jsonl'), new Date(Date.parse(swept) - config.shadow.retentionDays * 86400000).toISOString().slice(0, 10))));
     }
+    notices.refresh(live, ledger, spend);
   }
   maintain();
   const timer = setInterval(maintain, 1000);
@@ -106,7 +115,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
       changed.add('scorecards.json');
       quietly(() => live.compared(pair));
       onPair?.(pair);
-      if (config.shadow.storeAnswers) quietly(() => addPair(pair));
+      if (config.shadow.storeAnswers) quietly(() => track('pairs.jsonl', () => addPair(pair)));
     } });
 
   // Returns { ok, answer } or { ok: false, error, sent }. Nothing is sent before the model has a usable reply.
@@ -150,6 +159,8 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
       if (!tags) return;
       ledger.add({ task: tags.task, asked: model.name, served, costMicros, date: today() });
       changed.add('costs.json');
+      const route = choice && live.find(tags.task, model.name);
+      if (route) notices.measured(route, ledger.saving(route));
     };
     let blame = '';
     if (choice?.candidate) {
@@ -194,7 +205,9 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
 
   async function admin(req, res, url) {
     if (req.method === 'GET') {
-      if (url === '/api/status') return send(res, 200, { ...counts, shadow: copies.status(), budget: spend.status(), routes: live.list(), costs: ledger.list() });
+      if (url === '/api/status' || url === '/api/alerts') notices.refresh(live, ledger, spend);
+      if (url === '/api/alerts') return send(res, 200, { alerts: notices.list() });
+      if (url === '/api/status') return send(res, 200, { ...counts, openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), routes: live.list(), costs: ledger.list() });
       if (url === '/api/scorecards') return send(res, 200, { scorecards: cards.list() });
       if (url === '/api/rollouts') return send(res, 200, { rollouts: [...history, ...live.unwritten()] });
     }
@@ -209,7 +222,8 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
     }
     if (split !== undefined && !['sticky', 'random'].includes(split)) throw new Refused('Split must be sticky or random', 400);
     if (body.evidence !== undefined && (!body.evidence || typeof body.evidence !== 'object')) throw new Refused('Evidence must be an object', 400);
-    send(res, 200, actions[url](body));
+    // A refused promotion may still have supplied critical evidence.
+    try { send(res, 200, actions[url](body)); } finally { notices.refresh(live, ledger, spend); }
   }
 
   const server = http.createServer(async (req, res) => {
@@ -229,7 +243,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   });
   return { server, settled: copies.settled,
     async listen() { server.listen(config.port, '127.0.0.1'); await once(server, 'listening'); return server.address().port; },
-    async close() { closing = true; copies.stop(); server.close(); server.closeAllConnections(); await copies.settled(); clearInterval(timer); maintain(); } };
+    async close() { closing = true; notices.close(); copies.stop(); server.close(); server.closeAllConnections(); await copies.settled(); clearInterval(timer); maintain(); } };
 }
 
 if (require.main === module) {

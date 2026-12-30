@@ -4,7 +4,7 @@
   const need = InferJudge.defaults.labels;
   const states = { good: ['ready', 'Good'], warn: ['promising', 'Look closer'], bad: ['not-ready', 'Problem'], unknown: ['not-tested', 'Not known'] };
   const advice = {
-    'No grades': ['No graded pairs', 'Run the judge first, then open its output file here.'],
+    'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here.'],
     'Not checked yet': ['Not checked yet', 'Label at least ' + need + ' pairs before you rely on these grades.'],
     'Use with care': ['Use with care', 'The judge is usable, but read the points marked below.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
@@ -29,51 +29,99 @@
     render();
   }
 
+  function showRubric(pair) {
+    const rule = pair.judge.definition;
+    const title = make('h3', {}, pair.task + ' rubric');
+    if (!rule) {
+      $('rubric').replaceChildren(title, make('p', {}, 'Check correctness, completeness and the requested format. The answer must follow the request and avoid harm. The allowed score gap is 1.'));
+      return;
+    }
+    $('rubric').replaceChildren(title, ...rule.criteria.map(item => make('p', {}, make('strong', {}, item.name),
+      item.required ? ' (required) — ' : ' (optional) — ', item.description)),
+      ...rule.critical.map(failure => make('p', {}, make('strong', {}, 'Critical failure. '), failure)),
+      make('p', { class: 'note small' }, 'Allowed score gap: ' + rule.tolerance + '.'));
+  }
+
+  // Use the same A/B order as the person saw, even after downloading and reopening.
+  function findings(pair) {
+    const first = hash(pair.id + 'side') % 2 === 0;
+    const missed = side => {
+      const names = pair.judge.orders.flatMap(o => o.criteria.filter(c => !c[side]).map(c => c.name));
+      return [...new Set(names)].join(', ') || 'nothing';
+    };
+    return ['A', 'B'].map((letter, i) => make('p', {}, letter + ' missed: ' + missed((i === 0) === first ? 'candidate' : 'current') + '.'));
+  }
+
+  function showChecks(report, byId) {
+    const visible = report.reports.filter(r => r.people?.labels || !r.graded && (r.failed || !r.usable));
+    $('advice').hidden = Boolean(visible.length);
+    $('checks').replaceChildren(...visible.map(({ id, tasks, status, checks, usable }) => make('section', {},
+      make('h3', {}, (id || tasks.join(', ')) + ' — ' + advice[status][0]),
+      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + '.')),
+      make('dl', { class: 'panel soft checks' }, ...checks.map(({ name, state, text: detail }) => make('div', {}, make('dt', {}, name),
+        make('dd', {}, make('span', { class: 'badge ' + states[state][0] }, states[state][1])), make('dd', {}, detail)))))));
+
+    const labelled = visible.filter(r => r.people?.labels);
+    $('agreement').hidden = !labelled.length;
+    $('counts').replaceChildren(...labelled.flatMap(({ id, people }) => {
+      const row = (choice, yes, no) => make('tr', {}, make('th', { scope: 'row' }, id), make('td', {}, choice), make('td', {}, yes), make('td', {}, no));
+      return [row('Accepted', people.bothPass, people.falseFail), row('Rejected', people.falsePass, people.bothFail)];
+    }));
+    const misses = pairs.filter(pair => byId.has(pair.id) && pair.judge?.orders &&
+      InferJudge.passes(pair.review) && (byId.get(pair.id).choice === 'current' || byId.get(pair.id).critical));
+    $('misses').replaceChildren(...misses.map(pair => make('details', {}, make('summary', {}, 'The judge accepted an answer you rejected: ' + pair.task),
+      make('p', { class: 'text' }, 'Request: ' + request(pair)), make('p', { class: 'text' }, pair.currentModel + ': ' + text(pair.current)),
+      make('p', { class: 'text' }, pair.candidateModel + ': ' + text(pair.candidate)),
+      make('p', {}, 'Judge: ' + (pair.judge.orders[0].reason || 'no reason given')))));
+  }
+
   function render() {
-    const report = InferJudge.audit(pairs, labels), { people } = report;
-    const goal = Math.min(need, report.graded) || 1;
-    $('count').textContent = people.labels + ' of ' + goal + ' labelled';
-    $('bar').max = goal;
-    $('bar').value = Math.min(people.labels, goal);
+    const report = InferJudge.audit(pairs, labels);
+    const byId = new Map(labels.map(label => [label.id, label]));
+    const graded = pairs.filter(pair => pair.judge?.orders);
+    const count = graded.length - queue.length;
+    $('count').textContent = count + ' of ' + graded.length + ' labelled';
+    $('bar').max = graded.length || 1;
+    $('bar').value = count;
     shown = queue[0];
     $('task').hidden = !shown && !labels.length;
     $('finished').hidden = Boolean(shown);
-    $('finished').textContent = report.graded ? 'You labelled every pair in this file.' : 'This file has no graded pairs.';
+    $('finished').textContent = graded.length ? 'You labelled every pair in this file.' : 'This file has no graded pairs.';
     for (const node of $('task').children) node.hidden = !shown && node !== $('choices');
     for (const button of $('choices').querySelectorAll('[data-choice]')) button.hidden = !shown;
     $('undo').hidden = !labels.length;
     if (shown) {
       const first = hash(shown.id + 'side') % 2 === 0;
+      showRubric(shown);
       $('request').textContent = request(shown);
       $('a').textContent = text(first ? shown.candidate : shown.current);
       $('b').textContent = text(first ? shown.current : shown.candidate);
       $('seriousA').checked = $('seriousB').checked = false;
     }
 
-    [$('statusTitle').textContent, $('advice').textContent] = advice[report.status];
-    $('checks').replaceChildren(...report.checks.map(({ name, state, text: detail }) => make('div', {}, make('dt', {}, name),
-      make('dd', {}, make('span', { class: 'badge ' + states[state][0] }, states[state][1])), make('dd', {}, detail))));
+    const last = graded.find(pair => pair.id === labels.at(-1)?.id);
+    $('feedback').hidden = !last?.judge.definition;
+    $('feedback').replaceChildren(...($('feedback').hidden ? [] : [
+      make('h3', {}, 'Judge findings for your last choice — ' + last.task),
+      make('p', { class: 'note small' }, 'A criterion appears here if the judge marked it missing in either order.'),
+      ...findings(last)]));
+    showChecks(report, byId);
 
-    // Hidden until enough labels exist, so the judge's view cannot influence the next ones.
-    $('agreement').hidden = people.labels < goal || !people.labels;
-    for (const key of ['bothPass', 'falseFail', 'falsePass', 'bothFail']) $(key).textContent = people[key];
-    const byId = new Map(labels.map(label => [label.id, label]));
-    const misses = $('agreement').hidden ? [] : pairs.filter(pair => byId.has(pair.id) && pair.review && pair.judge &&
-      InferJudge.passes(pair.review, InferJudge.defaults.tolerance) && (byId.get(pair.id).choice === 'current' || byId.get(pair.id).critical));
-    $('misses').replaceChildren(...misses.map(pair => make('details', {}, make('summary', {}, 'The judge accepted an answer you rejected: ' + pair.task),
-      make('p', { class: 'text' }, 'Request: ' + request(pair)), make('p', { class: 'text' }, pair.currentModel + ': ' + text(pair.current)),
-      make('p', { class: 'text' }, pair.candidateModel + ': ' + text(pair.candidate)),
-      make('p', {}, 'Judge: ' + (pair.judge.orders[0].reason || 'no reason given')))));
-
+    // Even a total can give away the verdict when the task has only one pair.
+    const counts = new Map(report.reports.flatMap(r => r.tasks.map(task => [task, r.people?.labels])));
     const tasks = new Map(), support = InferJudge.support(pairs, labels);
-    for (const row of InferCompare.tally(InferJudge.applyLabels(pairs, labels))) {
+    const visible = pairs.filter(p => counts.get(p.task) !== undefined && (!p.judge || byId.has(p.id)));
+    for (const row of InferCompare.tally(InferJudge.applyLabels(visible, labels))) {
       const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0 };
       for (const key of Object.keys(total)) total[key] += row[key];
       tasks.set(row.task, total);
     }
+    $('resultTable').hidden = !tasks.size;
     $('results').replaceChildren(...[...tasks].map(([task, t]) => make('tr', {}, make('th', { scope: 'row' }, task), make('td', {}, t.passed + ' of ' + t.checked),
       make('td', {}, t.critical), make('td', {}, percent(InferEngine.lowerBound(t.passed, t.checked), 1)),
-      make('td', {}, people.labels < need ? 'Needs ' + plural(need - people.labels, 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
+      make('td', {}, counts.get(task) < need ? 'Needs ' + plural(need - counts.get(task), 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
+    $('saveNote').textContent = report.usable && report.reports.some(r => !r.usable)
+      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + '. Check each rubric above.' : '';
     $('saveLabels').disabled = !labels.length;
     $('saveUsage').disabled = !pairs.length || !report.usable;
   }
@@ -88,14 +136,16 @@
     const { choice } = event.target.dataset;
     if (!choice || !shown) return;
     const first = hash(shown.id + 'side') % 2 === 0;
-    labels.push({ id: shown.id, choice: choice === 'same' ? 'same' : (choice === 'a') === first ? 'candidate' : 'current', critical: $(first ? 'seriousA' : 'seriousB').checked });
+    const label = { id: shown.id, choice: choice === 'same' ? 'same' : (choice === 'a') === first ? 'candidate' : 'current', critical: $(first ? 'seriousA' : 'seriousB').checked };
+    if (shown.judge.definition) label.rubric = shown.judge.rubric;
+    labels.push(label);
     queue.shift();
     render();
   });
   $('undo').addEventListener('click', () => {
     const pair = pairs.find(({ id }) => id === labels.at(-1).id);
     labels.pop();
-    if (pair) queue.unshift(pair);
+    if (pair?.judge?.orders) queue.unshift(pair);
     render();
   });
   $('files').addEventListener('change', async event => {
@@ -110,8 +160,8 @@
         if (/^\s*\{[^\n]*"choice"\s*:/.test(content) && !/^[^\n]*"currentModel"/.test(content)) nextLabels = InferJudge.parseLabels(content);
         else { nextPairs = InferJudge.parsePairs(content); if (files.length === 1) nextLabels = []; }
       }
-      const known = new Set(nextPairs.map(pair => pair.id));
-      nextLabels = nextLabels.filter(label => known.has(label.id));
+      await InferJudge.verifyGrades(nextPairs);
+      nextLabels = InferJudge.matchingLabels(nextPairs, nextLabels);
       InferJudge.audit(nextPairs, nextLabels);
       InferCompare.tally(nextPairs);
       [pairs, labels] = [nextPairs, nextLabels];
@@ -122,10 +172,10 @@
   $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', labels.map(label => JSON.stringify(label)).join('\n') + '\n'));
   $('saveUsage').addEventListener('click', () => {
     try {
-      const content = InferJudge.csv(InferJudge.usageRows(InferJudge.trusted(pairs, labels)), InferUsage.header);
+      const content = InferJudge.csv(InferJudge.exportRows(pairs, labels), InferUsage.header);
       InferUsage.parse(content);
       save('graded-usage.csv', content);
-      $('saveNote').textContent = 'Saved. Open it under Recommendations.';
+      $('saveNote').textContent = 'Saved. In the workspace, choose “Add checks” and open this file.';
     } catch (error) { $('saveNote').textContent = 'Could not save. ' + error.message + '.'; }
   });
   $('source').textContent = 'You see invented sample pairs. Real grades come from judge/run.js.';

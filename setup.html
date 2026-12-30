@@ -34,6 +34,7 @@
     <div class="intro">
       <h1 class="title">Set up the gateway</h1>
       <p class="lead">The gateway runs on your computer and tests smaller models on real requests. Fill in this form to make its config file, then follow the steps to start it.</p>
+      <p class="given" id="given" hidden></p>
     </div>
     <noscript><p class="note">This page needs JavaScript to make the file.</p></noscript>
 
@@ -150,6 +151,22 @@
             </div>
           </div>
           <p id="checksNeeded"></p>
+        </section>
+
+        <section class="part" aria-labelledby="alertsTitle">
+          <h2 class="heading" id="alertsTitle">7. Alerts</h2>
+          <p class="note">You can read alerts on this computer. A webhook also sends them to a service you choose.</p>
+          <div class="fields">
+            <div class="field wide">
+              <label class="check"><input type="checkbox" id="f-webhook"> Send alerts to a webhook</label>
+              <p class="hint">Alerts can include task and model names. Use a service you trust.</p>
+            </div>
+            <div class="field wide" id="webhook" hidden>
+              <label for="f-alerts.webhook.urlEnv">Environment variable for the webhook address</label>
+              <input id="f-alerts.webhook.urlEnv" spellcheck="false" autocapitalize="characters">
+              <p class="hint">Enter only the variable name. Keep the address secret.</p>
+            </div>
+          </div>
         </section>
 
         <details class="part" id="other">

@@ -13,6 +13,10 @@ h1:focus, #detailsTitle:focus { outline: none; }
 .source.sample strong { display: inline-block; padding: .1rem .5rem; border: var(--edge); border-radius: 6px; background: var(--sheet); font-size: .875rem; }
 .files { display: flex; flex-wrap: wrap; gap: .6rem; }
 .problem { flex: 1 0 100%; padding: .75rem 1rem; background: var(--stop-soft); border: 1.5px solid var(--stop); border-radius: var(--radius-small); }
+.vendors { flex: 1 0 100%; min-width: 0; margin-top: -.25rem; font-size: .9375rem; }
+.vendors summary { flex-wrap: nowrap; color: var(--quiet); }
+.vendors > :not(summary) { margin-top: .6rem; max-width: 80ch; }
+.vendors pre { max-width: none; padding: .75rem 1rem; overflow-x: auto; border: 1px solid var(--field); border-radius: var(--radius-small); background: var(--sheet); }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.25rem; margin-top: 1rem; padding-block: .75rem; border-block: 1px solid var(--line); scroll-margin-top: -1.5rem; }
 .filters label { display: flex; align-items: center; gap: .6rem; color: var(--quiet); font-size: .9375rem; }
 .filters select { max-width: 14rem; }
@@ -120,9 +124,13 @@ tbody tr.selected { background: var(--current-soft); }
 .details .plan { border-top: 1px solid var(--line); }
 .details .panel-body > section { display: grid; gap: .35rem; }
 .details .files { margin-top: .35rem; }
+.route { display: grid; gap: .4rem; margin-top: .35rem; padding-left: 1.35rem; color: var(--quiet); }
+.details section > p > .button { margin-top: .35rem; }
 .details .chart { margin-top: 0; }
 .verdict { display: grid; gap: .5rem; }
 .verdict .falling { margin-left: .4rem; }
+.ending { display: grid; gap: .25rem; padding: .75rem 1rem; border: 1.5px solid var(--field); border-radius: var(--radius-small); }
+.ending.urgent { border-color: var(--stop); background: var(--stop-soft); }
 @media (min-width: 75rem) {
   .split.open { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; align-items: start; gap: 1.25rem; }
   .split.open .details { position: sticky; top: 1rem; width: auto; max-width: none; max-height: calc(100dvh - 2rem); margin: 0; }

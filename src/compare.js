@@ -67,6 +67,8 @@ const InferCompare = (() => {
     return text.split(/\s+/).filter(Boolean).map(word => /\d/.test(word) ? word : word.toLowerCase()).join(' ');
   }
   const validScore = n => typeof n === 'number' && n >= 1 && n <= 10;
+  const passes = (grade, tolerance = defaults.tolerance) => !grade.critical && !grade.missing?.length &&
+    grade.current - grade.candidate <= (grade.tolerance ?? tolerance);
 
   /**
    * Decide one pair. Signals apply in a fixed order, from hard failures to judgement:
@@ -88,7 +90,7 @@ const InferCompare = (() => {
     }
     if (['pass', 'fail'].includes(review?.decision)) return result(review.decision, 'person');
     if (validScore(review?.current) && validScore(review?.candidate)) {
-      return result(review.current - review.candidate <= tolerance ? 'pass' : 'fail', 'review');
+      return result(passes(review, tolerance) ? 'pass' : 'fail', 'review');
     }
     if (critical) return result('fail', 'review');
     const hasAnswer = normalize(current.text) || current.tools?.length;
@@ -130,6 +132,6 @@ const InferCompare = (() => {
     return [...groups.values()];
   }
 
-  return { decide, tally, toolDifference, sameShape, parseDocument, defaults };
+  return { decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferCompare;

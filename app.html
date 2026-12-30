@@ -38,10 +38,17 @@
       <p class="source" id="source" role="status"></p>
       <div class="files">
         <label class="button primary">Open usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
+        <label class="button">Add checks<input type="file" id="checks" accept=".csv,text/csv"></label>
         <button class="button" type="button" id="template">Download template</button>
         <button class="button" type="button" id="sample" hidden>Use sample data</button>
       </div>
       <p class="problem" id="problem" role="alert" hidden></p>
+      <details class="vendors" id="vendors">
+        <summary>No file yet? Fetch your usage from Anthropic, OpenAI or LiteLLM</summary>
+        <p>You need Node.js 22 or newer and a copy of <a href="https://github.com/PDGamerSG/InferMizer">InferMizer from GitHub</a>. Set the vendor's key as an environment variable, name your tasks in a map file, then run this in the folder. Replace <code>anthropic</code> with <code>openai</code> or <code>litellm</code>.</p>
+        <pre tabindex="0" role="region" aria-label="Command that fetches usage"><code>node connectors/run.js --source anthropic --from 2026-12-01 --to 2026-12-20 --map local-data/map.json --out local-data/usage.csv</code></pre>
+        <p class="note">The <a href="https://github.com/PDGamerSG/InferMizer/blob/main/connectors/README.md">connector guide</a> explains the keys and the map file. A vendor does not know which answers were good, so add checks afterwards.</p>
+      </details>
     </section>
 
     <form class="filters" id="filters" aria-label="Filters for every view">
@@ -181,6 +188,7 @@
   <script src="src/policy.js"></script>
   <script src="src/drift.js"></script>
   <script src="src/rollout.js"></script>
+  <script src="src/retirements.js"></script>
   <script src="src/report.js"></script>
   <script src="src/usage.js"></script>
   <script src="src/sample.js"></script>
