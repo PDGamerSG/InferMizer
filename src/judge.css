@@ -8,6 +8,11 @@ progress { width: 8rem; }
 #task { display: grid; gap: .75rem; }
 #task h3 { font-size: .9375rem; font-weight: 600; color: var(--quiet); }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.context { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.context > div, #feedback, #checks, #checks section { display: grid; align-content: start; gap: .5rem; overflow-wrap: anywhere; }
+#rubric { padding: 1rem; background: var(--tint); border-radius: var(--radius-small); }
+#feedback { border-top: 1px solid var(--line); }
+#checks { gap: 1.5rem; }
 .answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); border: 1px solid var(--line); border-radius: var(--radius-small); }
 .answers > div { display: grid; grid-template-rows: auto 1fr auto; gap: .5rem; padding: 1rem; }
 .answers > div + div { border-left: 1px solid var(--line); }
