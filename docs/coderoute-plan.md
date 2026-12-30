@@ -38,6 +38,10 @@ These are answers of real models. The judgments come from a judge model. The aut
 - Categories are broader than the recurring tasks that InferMizer is made for. Requests inside a category differ more.
 - The bad switches are measured with all requests of a category, which include the ones that decided.
 
+## Changes to the plan
+
+- **31 December 2026, before the data was opened:** a category without any request in the deciding part moved to the first model by mistake. It now keeps the reference, as rule 3 says. A reviewer found it in the code. A test covers it.
+
 ## Run it
 
 Download the data set to a folder, then:

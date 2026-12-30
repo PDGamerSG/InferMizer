@@ -379,23 +379,41 @@ Reply with one JSON object and nothing else:
 
   /**
    * Pairs ready to count as evidence. Labels replace grades. Where the labels do not support
-   * the judge yet, only answers that a person or a fixed rule decided count. Critical
-   * mistakes that the judge found always count.
+   * the judge yet, answers that a person decided count, and an equal share of those that a fixed
+   * rule passed. Known failures and critical mistakes that the judge found always count.
    */
   function trusted(pairs, labels, options) {
     // Keep general-1's diagnostic counts. With task rubrics, omit whole unchecked tasks,
     // including their costs and fixed-rule pairs, before any totals are built.
     if (options?.forExport || pairs.some(p => p.judge && p.judge.rubric !== rubric.id)) {
       const { reports } = audit(pairs, labels, options);
-      const ready = new Set(reports.filter(r => r.usable).flatMap(r => r.tasks));
-      pairs = pairs.filter(p => ready.has(p.task));
+      const usable = new Set(reports.filter(r => r.usable).flatMap(r => r.tasks));
+      pairs = pairs.filter(p => usable.has(p.task));
     }
-    const proven = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
+    const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
+    // Easy answers match word for word, and hard ones need a judge. If only the labelled part of the
+    // hard ones counts, the same part of the easy ones may count, or the easy ones hide the hard ones.
+    const labelled = new Set(matchingLabels(pairs, labels).map(label => label.id)), judged = new Map();
+    for (const pair of pairs) if (pair.judge?.orders) {
+      const total = judged.get(workload(pair)) ?? { all: 0, known: 0 };
+      total.all++;
+      if (labelled.has(pair.id)) total.known++;
+      judged.set(workload(pair), total);
+    }
     return applyLabels(pairs, labels).map(pair => {
-      if (!pair.judge?.orders || pair.review?.decision || pair.review?.critical || proven.has(workload(pair))) return pair;
-      const { review, ...rest } = pair;
-      return rest;
+      if (ready.has(workload(pair)) || pair.review?.decision || pair.review?.critical) return pair;
+      if (pair.judge?.orders) { const { review, ...rest } = pair; return { ...rest, unresolved: true }; }
+      const total = judged.get(workload(pair));
+      // Known failures always count. The choice depends only on the ID, never on the answer.
+      return total && compare.decide(pair).outcome === 'pass' && draw(pair.id) >= total.known / total.all ? { ...pair, unresolved: true } : pair;
     });
+  }
+  function draw(id) {
+    let value = 2166136261;
+    for (const c of id) value = Math.imul(value ^ c.codePointAt(0), 16777619);
+    value = Math.imul(value ^ value >>> 15, 2246822507);
+    value = Math.imul(value ^ value >>> 13, 3266489909);
+    return ((value ^ value >>> 16) >>> 0) / 2 ** 32;
   }
 
   function exportRows(pairs, labels) {
