@@ -145,7 +145,8 @@ Reply with one JSON object and nothing else:
   }
 
   // Failed calls, wrong tools, broken structure and exact matches need no judge.
-  const needsJudge = pair => !(compare.empty(pair.current) && compare.empty(pair.candidate)) && compare.decide({ ...pair, review: undefined }).basis === 'no signal';
+  const bothEmpty = pair => compare.empty(pair.current) && compare.empty(pair.candidate);
+  const needsJudge = pair => !bothEmpty(pair) && compare.decide({ ...pair, review: undefined }).basis === 'no signal';
 
   // Check the saved definition once per version. Rebuild the decision from both orders
   // so an imported summary cannot override a missing criterion or pose as a label.
@@ -226,7 +227,7 @@ Reply with one JSON object and nothing else:
     const counts = { bothPass: 0, falsePass: 0, falseFail: 0, bothFail: 0 };
     for (const pair of graded) {
       const label = byId.get(pair.id);
-      if (!label) continue;
+      if (!label || label.unconfirmed) continue;
       const person = accepted(label), judge = passes(pair.review, tolerance);
       counts[judge ? person ? 'bothPass' : 'falsePass' : person ? 'falseFail' : 'bothFail']++;
     }
@@ -262,7 +263,8 @@ Reply with one JSON object and nothing else:
     return labels.filter(label => {
       const pair = ids.get(label.id);
       if (!pair || (pair.judge?.rubric ?? rubric.id) !== (label.rubric ?? rubric.id)) return false;
-      return label.hash === undefined ? preview || label.critical === true : label.hash === answerHash(pair);
+      if (label.hash === undefined) return label.critical === true || (preview && !label.unconfirmed);
+      return label.hash === answerHash(pair);
     });
   }
 
@@ -303,7 +305,7 @@ Reply with one JSON object and nothing else:
 
   function auditOne(pairs, byId, options) {
     const limits = { ...defaults, ...options };
-    const graded = pairs.filter(pair => pair.judge?.orders && pair.review);
+    const graded = pairs.filter(pair => pair.judge?.orders && pair.review && !bothEmpty(pair));
     const failed = pairs.filter(pair => pair.judge?.error).length, attempts = graded.length + failed;
     const order = orderEffect(graded, limits.tolerance), length = lengthEffect(graded);
     const people = calibrate(graded, byId, limits.tolerance);
@@ -386,6 +388,7 @@ Reply with one JSON object and nothing else:
         pass: { size: 0, passed: 0, labels: 0 }, fail: { size: 0, passed: 0, labels: 0 }, rules: { size: 0, passed: 0, labels: 0 } });
       const item = tasks.get(key), label = byId.get(pair.id);
       const count = (group, checked, good) => { group.size++; if (checked) { group.labels++; if (good) group.passed++; } };
+      if (bothEmpty(pair)) continue;
       if (pair.judge?.orders && pair.review) { item.judged++; count(passes(pair.review, tolerance) ? item.pass : item.fail, label, label && accepted(label)); }
       else if (label) count(item.rules, true, accepted(label));
       else {
@@ -481,6 +484,7 @@ Reply with one JSON object and nothing else:
     const rows = usageRows(ready, options);
     // A provisional result can still show a clear rejection. Give every old
     // choice the benefit of the doubt, but never use it to qualify a task.
+    if (!labels.some(label => !label.hash && !label.critical && !label.unconfirmed)) return rows;
     const pending = matchingLabels(pairs, labels, true);
     if (pending.length === verified.length) return rows;
     const included = new Set(ready.map(pair => pair.task));
@@ -545,7 +549,9 @@ Reply with one JSON object and nothing else:
     return pairs;
   }
 
-  function parseLabels(text) {
+  // Keep old entries available to the page. Other callers must not accidentally
+  // turn an imported file into fresh choices by calling audit or applyLabels.
+  function parseLabels(text, { preview = false } = {}) {
     const seen = new Set();
     return parseLines(text).map(({ id, choice, critical, rubric: version, hash }, i) => {
       const key = JSON.stringify([id, version ?? rubric.id]);
@@ -558,7 +564,7 @@ Reply with one JSON object and nothing else:
       if (hash !== undefined) {
         if (typeof hash !== 'string' || !/^[0-9a-f]{16}$/.test(hash)) throw new Error('Label ' + (i + 1) + ' has an invalid answer hash');
         label.hash = hash;
-      }
+      } else if (!preview) label.unconfirmed = true;
       return label;
     });
   }

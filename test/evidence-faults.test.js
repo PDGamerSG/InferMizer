@@ -209,6 +209,10 @@ test('unconfirmed old labels cannot qualify a judge and a confirmed critical lab
   const old = pairs.map(({ id }) => ({ id, choice: 'same' }));
   assert.equal(judge.matchingLabels(pairs, old).length, 0);
   assert.deepEqual(judge.exportRows(pairs, old), []);
+  const imported = judge.parseLabels(lines(old));
+  assert.equal(judge.audit(pairs, imported).people.labels, 0);
+  assert.equal(judge.applyLabels(pairs, imported)[0].review.decision, undefined);
+  assert.deepEqual(judge.exportRows(pairs, imported), []);
   const confirmed = old.map((label, i) => ({ ...label, hash: judge.answerHash(pairs[i]) }));
   assert.equal(judge.exportRows(pairs, confirmed)[0].passed, 40);
   const [critical] = judge.exportRows(pairs, [{ ...confirmed[0], critical: true }]);

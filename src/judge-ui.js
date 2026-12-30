@@ -162,7 +162,7 @@
         if (file.size > 64 * 1024 * 1024) throw new Error('The file is larger than 64 MB');
         const content = await file.text();
         // A label has a choice. An answer pair does not.
-        if (/^\s*\{[^\n]*"choice"\s*:/.test(content) && !/^[^\n]*"currentModel"/.test(content)) nextLabels = InferJudge.parseLabels(content);
+        if (/^\s*\{[^\n]*"choice"\s*:/.test(content) && !/^[^\n]*"currentModel"/.test(content)) nextLabels = InferJudge.parseLabels(content, { preview: true });
         else { nextPairs = InferJudge.parsePairs(content); if (files.length === 1) nextLabels = []; }
       }
       const notes = [];
@@ -170,6 +170,7 @@
       await InferJudge.verifyGrades(nextPairs);
       const count = nextLabels.length;
       nextLabels = InferJudge.matchingLabels(nextPairs, nextLabels, true);
+      if (nextLabels.some(label => !label.hash)) notes.push('Old labels are a preview. Confirm the original answers before downloading.');
       if (nextLabels.length < count) notes.push('Ignored ' + (count - nextLabels.length) + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
       InferJudge.audit(nextPairs, nextLabels);
       InferCompare.tally(nextPairs);
