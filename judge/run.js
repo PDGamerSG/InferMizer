@@ -5,7 +5,7 @@ const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
-const { decide } = require('../src/compare');
+const { decide, tally } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -14,9 +14,10 @@ Grades pairs of answers with a language model. Each pair is graded in both order
   --pairs FILE       Answer pairs, one JSON object per line
   --out FILE         Graded pairs. An existing file is continued, so a stopped run loses nothing
   --model NAME       Model that grades. Use neither the current nor the candidate model
+  --rubrics FILE     JSON array of task rubrics. Other tasks use general-1
   --url URL          OpenAI-compatible address (default https://api.openai.com/v1)
   --key-env NAME     Environment variable that holds the API key (default OPENAI_API_KEY)
-  --allow-remote     Required for any address outside this computer: requests and answers are sent there
+  --allow-remote     Send requests, answers and matching rubrics outside this computer
   --price IN,OUT     USD per million input and output tokens of the judge
   --max-usd N        Stop before the judge costs more than this. Required with --price
   --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
@@ -46,7 +47,8 @@ function client({ url, model, key, maxTokens }, { transport = fetch, wait = paus
           body: JSON.stringify({ model, messages, stream: false, ...settings }) });
       } catch { if (attempt < 3 && again()) { await wait(1000 * 2 ** attempt); continue; } throw new Error('No connection to the judge'); }
       if (response.ok) {
-        const reply = await response.json();
+        const reply = await response.json().catch(() => null);
+        if (!reply) throw new Error('Unreadable grade');
         const { prompt_tokens: input, completion_tokens: output } = reply.usage || {};
         return { text: reply.choices?.[0]?.message?.content, input, output };
       }
@@ -80,17 +82,19 @@ function budget(price, limit = Infinity) {
 }
 
 /** Grades each pair that needs it. `save` receives every finished pair, in the order they finish. */
-async function grade(pairs, ask, { model, money = budget({ input: 0, output: 0 }), maxTokens = 1000, parallel = 4, save = () => {} }) {
+async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ input: 0, output: 0 }), maxTokens = 1000, parallel = 4, save = () => {} }) {
   const queue = [...pairs];
   let stopped = '';
   async function one(pair) {
-    const result = { ...pair, judge: { model, rubric: judge.rubric.id } };
+    const { id, definition } = rubrics.get(pair.task) ?? judge.rubric;
+    const result = { ...pair, judge: { model, rubric: id } };
     delete result.review;
     if (!judge.needsJudge(pair)) { delete result.judge; return result; }
+    if (definition) result.judge.definition = definition;
     if (judge.addressesJudge(pair)) { result.judge.error = 'The answer speaks to the judge, so a person must decide'; return result; }
     const orders = [];
     for (const candidateFirst of [false, true]) {
-      const messages = judge.messages(pair, candidateFirst);
+      const messages = judge.messages(pair, candidateFirst, judge.defaults.characters, definition);
       const settle = money.reserve(messages, maxTokens);
       if (!settle) { stopped ||= 'The spending limit was reached'; return null; }
       let reply;
@@ -100,7 +104,7 @@ async function grade(pairs, ask, { model, money = budget({ input: 0, output: 0 }
           lost?.();
           return Boolean(lost);
         });
-        orders.push(judge.parseReply(reply.text, candidateFirst));
+        orders.push(judge.parseReply(reply.text, candidateFirst, definition));
       } catch (error) {
         if (error.fatal) { stopped ||= error.message; return null; }
         result.judge.error = error.message;
@@ -136,7 +140,10 @@ async function sendEvidence(url, token, items, transport = fetch) {
     const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
     const reply = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error('The gateway refused the result for ' + item.task + ': ' + (reply.error?.message ?? 'status ' + response.status));
+    if (!response.ok) throw new Error('The gateway refused the result for ' + item.task + ': status ' + response.status);
+    if (!['Critical failure', 'No savings', 'More samples needed', 'Recommend', 'Below quality target'].includes(reply?.status)) {
+      throw new Error('Unreadable gateway result for ' + item.task);
+    }
     console.log('Gateway, ' + item.task + ': ' + reply.status);
   }
 }
@@ -144,18 +151,21 @@ async function sendEvidence(url, token, items, transport = fetch) {
 const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined });
 
 /**
- * Read an earlier output file. A pair is graded again if its answers changed, if grading
+ * Read an earlier output file. A pair is graded again if its answers or rubric changed, if grading
  * failed or if a crash cut the last line. The file is rewritten without those pairs.
  */
-function resume(file, pairs) {
+async function resume(file, pairs, rubrics, model) {
   if (!fs.existsSync(file) || !fs.statSync(file).size) return { done: new Map(), changed: 0 };
   const text = fs.readFileSync(file, 'utf8'), end = text.lastIndexOf('\n') + 1;
   let whole = text;
   try { if (text.slice(end).trim()) JSON.parse(text.slice(end)); } catch { whole = text.slice(0, end); }
   if (whole && !whole.endsWith('\n')) whole += '\n';
   const saved = whole.trim() ? judge.parsePairs(whole) : [], now = new Map(pairs.map(pair => [pair.id, content(pair)]));
-  const same = pair => !now.has(pair.id) || now.get(pair.id) === content(pair);
+  if (saved.some(pair => pair.judge && pair.judge.model !== model)) throw new Error('The output file was graded by another judge. Choose a new file');
+  const same = pair => !now.has(pair.id) || (now.get(pair.id) === content(pair) &&
+    (!pair.judge || pair.judge.rubric === (rubrics.get(pair.task) ?? judge.rubric).id));
   const kept = saved.filter(pair => same(pair) && !pair.judge?.error);
+  await judge.verifyGrades(kept);
   if (kept.length < saved.length || whole !== text) {
     fs.writeFileSync(file + '.new', kept.map(pair => JSON.stringify(pair) + '\n').join(''), { mode: 0o600 });
     fs.renameSync(file + '.new', file);
@@ -171,7 +181,7 @@ function number(text, name, fallback, low = 0, high = Infinity) {
 }
 
 async function main(args) {
-  const names = ['pairs', 'out', 'model', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway', 'candidate'];
+  const names = ['pairs', 'out', 'model', 'rubrics', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway', 'candidate'];
   const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' },
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (options.help) return void process.stdout.write(help);
@@ -191,6 +201,7 @@ async function main(args) {
   const parallel = Math.floor(number(options.parallel, 'parallel', 4, 1, 16));
 
   // Check everything that can be wrong before any paid call.
+  const rubrics = options.rubrics ? await judge.parseRubrics(fs.readFileSync(options.rubrics, 'utf8')) : new Map();
   const labels = options.labels ? judge.parseLabels(fs.readFileSync(options.labels, 'utf8')) : [];
   const token = process.env.INFERMIZER_ADMIN_TOKEN;
   if (options.gateway) {
@@ -211,23 +222,20 @@ async function main(args) {
     }
   }
   if (pairs.some(pair => [pair.currentModel, pair.candidateModel].includes(options.model))) throw new Error('The judge must not grade its own answers. Choose another model');
-  const { done, changed } = resume(options.out, pairs);
+  const { done, changed } = await resume(options.out, pairs, rubrics, options.model);
   if (changed) console.log(changed + ' pairs changed since the last run and are graded again. Label them again too');
-  for (const { judge: used } of done.values()) {
-    if (used && (used.model !== options.model || used.rubric !== judge.rubric.id)) throw new Error('The output file was graded by another judge. Choose a new file');
-  }
   const todo = pairs.filter(pair => !done.has(pair.id));
-  const { stopped } = await grade(todo, client({ url, model: options.model, key, maxTokens }), { model: options.model, money, maxTokens, parallel,
+  const { stopped } = await grade(todo, client({ url, model: options.model, key, maxTokens }), { model: options.model, rubrics, money, maxTokens, parallel,
     save: pair => { fs.appendFileSync(options.out, JSON.stringify(pair) + '\n', { mode: 0o600 }); done.set(pair.id, pair); } });
   const results = pairs.flatMap(pair => done.get(pair.id) ?? []);
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
   const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels);
-  const rows = judge.usageRows(judge.trusted(results, labels));
   const scripts = byScript(decided);
   const tasks = new Map();
-  for (const row of judge.usageRows(decided)) {
+  // A skipped rubric can still have a diagnostic count even if its costs are missing.
+  for (const row of rubrics.size ? tally(decided) : judge.usageRows(decided)) {
     const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0 };
     for (const field of Object.keys(total)) total[field] += row[field];
     tasks.set(row.task, total);
@@ -242,15 +250,23 @@ async function main(args) {
   const outcomes = decided.map(pair => ({ id: pair.id, ...decide(pair) }));
   list('Critical', outcomes.filter(item => item.critical).map(item => item.id));
   list('Failed', outcomes.filter(item => item.outcome === 'fail' && !item.critical).map(item => item.id));
+  for (const pair of decided) {
+    if (pair.review?.missing?.length && !pair.review.decision) console.log(pair.id + ' missed required criteria: ' + pair.review.missing.join(', '));
+  }
   // Written languages are shown apart when a task uses more than one.
   for (const item of scripts) {
     if (scripts.some(other => other.task === item.task && other.script !== item.script)) {
       console.log(item.task + ', ' + item.script + ' script: passed ' + item.passed + ' of ' + item.checked + ', ' + item.state);
     }
   }
-  console.log('Judge: ' + report.status);
-  for (const check of report.checks) console.log('  ' + check.name + ': ' + check.text);
+  for (const part of report.reports) {
+    const general = report.reports.length === 1 && part.id === judge.rubric.id;
+    console.log((general ? 'Judge' : 'Judge for ' + part.id) + ': ' + part.status);
+    for (const check of part.checks) console.log('  ' + check.name + ': ' + check.text);
+    if (!general && !part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above.');
+  }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
+  const rows = options.csv || options.gateway ? judge.exportRows(results, labels) : [];
   if (options.csv) {
     if (!report.usable) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
