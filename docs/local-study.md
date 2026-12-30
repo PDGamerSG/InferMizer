@@ -38,4 +38,36 @@ They run one after the other. Both start on the same day, so they share the 5% e
 
 ## Result
 
-Not run yet.
+One run on 31 December 2026, from 03:07 to 03:16, on an Apple M1 Max with 64 GB.
+
+**No model passed any task.** The expectation was at most one task for granite4:micro and none for glm-ocr, so it held.
+
+| Task | Model | Right answers | Critical mistakes | Supported rate, at least | Decision | Local cost of 1,000 | Hosted estimate |
+|---|---|---|---|---|---|---|---|
+| Invoice amounts | granite4:micro | 137 of 150 | 0 | 82.0% | More samples needed | $0.0472 | $0.7393 |
+| Meeting times | granite4:micro | 143 of 150 | 0 | 88.0% | More samples needed | $0.0363 | $0.5611 |
+| Return requests | granite4:micro | 105 of 150 | 1 | 52.8% | Critical failure | $0.0272 | $0.5193 |
+| Invoice amounts | glm-ocr:latest | 40 of 150 | 38 | 7.7% | Critical failure | $0.0216 | $0.8696 |
+| Meeting times | glm-ocr:latest | 48 of 150 | 0 | 11.7% | Below quality target | $0.0141 | $0.5494 |
+| Return requests | glm-ocr:latest | 81 of 150 | 2 | 33.4% | Critical failure | $0.0123 | $0.5124 |
+
+| Model | Time with the power measurement | Median time for one request | Power of the whole computer |
+|---|---|---|---|
+| granite4:micro | 5.7 minutes | 371 ms | 71 W |
+| glm-ocr | 4.0 minutes | 147 ms | 62 W |
+
+Answers, times and power are measured. The hosted cost is an estimate, so the difference in cost is an estimate too.
+
+**What this shows:** granite4:micro was right in 91% of the invoices and 95% of the meetings, and the rule still held it back. Both rates are above the goal of 90%, but 150 checks do not prove them. This may be a good model that has to wait: at the same rate, meeting times would need about 112 more checks, and invoices about 6,800.
+
+**What it does not show:** that the rule was right to wait. That needs far more checks of the same model, and they were not made.
+
+Every answer is in [office-2026-12-31.json](../local/results/office-2026-12-31.json). `node local/study.js --report local/results/office-2026-12-31.json` prints the first table again.
+
+### Looked at after the run
+
+This part was not planned, so it explains the result and does not change it.
+
+- granite4:micro: all 65 wrong answers are really wrong, and none is only a matter of format. In 13 invoices without a deposit it answered 0.00 as the amount to pay. The plan did not call that critical, although such an invoice would stay unpaid. A stricter plan would have rejected the model there.
+- granite4:micro: of the 45 wrong return decisions, 31 accepted a return after the time limit, which the rules refuse. The one critical mistake was a damaged chair that it wanted to exchange.
+- glm-ocr often wrote the date in another form than the request asked for. Accepting other forms gives 108 or more right invoices instead of 40, and 54 right meetings instead of 48. Of its 38 critical invoice mistakes, 28 had a wrong amount and 10 only a wrong date. It would still pass nothing.
