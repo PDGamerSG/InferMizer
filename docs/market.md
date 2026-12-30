@@ -7,12 +7,14 @@
 | Capability | Implemented | Not implemented |
 | --- | --- | --- |
 | [Recommendations](../src/engine.js) | Groups evidence by employee, team, task and model pair. By default, requires a cheaper candidate, zero critical failures, at least 40 checks and evidence for a pass rate of 90% or more. | Capability checks and approved model lists. |
-| [Dashboard](../src/app.js) | Opens a usage CSV in the browser, adds checked answers from a second file, explains each decision, tests other quality targets and exports decisions. | A check of the estimate against the vendor's invoice. |
+| [Dashboard](../src/app.js) | Opens a usage CSV in the browser, adds checked answers from a second file, explains each decision, tests other quality targets, warns when a vendor stops a model and exports decisions. | A check of the estimate against the vendor's invoice. |
 | [Connectors](../connectors/README.md) | Fetch usage from Anthropic, OpenAI and LiteLLM. | A run with a real vendor account. |
 | [Paired evaluator](../evaluation/README.md) | Scores structured answers from both models against an answer key, offline. Reports shared passes, gains, regressions, shared failures and critical misses. | Running models. |
-| [Judge](../judge/README.md) | Grades written answers with another model in both orders, and measures that judge against a person's labels. An unchecked judge cannot support a switch. | Labels from several people for one pair. |
+| [Judge](../judge/README.md) | Grades written answers with another model in both orders, with a rubric for each task, and measures that judge against a person's labels. An unchecked judge cannot support a switch. | Labels from several people for one pair. |
+| [Replay of logs](../replay/README.md) | Tests several models on requests from OpenAI, LiteLLM, Langfuse and OpenTelemetry logs, without a gateway in the request path. | A run with an export of a real customer. |
+| [Comparison of rules](benchmark.md) | Calculates how often six approval rules let a bad model through, with one or several candidates. | Results on real models. [The plan](coderoute-plan.md) is fixed. |
 | [Local models](../local/README.md) | Measure quality, speed, power and cost on this computer. | Computers other than a Mac laptop or an NVIDIA card without a stated power. |
-| [Gateway](../gateway/README.md) | Compares models on copies of real requests, switches one task gradually and takes traffic back automatically. | Shared use by several computers. |
+| [Gateway](../gateway/README.md) | Compares models on copies of real requests, switches one task gradually and takes traffic back automatically. Raises alerts, and starts the evidence again when a provider changes a model. | Shared use by several computers. |
 | [Team storage](../server/README.md) | Keeps usage, decisions, switches and savings in Postgres, with private links for members and three roles. | Sign-in through a company account. |
 | [Usage proxy and cost converter](../proxy/README.md) | Optionally records token counts for one user's Responses API calls. Prices them with user-supplied rates, separating cached input. | Verified live Codex compatibility, multi-user attribution or billing reconciliation. |
 
@@ -22,16 +24,26 @@ For example, 95 passes in 100 checks gives a lower bound of 88.8%, so the engine
 
 **Main gap:** the evaluator counts regressions, but its CSV carries only candidate totals. The dashboard can therefore recommend a switch without showing what the candidate lost. The [answer log](../pairs.html) shows the lost cases, but on another page. No tool can tell whether the examples represent typical work. The [demo guide](demo.md) shows the current workflow.
 
-## What six products already offer
+## What other products already do
 
-| Product and source | Documented behavior | Implication for InferMizer |
-| --- | --- | --- |
-| [LiteLLM spend tracking](https://docs.litellm.ai/docs/proxy/cost_tracking) and [tag controls](https://docs.litellm.ai/docs/proxy/reject_clientside_metadata_tags) | Tracks spend across keys, users and teams. Administrators can restrict attribution tags to key metadata. | Connect costs to verified team membership. An employee label alone cannot authorize a report. |
-| [Microsoft Foundry model router](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-router-how-it-works#how-a-request-is-routed) | Filters candidates by availability and capabilities such as function calling and structured outputs. Routing modes then trade off quality and cost. | A cheaper model with a high pass rate may still lack a required feature. Check compatibility before ranking savings. |
-| [Amazon Bedrock intelligent prompt routing](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-routing.html) | Uses a fallback model and predicted quality differences within a model family. AWS lists application-specific performance feedback as a limitation under “Considerations and limitations.” | Evaluate actual workload examples alongside both models. Keep the current model as the fallback. |
-| [LiteLLM Lens model optimizations](https://docs.litellm.ai/docs/proxy/lens/model-optimizations) (beta) | Compares a current model with candidates on live traffic, on copies of the last model call, or on a saved dataset. Scores come from user feedback or a judge with a rubric. | Copying traffic and judging it is no longer special. The difference must be the judge that has to pass a check by people before it counts, and the rule that decides. |
-| [LLMShift](https://github.com/DeChuks-hub/llmshift) (open source) | Finds models in code and warns about retirement dates, turns logs into tests, compares several cheaper models, and opens a pull request. | Teams want to start from logs that they already have, without a gateway in the request path. |
-| [LangSmith evaluation types](https://docs.langchain.com/langsmith/evaluation-types) and [experiment comparisons](https://docs.langchain.com/langsmith/compare-experiment-results) | Supports reference checks, pairwise comparisons, and inspection of individual improvements and regressions against a baseline. | The offline report already counts gains, regressions and shared failures. Show them beside each recommendation and let reviewers inspect the cases. |
+Read on the vendors' own pages on 31 December 2026. Most of these pages show no date. "Not mentioned" means that the linked pages say nothing about it. It does not prove that the product cannot do it. No product was tried.
+
+| Product | Tests a cheaper model on | Judge checked by people | Rule for "good enough" | Goes back by itself |
+| --- | --- | --- | --- | --- |
+| [LiteLLM Lens](https://docs.litellm.ai/docs/proxy/lens/model-optimizations) (beta) | Live traffic, copies and saved datasets | Not mentioned | At least 30 scores, and a 95% bound from a normal approximation. Several candidates at once, no correction mentioned | Not mentioned |
+| [Metergraph](https://www.metergraph.dev/docs/guides/langfuse-evals/) | Captured requests, outside the request path | A judge that does not repeat its own earlier scores **cannot pass a model**. A check by people is not mentioned | Your minimum quality and allowed loss. Too few cases stay open | Not mentioned |
+| [Tokenwise](https://tokenwisehq.com/) | Replayed traffic, through a proxy | Not mentioned | Goes back if scores drop by more than 10% | **Yes** |
+| [LLMShift](https://github.com/DeChuks-hub/llmshift) (open source) | Logs and background copies | Reports agreement with about 20 labels | A 95% pass rate by default, with 95% ranges | Not mentioned |
+| [Datadog experiments](https://docs.datadoghq.com/experiments/statistics/analysis_methods/) | Live traffic and datasets | [Supported](https://docs.datadoghq.com/llm_observability/investigate/annotation_queues/), blocking is not mentioned | **Valid at every look** by default, with a [correction for several variants](https://docs.datadoghq.com/experiments/statistics/multiple_testing_correction/) | **Yes**, for [guardrail metrics](https://docs.datadoghq.com/feature_flags/use_cases/progressive_rollouts/) |
+| [Microsoft Foundry](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/evaluate-model-router) | Datasets, against its own router | Advised | Your criteria. Its [toolkit](https://github.com/microsoft-foundry/Model-Router-Auto-Evaluation/blob/main/docs/methodology.md) gives 95% ranges | Not mentioned |
+| [LangSmith](https://docs.langchain.com/langsmith/improve-judge-evaluator-feedback) and [Langfuse](https://langfuse.com/guides/llm-as-a-judge-calibration-skill) | Datasets and recorded runs | Both measure it. Blocking is not mentioned | Your own limits | Not mentioned |
+
+### What this means for InferMizer
+
+- **Not special any more:** copies of real traffic, a judge with a rubric, retirement dates, tests from logs, rollback, and running on your own computer. Several products have each of them.
+- **Also not unique:** a rule that stays valid at every look, with a correction for several candidates. Datadog documents both for its experiments.
+- **Not found elsewhere in this review:** a judge that must first agree with labels from people before its grades can support a switch, together with such a rule and an automatic way back, in one free tool on your own computer. That is a finding of a short review, not a proof.
+- **Where others are ahead:** a choice of model for each single request, prompt changes for the new model, pull requests, budgets for each team, and customers.
 
 ## Proposed future work
 
@@ -46,4 +58,4 @@ Each row lists only what remains to be built.
 
 ## Scope and limits
 
-Reviewed public vendor documentation on 27 and 31 December 2026. The comparison covers routing, cost attribution and evaluation. It does not establish vendor performance, feature exclusivity or achievable savings. The implementation status comes from this repository's code and documentation on the same date. The priorities are design proposals. Before automating any switch, compare the recommendation against independent human review on representative, consented examples.
+Reviewed public vendor documentation on 31 December 2026. The comparison covers routing, cost attribution and evaluation. It does not establish vendor performance, feature exclusivity or achievable savings. The implementation status comes from this repository's code and documentation on the same date. The priorities are design proposals. Before automating any switch, compare the recommendation against independent human review on representative, consented examples.
