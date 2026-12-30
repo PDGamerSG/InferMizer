@@ -107,6 +107,64 @@ The price is more checks for a good model: at 95%, a median of 251 with three ca
 
 This matches the warning in recent work on [choosing a model by its calibration result](https://arxiv.org/abs/2612.25933): a narrow lead on the calibration questions often does not hold.
 
+### Checked by simulation
+
+The numbers above are calculated for candidates that fail independently. Real candidates often fail on the same hard questions. A separate program, [several.js](../evaluation/several.js), simulates that. It has its own random generator and shares only the rule itself. "Shared errors" is the correlation of a hidden difficulty of each question. 0 is independent. "Wrong final choice" takes the cheapest approved candidate. All results are simulated, and each has a sampling error of up to about 0.7 percentage points.
+
+~~~text
+Seed 31122026, 4000 runs, a look after every check from 40 to 500
+                                    Models  Shared  Any wrong approval  Wrong final choice  Good model found
+                                            errors    Full 5%  Split 5%    Full 5%  Split 5%   Full 5%  Split 5%
+All just below 90%                       1       0       3.0%      3.0%       3.0%      3.0%      0.0%      0.0%
+All just below 90%                       3       0       9.8%      3.5%       9.8%      3.5%      0.0%      0.0%
+All just below 90%                       3     0.5       9.3%      3.8%       9.3%      3.8%      0.0%      0.0%
+All just below 90%                       3     0.9       8.6%      3.1%       8.6%      3.1%      0.0%      0.0%
+All just below 90%                       8       0      25.3%      3.1%      25.3%      3.1%      0.0%      0.0%
+All just below 90%                       8     0.5      20.4%      2.5%      20.4%      2.5%      0.0%      0.0%
+All just below 90%                       8     0.9      12.9%      2.2%      12.9%      2.2%      0.0%      0.0%
+All at 88%                               1       0       0.9%      0.9%       0.9%      0.9%      0.0%      0.0%
+All at 88%                               3       0       2.8%      0.9%       2.8%      0.9%      0.0%      0.0%
+All at 88%                               3     0.5       2.9%      0.8%       2.9%      0.8%      0.0%      0.0%
+All at 88%                               3     0.9       2.5%      0.8%       2.5%      0.8%      0.0%      0.0%
+All at 88%                               8       0       7.5%      0.4%       7.5%      0.4%      0.0%      0.0%
+All at 88%                               8     0.5       6.1%      0.3%       6.1%      0.3%      0.0%      0.0%
+All at 88%                               8     0.9       4.2%      0.3%       4.2%      0.3%      0.0%      0.0%
+All at 85%                               1       0       0.2%      0.2%       0.2%      0.2%      0.0%      0.0%
+All at 85%                               3       0       0.5%      0.1%       0.5%      0.1%      0.0%      0.0%
+All at 85%                               3     0.5       0.6%      0.1%       0.6%      0.1%      0.0%      0.0%
+All at 85%                               3     0.9       0.7%      0.1%       0.7%      0.1%      0.0%      0.0%
+All at 85%                               8       0       1.6%      0.1%       1.6%      0.1%      0.0%      0.0%
+All at 85%                               8     0.5       1.1%      0.0%       1.1%      0.0%      0.0%      0.0%
+All at 85%                               8     0.9       1.1%      0.0%       1.1%      0.0%      0.0%      0.0%
+One at 95%, others just below 90%        1       0       0.0%      0.0%       0.0%      0.0%     92.7%     92.7%
+One at 95%, others just below 90%        3       0       6.5%      2.3%       6.5%      2.3%     92.0%     85.2%
+One at 95%, others just below 90%        3     0.5       6.3%      2.6%       6.3%      2.6%     93.1%     86.5%
+One at 95%, others just below 90%        3     0.9       6.6%      2.3%       6.6%      2.3%     92.4%     85.0%
+One at 95%, others just below 90%        8       0      22.6%      2.8%      22.6%      2.8%     92.7%     77.0%
+One at 95%, others just below 90%        8     0.5      18.3%      2.2%      18.3%      2.2%     92.7%     77.8%
+One at 95%, others just below 90%        8     0.9      11.8%      2.0%      11.8%      2.0%     92.7%     77.8%
+All at 95%                               1       0       0.0%      0.0%       0.0%      0.0%     92.7%     92.7%
+All at 95%                               3       0       0.0%      0.0%       0.0%      0.0%    100.0%     99.7%
+All at 95%                               3     0.5       0.0%      0.0%       0.0%      0.0%     99.9%     99.1%
+All at 95%                               3     0.9       0.0%      0.0%       0.0%      0.0%     98.4%     95.7%
+All at 95%                               8       0       0.0%      0.0%       0.0%      0.0%    100.0%    100.0%
+All at 95%                               8     0.5       0.0%      0.0%       0.0%      0.0%    100.0%     99.9%
+All at 95%                               8     0.9       0.0%      0.0%       0.0%      0.0%     99.6%     97.1%
+
+What breaks the guarantee (wrong approvals just below 90%)
+Candidates added one after another: 1 gives 3.3%, 2 gives 4.7%, 3 gives 5.8%, 5 gives 7.2%, 8 gives 8.9%
+Near copies of each question: 1 gives 3.6%, 2 gives 20.1%, 5 gives 54.2%, 10 gives 73.6%
+~~~
+
+- **The correction holds.** With the split, no case is above 5%. The highest is a 3.8% chance of any wrong approval. Without it, eight candidates reach 25.3%.
+- **Shared errors make it stricter than needed.** With strongly shared errors, eight candidates give 2.2%.
+- **The price is missed switches.** With one good candidate among three, the rule finds it within 500 checks in 85.2% of runs instead of 92.0%. Among eight, 77.0% instead of 92.7%.
+
+Two things break the guarantee, and the tools cannot fully prevent them:
+
+- **Adding candidates one after another.** The first candidate was judged when nobody knew of the others. Three in a row give 5.8% and eight give 8.9%. Choose the candidates before you start.
+- **Near copies of a question.** If every question comes twice in slightly different words and both pass or fail together, wrong approvals rise from 3.6% to 20.1%. Five copies give 54.2%. The tools remove only requests that repeat word for word. Take requests at random from different people and days.
+
 ## What parity costs
 
 When both models score 85%, parity approves 36.53% by 500 under independent errors. The fixed InferMizer goal approves 0.18%. When both score 95%, parity approves 81.46%. At either rate, if they pass and fail on **exactly the same questions**, evidence grows much faster.

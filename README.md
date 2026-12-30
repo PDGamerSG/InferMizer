@@ -20,6 +20,20 @@ Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [a
 
 Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 
+## What is measured and what is not
+
+| Claim | Kind | Evidence |
+|---|---|---|
+| A small local model got 44 of 48 tickets right at 93% lower cost, and was rejected for two critical mistakes | **Measured** answers, time and power. The tickets are invented, and the cost of the hosted model is estimated | [Local test](local/README.md#a-real-result) |
+| Replaying 48 recorded requests took 19 seconds and sent nothing twice after a restart | **Measured** on the same local model, with invented requests | [Replay](replay/README.md#a-real-run) |
+| The gateway works with a hosted provider | **Measured** with one provider, Sarvam, on invented tasks | [Gateway guide](gateway/README.md#test-an-indian-language-model) |
+| The approval rule lets a model that is right 88% of the time through in 0.9% of cases | **Calculated**, and checked by simulation | [Benchmark](docs/benchmark.md) |
+| Comparing several candidates stays under 5% wrong approvals | **Calculated** for independent errors, **simulated** for shared ones. The page names two ways that break it | [Benchmark](docs/benchmark.md#choosing-among-several-candidates) |
+| A warning about falling quality comes in 0.21% of runs of a good model | **Simulated** | [Gateway alerts](gateway/README.md#alerts) |
+| Savings in the workspace, on the landing page and in the live demo | **Invented** sample data, except the real test above | [Samples](src/sample.js) |
+| Savings of a real switch in a company | **Not measured yet** | [Roadmap](docs/roadmap.md#not-proven-yet) |
+| Results of the rule on real models | **Not run yet.** The plan was fixed before the data was opened | [Plan](docs/coderoute-plan.md) |
+
 ## From spend to a switch
 
 1. Open a usage CSV in the workspace. The workloads with the most spend and no checks appear under "What to do next".
