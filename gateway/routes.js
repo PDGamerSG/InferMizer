@@ -154,7 +154,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
       safely(persist);
     }
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
-    if (supplied?.blocked > override) return 'Critical failure';
+    // The end of the evidence ends the override too, so an older block applies again.
+    if (supplied?.blocked && (supplied.blocked > override || supplied.epoch > override)) return 'Critical failure';
     if (supplied) checkPrices(supplied);
     const fresh = supplied?.checked !== undefined && !supplied.forgotten;
     // Only the checks already known when the operator gave the reason are covered.
@@ -193,7 +194,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
       const supplied = item?.checked !== undefined && !item.forgotten && !card?.missed ? item : null;
       const costs = card?.measured || card?.repriced || item?.repriced ? card : supplied ?? card;
       return { ...place, status: result, checked: supplied?.checked ?? card?.pairs ?? 0, passed: supplied?.passed ?? card?.passed ?? 0,
-        cost: costs?.cost ?? 0, candidateCost: costs?.candidateCost ?? 0, penalty,
+        cost: costs?.cost, candidateCost: costs?.candidateCost, penalty,
         ...(result === 'More samples needed' && item?.reason && { reason: item.reason }) };
     });
   }
@@ -260,9 +261,12 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
       retire(item, 'Critical failure');
       logCritical(item);
     } else if (repeated) {
-      // A repeat of the current report can raise the penalty, but never refresh its age or change its cost.
+      // A repeat can take away an approval, never grant one or extend its lifetime.
       if (item.forgotten || item.checked !== checked || item.passed !== passed || item.digest !== digest) {
-        refusal = (item.reason ?? 'Evidence already seen') + '. Send different checks';
+        refusal ??= (item.reason ?? 'Evidence already seen') + '. Send different checks';
+        if (status(item) === 'Recommend' && verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend') {
+          retire(item, refusal);
+        }
       }
     } else if (!refusal) {
       if (!item.forgotten && item.checked !== undefined && (passed < item.passed || checked - passed < item.checked - item.passed)) item.starts++;
@@ -284,9 +288,10 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   }
 
   // Keep identities, never prompts. A digest also recognizes a report with edited totals.
-  function remember(item, { checked, passed, digest }) {
+  // Equal counts mean the same checks, unless a new digest and the date of the newest check say otherwise.
+  function remember(item, { checked, passed, digest, newest }) {
     const counts = checked + '/' + passed;
-    const repeated = item.seen.includes(counts) || (digest && item.seen.includes(digest));
+    const repeated = digest && newest ? item.seen.includes(digest) : item.seen.includes(counts) || (digest && item.seen.includes(digest));
     for (const key of [counts, digest]) if (key && !item.seen.includes(key)) item.seen.push(key);
     return repeated;
   }
@@ -295,7 +300,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   function retire(place, reason, failed = false) {
     const item = recordFor(place), card = cards.get(item.task, item.current, item.candidate);
     if (card) remember(item, { checked: card.pairs, passed: card.passed });
-    if (!item.forgotten || card) item.starts = (item.starts ?? 0) + 1;
+    // A failed card is still visible for diagnosis. Charge the next start when it is actually reset.
+    if (!failed && (!item.forgotten || card)) item.starts = Math.max(item.starts ?? 0, card?.starts ?? 0) + 1;
     Object.assign(item, { failed, forgotten: reason, reason, through: [today(), item.through ?? ''].sort().at(-1), sequence: ++sequence, epoch: sequence,
       targets: targets(item.current, item.candidate) });
     cards.reset(item, failed);

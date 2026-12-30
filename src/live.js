@@ -18,7 +18,7 @@ const InferLive = (() => {
     }
     const ready = status === 'Recommend';
     return { evidence, badge: ready ? 'Ready to switch' : status, tone: tones[status] ?? 'not-ready', action: ready ? 'promote' : 'force', button: ready ? 'Start with 10%' : 'Start anyway',
-      note: ready ? 'The lower bound is above 90%.' : 'The gateway refuses this switch unless a person gives a reason. Try it to see the guard.' };
+      note: ready ? 'The lower bound is above 90%.' : item.reason ?? 'The gateway refuses this switch unless a person gives a reason. Try it to see the guard.' };
   }
 
   function speed(stats) {
@@ -47,7 +47,7 @@ const InferLive = (() => {
   function tryPolicy(tasks, limits) {
     const rows = tasks.map(item => {
       const row = { ...item, critical: item.critical ?? 0 };
-      return { task: item.task, now: engine.verdict(row), then: engine.verdict(row, limits) };
+      return { task: item.task, now: item.status ?? engine.verdict(row), then: engine.verdict(row, limits) };
     });
     return { rows, changed: rows.filter(row => row.now !== row.then).length, ready: rows.filter(row => row.then === 'Recommend').length };
   }

@@ -80,7 +80,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     reprice(card);
     if (pair.messages) {
       const print = fingerprint(pair.messages, limits.copies);
-      if (seen.includes(print)) { card.repeated++; return; }
+      if (seen.includes(print)) { card.repeated++; return false; }
       seen.push(print);
       if (seen.length > remembered) seen.shift();
     }
@@ -102,6 +102,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
       day.candidateCost += pair.candidate.costMicros;
     }
     for (const old of Object.keys(days).sort().slice(0, -keep)) delete days[old];
+    return true;
   }
 
   // Several candidates for one task have several chances of a wrong approval. Files from before

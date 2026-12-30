@@ -61,7 +61,7 @@ function readTags(headers) {
 }
 
 // `onPair` receives every compared pair, for a program that runs the gateway inside itself.
-function createGateway(config, secrets, { random, now, onPair } = {}) {
+function createGateway(config, secrets, { random, now, onPair, gradePair } = {}) {
   const file = name => path.join(config.dataDir, name);
   const timeout = config.timeoutSeconds * 1000;
   fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
@@ -121,15 +121,19 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   const timer = setInterval(maintain, 1000);
   timer.unref();
   const copies = shadow({ settings: config.shadow, recheck: config.rollout.recheck, hopeless: cards.hopeless, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
-    onPair(pair, called, stamp) {
+    async onPair(pair, called, stamp) {
       if (!live.accepts(pair, stamp)) return;
       note(called, pair[called === pair.candidateModel ? 'candidate' : 'current'].version);
       // One half can be older than a change of its model. Such a pair compares nothing that exists.
       if (!served.current(pair.currentModel, pair.current.version) || !served.current(pair.candidateModel, pair.candidate.version)) return;
-      cards.add(pair);
+      if (gradePair) {
+        pair = await gradePair(pair);
+        if (!live.accepts(pair, stamp)) return;
+      }
+      const counted = cards.add(pair);
       changed.add('scorecards.json');
       quietly(() => live.compared(pair));
-      onPair?.(pair);
+      onPair?.(pair, counted);
       if (config.shadow.storeAnswers) quietly(() => track('pairs.jsonl', () => addPair(pair)));
     } });
 

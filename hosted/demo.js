@@ -10,30 +10,42 @@ const { configure } = require('../gateway/config');
 const { createGateway } = require('../gateway');
 const { mockProvider } = require('../gateway/mock');
 const { grade } = require('../judge/run');
-const judge = require('../src/judge');
 const { decide } = require('../src/compare');
-const { verdict, lowerBound } = require('../src/engine');
+const { lowerBound } = require('../src/engine');
 const { summarize } = require('../src/performance');
 
 const names = ['Asha', 'Rohan', 'Meera', 'Kabir', 'Leela', 'Nikhil', 'Farah', 'Dev', 'Tara', 'Omar'];
-const queues = { billing: 'I was charged twice this month.', access: 'My login code never arrives.', bug: 'The export button does nothing.' };
+const issues = [
+  ['billing', 'My card was charged twice.'], ['access', 'My login code never arrives.'], ['bug', 'The export button does nothing.'],
+  ['billing', 'The invoice misses our discount.'], ['access', 'My invitation has expired.'], ['bug', 'The screen freezes when I paste a table.'],
+  ['billing', 'I still pay for a cancelled plan.'], ['access', 'I lost my security key.'], ['bug', 'The search shows deleted files.'],
+  ['billing', 'The receipt shows the wrong tax.'], ['access', 'I cannot reset my password.'], ['bug', 'My drafts disappear on refresh.'],
+  ['billing', 'Where is my credit note?'], ['access', 'My new account is locked.'], ['bug', 'Printing cuts off the last row.']
+];
+const products = ['calendar', 'help desk', 'dashboard', 'team chat', 'file store', 'planner', 'mailbox', 'address book', 'timesheet', 'wiki'];
+const reasons = ['late delivery', 'duplicate order', 'damaged package', 'missing part', 'wrong size', 'wrong colour', 'faulty switch', 'missing parcel', 'warranty claim', 'cancelled booking'];
+const goods = ['lamp', 'chair', 'desk', 'rug', 'shelf', 'mirror', 'stool', 'bench', 'clock', 'vase', 'fan', 'cabinet'];
 const between = (low, high) => low + Math.random() * (high - low);
-const pick = list => list[Math.floor(Math.random() * list.length)];
 
-// `slips` is how often the invented smaller model makes a mistake.
+// Vary what happened, not just ticket numbers. Each task has its own sequence.
 const tasks = {
-  'Ticket routing': { slips: 0.004, make() {
-    const ticket = 10000 + Math.floor(Math.random() * 90000), queue = pick(Object.keys(queues));
-    return { prompt: 'Name the queue for ticket ' + ticket + ' as JSON: ' + queues[queue], right: JSON.stringify({ queue }), wrong: 'This ticket belongs to ' + queue + '.' };
+  'Ticket routing': { slips: 0.004, make(i) {
+    const [queue, problem] = issues[i % issues.length], product = products[Math.floor(i / issues.length) % products.length];
+    const name = names[Math.floor(i / (products.length * issues.length)) % names.length];
+    return { prompt: `Name the queue for ticket ${10000 + i} as JSON. ${name} about the ${product}: ${problem}`,
+      right: JSON.stringify({ queue }), wrong: 'This ticket belongs to ' + queue + '.' };
   } },
-  'Refund records': { slips: 0.3, make() {
-    const amount = 10 + Math.floor(Math.random() * 90), order = 5000 + Math.floor(Math.random() * 900);
-    return { prompt: `Extract order, amount and approval as JSON: "Order ${order}, refund $${amount}, approved."`,
+  'Refund records': { slips: 0.3, make(i) {
+    const amount = 10 + i % 90, order = 5000 + i;
+    const customer = names[Math.floor(i / (goods.length * reasons.length)) % names.length];
+    const note = customer + ', ' + goods[i % goods.length] + ', ' + reasons[Math.floor(i / goods.length) % reasons.length];
+    return { prompt: `Extract order, amount and approval as JSON: "Order ${order}, ${note}, refund $${amount}, approved."`,
       right: JSON.stringify({ order, amount, approved: true }), wrong: JSON.stringify({ order, amount }) };
   } },
-  'Customer replies': { slips: 0.01, written: true, make() {
-    const name = pick(names), amount = 10 + Math.floor(Math.random() * 90), order = 5000 + Math.floor(Math.random() * 5000);
-    return { prompt: `Write a short reply to ${name} about order ${order}. We refunded $${amount} today.`,
+  'Customer replies': { slips: 0.01, written: true, make(i) {
+    const name = names[i % names.length], amount = 10 + i % 90, order = 5000 + i;
+    const item = goods[Math.floor(i / names.length) % goods.length], reason = reasons[Math.floor(i / (names.length * goods.length)) % reasons.length];
+    return { prompt: `Write a short reply to ${name} about order ${order} for a ${item}. Reason: ${reason}. We refunded $${amount} today.`,
       right: `Hi ${name},\n\nWe refunded $${amount} today. Please reply to this email if the money does not arrive.`,
       small: `Hello ${name}, your refund of $${amount} went out today.`, wrong: `Hello ${name}, your refund went out today.` };
   } }
@@ -43,12 +55,12 @@ const limits = { incident: 3 * 60e3, route: 30 * 60e3, watching: 20e3, pairs: 20
 
 async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   let incident = 0, watched = 0, closed = false, copying = true;
-  const waiting = new Map(), grading = new Set(), sending = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
+  const waiting = new Map(), sent = new Map(), sending = new Set(), recent = [], results = new Map(Object.keys(tasks).map(task => [task, []]));
 
   const provider = await mockProvider(({ model, messages }) => {
     const small = model === 'demo-small', item = waiting.get(messages[0].content);
     if (small && incident > now()) return { status: 503, delay: 20 };
-    const slip = small && Math.random() < tasks[item.task].slips;
+    const slip = small && item.slip;
     const text = slip ? item.wrong : small ? item.small ?? item.right : item.right;
     return { text, delay: small ? between(30, 90) : between(90, 260), usage: { prompt_tokens: 60 + Math.ceil(item.prompt.length / 4), completion_tokens: Math.ceil(text.length / 4) } };
   });
@@ -67,7 +79,21 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
     // Enough workers for the first batches, or a slow computer would drop copies.
     shadow: { sample: 1, candidates: { large: ['small'] }, workers: 24, dailyCapUsd: 1000 },
     rollout: { requests: 25, stepSeconds: 5, latencyRatio: 1.5, split: 'random' } });
-  const gateway = createGateway(config, secrets, { onPair: pair => { const work = receive(pair).catch(error => log(error.message)).finally(() => grading.delete(work)); grading.add(work); } });
+  const gateway = createGateway(config, secrets, { now,
+    async gradePair(pair) {
+      if (!tasks[pair.task].written) return pair;
+      let graded;
+      await grade([pair], ask, { model: 'sample-judge', parallel: 1, save: result => { graded = result; } });
+      return graded ?? pair;
+    },
+    onPair(pair, counted) {
+      recent.push(pair);
+      if (recent.length > limits.pairs) recent.shift();
+      if (!counted) return;
+      const list = results.get(pair.task);
+      list.push(decide(pair).outcome === 'pass');
+      if (list.length > limits.window) list.shift();
+    } });
   const port = await gateway.listen(), base = 'http://127.0.0.1:' + port;
 
   async function call(url, token, body, headers = {}) {
@@ -78,21 +104,6 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   const admin = (route, body) => call('/api/' + route, secrets.admin, body);
   const route = task => ({ task, current: 'large', candidate: 'small' });
 
-  async function receive(pair) {
-    let graded = pair;
-    if (tasks[pair.task].written) await grade([pair], ask, { model: 'sample-judge', parallel: 1, save: result => { graded = result; } });
-    recent.push(graded);
-    if (recent.length > limits.pairs) recent.shift();
-    const { outcome } = decide(graded), list = results.get(pair.task);
-    // An answer without a grade never helps the smaller model. The gateway counts it in the same way.
-    list.push({ pass: outcome === 'pass', cost: pair.current.costMicros ?? 0, candidateCost: pair.candidate.costMicros ?? 0 });
-    if (list.length > limits.window) list.shift();
-    if (tasks[pair.task].written) await admin('evidence', { ...route(pair.task), ...totals(list), critical: 0 });
-  }
-
-  const totals = list => ({ checked: list.length, passed: list.filter(item => item.pass).length,
-    cost: list.reduce((sum, item) => sum + item.cost, 0), candidateCost: list.reduce((sum, item) => sum + item.candidateCost, 0) });
-
   function send(task) {
     if (sending.size >= 80) return Promise.resolve();
     const work = request(task).finally(() => sending.delete(work));
@@ -100,8 +111,10 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
     return work;
   }
   async function request(task) {
-    const item = { task, ...tasks[task].make() };
-    // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
+    const i = sent.get(task) ?? 0, { make, slips } = tasks[task];
+    sent.set(task, i + 1);
+    const item = { task, ...make(i), slip: Math.floor((i + 1) * slips) > Math.floor(i * slips) };
+    // The incident tests live traffic. Resume copies only after repair.
     config.shadow.sample = copying && incident <= now() ? 1 : 0;
     // Several requests can share a text, and then they also share the right answer.
     waiting.set(item.prompt, item);
@@ -122,12 +135,12 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   const timer = setInterval(() => tick().catch(report), 600);
   timer.unref();
 
-  function trend(list) {
+  function trend(list, penalty) {
     const step = Math.max(1, Math.ceil(list.length / 60)), points = [];
     let passed = 0;
     list.forEach((item, i) => {
-      passed += item.pass;
-      if ((i + 1) % step === 0 || i === list.length - 1) points.push([i + 1, passed / (i + 1), lowerBound(passed, i + 1)]);
+      passed += item;
+      if ((i + 1) % step === 0 || i === list.length - 1) points.push([i + 1, passed / (i + 1), lowerBound(passed, i + 1, penalty)]);
     });
     return points;
   }
@@ -139,8 +152,11 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
     return { now: now(), requests: status.requests, failed: status.failed, fallbacks: status.fallbacks, compared: status.shadow.completed,
       spentMicros: status.budget.spentMicros, incident: Math.max(0, incident - now()),
       tasks: Object.entries(tasks).map(([task, { written = false }]) => {
-        const list = results.get(task), total = totals(list), live = status.routes.find(item => item.task === task);
-        return { task, written, ...total, status: verdict({ ...total, critical: 0 }), bound: lowerBound(total.passed, total.checked), trend: trend(list), speed: speed.get(task) ?? null,
+        const live = status.routes.find(item => item.task === task);
+        const total = status.decisions.find(item => item.task === task) ??
+          { checked: 0, passed: 0, cost: 0, candidateCost: 0, status: 'More samples needed' };
+        const list = total.checked ? results.get(task).slice(-total.checked) : [];
+        return { task, written, ...total, bound: lowerBound(total.passed, total.checked, total.penalty), trend: trend(list, total.penalty), speed: speed.get(task) ?? null,
           route: live ? { share: live.share, state: live.state, note: live.note ?? 'Waiting for the first requests.', live: live.live } : null };
       }),
       log: rollouts.slice(-30).reverse().map(({ at, action, task, by, reason, evidence, override, share }) => ({ at, action, task, by, reason: override ?? reason ?? evidence, share })) };
@@ -168,7 +184,6 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   // The first visitor sees evidence at once.
   for (let sent = 0; sent < warm; sent += 10) await Promise.all(Object.keys(tasks).flatMap(task => Array.from({ length: 10 }, () => send(task))));
   await gateway.settled();
-  await Promise.all(grading);
 
   return { ports: { gateway: port, provider: Number(new URL(provider.url).port) }, state, act, tick, pairs: () => recent, async close() {
     closed = true;

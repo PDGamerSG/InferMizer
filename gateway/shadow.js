@@ -86,7 +86,7 @@ function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout
     if (!trial.error && empty(trial) && !empty(current)) trial.error = 'Empty answer';
     else if (trial.cut) trial.error = 'Cut off at the token limit';
     counts.completed++;
-    onPair({ id: randomUUID(), date: now().toISOString().slice(0, 10), ...tags, currentModel: model, candidateModel: candidate,
+    await onPair({ id: randomUUID(), date: now().toISOString().slice(0, 10), ...tags, currentModel: model, candidateModel: candidate,
       messages: transcript(request.messages), current, candidate: trial }, target.name, stamp);
   }
 
