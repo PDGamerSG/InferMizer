@@ -38,6 +38,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   }
   // Orders evidence and overrides. A clock can move back, or give two events the same time.
   let sequence = Math.max(0, ...[...evidence.values(), ...active.values()].flatMap(item => [item.sequence ?? 0, item.blocked ?? 0, item.override ?? 0]));
+  // A startup reset must never outrank a block that reached only the log.
+  const savedSequence = sequence;
   for (const item of evidence.values()) if (item.critical && !item.blocked) item.blocked = item.sequence = ++sequence;
   for (const item of evidence.values()) {
     // Import the current batch and the one discarded batch remembered by older files.
@@ -83,7 +85,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     }
     for (const [key, entry] of last) {
       const item = evidence.get(key);
-      if (entry.sequence <= (item?.sequence ?? 0)) continue;
+      if (entry.sequence <= Math.min(savedSequence, item?.sequence ?? 0)) continue;
       const { task, current, candidate, since, starts, compared } = entry;
       evidence.set(key, { task, current, candidate, since, starts, compared, sequence: entry.sequence,
         seen: [...(entry.seen ?? item?.seen ?? [])], epoch: entry.sequence, through: entry.at.slice(0, 10), prices: prices(models, current, candidate),
