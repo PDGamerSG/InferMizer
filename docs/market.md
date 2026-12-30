@@ -45,6 +45,22 @@ Read on the vendors' own pages on 31 December 2026. Most of these pages show no 
 - **Not found elsewhere in this review:** a judge that must first agree with labels from people before its grades can support a switch, together with such a rule and an automatic way back, in one free tool on your own computer. That is a finding of a short review, not a proof.
 - **Where others are ahead:** a choice of model for each single request, prompt changes for the new model, pull requests, budgets for each team, and customers.
 
+## What teams needed when they changed a model
+
+From 21 public reports of September to December 2026: issues, pull requests, forum posts and one long team report. Many are from single developers, so the counts show what is common in public reports and not in companies. No report describes an auditor.
+
+| Need | Reports | InferMizer |
+| --- | --- | --- |
+| Show on own tasks that the new model is as good | 10 | Comparison on copies or logs, and the approval rule. For text only |
+| Learn which requests the new model refuses | 9 | [Preflight](../replay/README.md#check-the-new-model-first) |
+| Move before a model ends | 9 | Warnings in the workspace and the gateway |
+| See the real cost after the change | 8 | Measured cost, with failed answers and thinking |
+| Know which model answered each call | 5 | Partly. The gateway notices a new model behind a name. It keeps no list of calls |
+| Test images and audio | 5 | Not possible. The replay skips such requests and says so |
+| Catch empty and cut answers | 4 | They count as failures |
+
+Some of the reports: [AutoGPT](https://github.com/Significant-Gravitas/AutoGPT/pull/17581) (30 November), [mundi.ai](https://github.com/BuntingLabs/mundi.ai/issues/31) (3 October), [mem0](https://github.com/mem0ai/mem0/issues/7417) (23 September), [Learning Commons](https://github.com/learning-commons-org/evaluators/pull/421) (3 November), [masterytv](https://github.com/masterytv/masterytv/pull/68) (21 December).
+
 ## Proposed future work
 
 Each row lists only what remains to be built.

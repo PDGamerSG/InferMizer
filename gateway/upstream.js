@@ -24,7 +24,7 @@ function flatten(content) {
 
 // Collects one answer from a whole reply or from the parts of a stream.
 function collector() {
-  let text = '', usage, version, finished = false, size = 0;
+  let text = '', usage, version, finished = false, cut = false, size = 0;
   const tools = new Map();
   return {
     add(data) {
@@ -34,6 +34,7 @@ function collector() {
       const choice = data?.choices?.find(item => (item.index ?? 0) === 0);
       if (!choice) return;
       if (choice.finish_reason) finished = true;
+      if (choice.finish_reason === 'length') cut = true;
       const part = choice.message ?? choice.delta ?? {};
       if (size > limits.collected) return;
       const added = flatten(part.content) || (typeof part.refusal === 'string' ? part.refusal : '');
@@ -56,7 +57,7 @@ function collector() {
       return { text, ...(tools.size && { tools: [...tools.values()] }),
         input: count(usage?.prompt_tokens), output: count(usage?.completion_tokens), cached,
         // Part of `output`: tokens that the user pays for and never sees.
-        ...(thinking && { thinking }), ...(version && { version }) };
+        ...(thinking && { thinking }), ...(version && { version }), ...(cut && { cut }) };
     }
   };
 }
@@ -99,10 +100,18 @@ function eventData(frame) {
 }
 
 /** The request as this model receives it. Newer models accept only one of the two length limits, so a configured one replaces both. */
-function prepare({ settings = {}, upstream }, body) {
+function prepare({ settings = {}, upstream, drop = [], limitField }, body) {
   const sent = { ...body, ...settings, model: upstream };
+  // Some models refuse a setting that others need. It is left out, and the checks judge the result.
+  for (const name of drop) delete sent[name];
   if (settings.max_tokens !== undefined && settings.max_completion_tokens === undefined) delete sent.max_completion_tokens;
   if (settings.max_completion_tokens !== undefined && settings.max_tokens === undefined) delete sent.max_tokens;
+  if (limitField) {
+    const limit = sent[limitField] ?? sent.max_completion_tokens ?? sent.max_tokens;
+    delete sent.max_tokens;
+    delete sent.max_completion_tokens;
+    if (limit !== undefined) sent[limitField] = limit;
+  }
   return sent;
 }
 

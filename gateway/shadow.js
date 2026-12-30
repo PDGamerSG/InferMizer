@@ -67,6 +67,7 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
       result = reply.result();
       spent = result.costMicros;
       if (!back && empty(result) && !empty(answer)) result.error = 'Empty answer';
+      else if (!back && result.cut && !answer.cut) result.error = 'Cut off at the token limit';
     } catch (error) {
       if (stop.signal.aborted) return; // Says nothing about the candidate.
       // A refused call is free. After a timeout the provider may still charge for the work.

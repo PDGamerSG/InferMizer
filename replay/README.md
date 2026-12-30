@@ -22,6 +22,20 @@ node replay/run.js --traces local-data/logs.jsonl --config local-data/gateway.js
 
 Only localhost, 127.0.0.1 and ::1 work by default. Add `--allow-remote` only if you may share the requests with **all** listed hosts. Providers receive the conversation, tool definitions and generation settings. They do not receive the recorded answer, person or tracing metadata. A conversation may itself name people or contain earlier answers.
 
+## Check the new model first
+
+A new model can refuse what the old one accepted. In reports from September to December 2026, this was the most common surprise after a switch: a refused `temperature` ([1](https://github.com/mem0ai/mem0/issues/7417), [2](https://github.com/AtomicBot-ai/atomic-agent/issues/1554)), a refused `max_tokens` ([3](https://github.com/Significant-Gravitas/AutoGPT/pull/17581), [4](https://github.com/masterytv/masterytv/pull/68)), or [16 of 40 empty answers](https://github.com/BuntingLabs/mundi.ai/issues/31) because the model used the token limit to think.
+
+```sh
+node replay/run.js --traces local-data/logs.jsonl --config local-data/gateway.json --task-from metadata.task --candidates small --preflight
+```
+
+The preflight sorts all usable requests by kind: settings, tools, format and turns. It sends up to 3 examples of each kind to each candidate and compares nothing. It names each kind that is refused, comes back empty or stops at the token limit, with the provider's own words. If those words repeat your request, they stay hidden. The command fails until every kind works, so a script can stop there.
+
+Two settings in the [gateway config](../gateway/README.md) solve most refusals: `drop` leaves out a setting, and `limitField` renames the token limit. The answers change with them, so compare the answers afterwards.
+
+A few examples can miss a rare problem. During the comparison, an empty or cut answer counts as a failure.
+
 ## Read the logs
 
 Replay detects each record. Use `--format` to choose a reader. The [samples](samples/) show the same invented call in each format. Use one JSON object per line, a JSON array or a JSON export. Keep the file small enough to fit in memory.

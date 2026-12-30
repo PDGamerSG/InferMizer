@@ -39,6 +39,8 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 | `timeoutSeconds` | 120 | Longest wait for a whole reply, for the first part of a stream, and between its parts. Comments that only keep a connection open do not count. |
 | `providers.*.streamUsage` | true | Ask for token counts on labelled streams. Turn it off if the provider rejects `stream_options`. |
 | `models.*.settings` | none | Fixed `reasoning_effort`, `temperature`, `max_tokens` or `max_completion_tokens` for this model. A length limit here replaces both forms in the request. |
+| `models.*.drop` | none | Settings that this model refuses, such as `["temperature"]`. They are left out of every request to it. Tools and formats cannot be left out. |
+| `models.*.limitField` | none | `max_tokens` or `max_completion_tokens`, if this model accepts only one of the two names |
 | `models.*.price.attachment` | none | Highest cost of one image, audio clip or file. Without it, requests with attachments are not copied. |
 | `shadow.sample` | 0.1 | Share of labelled requests to copy |
 | `shadow.candidates` | none | Models to compare with each current model |
