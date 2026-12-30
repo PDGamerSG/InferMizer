@@ -98,7 +98,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       const total = async () => { const r = await team.recommendations(); return [r.cost, r.requests, r.workloads.length]; };
       await team.importCSV(text);
       const before = await total();
-      assert.deepEqual(await team.importCSV(text), { rows: 2, changed: 0, skipped: 0, repeated: true });
+      assert.deepEqual(await team.importCSV(text), { rows: 2, changed: 0, skipped: 0, checksKept: 0, repeated: true });
       assert.equal((await team.importCSV(text + '\n')).changed, 0); // Another file with the same values.
       assert.deepEqual(await total(), before);
       assert.equal((await team.importCSV(csv([row({ cost: 5000000 })]))).changed, 1);
@@ -193,8 +193,26 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
     await t.test('retention removes old usage and idle people', async () => {
       const team = await tenant('retention'), today = new Date().toISOString().slice(0, 10);
       await team.importCSV(csv([row({ date: '2020-01-01' }), row({ date: '2020-01-01', employee: 'Omar' }), row({ date: today })]));
-      assert.deepEqual(await team.retain(30), { rows: 2, people: 1, gateway: 0 });
+      assert.deepEqual(await team.retain(30), { rows: 2, people: 1, gateway: 0, critical: 0 });
       assert.equal((await team.recommendations()).requests, 100);
+      await team.importCSV(csv([row({ date: '2020-01-01', passed: 90, critical: 3 })]));
+      assert.equal((await team.retain(30)).critical, 3);
+    });
+
+    await t.test('an import does not remove checks or critical failures by accident', async () => {
+      const team = await tenant('checks kept'), first = async () => (await team.recommendations()).workloads.find(item => item.candidate === 'Small');
+      await team.importCSV(csv([row({ passed: 90, critical: 2 }), row({ date: '2026-12-02' })]));
+      const bare = { checked: 0, passed: 0, critical: 0 };
+      assert.equal((await team.importCSV(csv([row({ ...bare, cost: 7000000 })]))).checksKept, 1);
+      const item = await first();
+      assert.deepEqual([item.cost, item.checked, item.passed, item.critical, item.status], [16000000, 200, 190, 2, 'Critical failure']);
+      await assert.rejects(team.importCSV(csv([row({ ...bare, requests: 50 })])), /fewer requests than the stored checks/);
+      const fixed = csv([row({ passed: 100 })]), other = csv([row({ candidate: 'Tiny' })]);
+      for (const text of [fixed, other]) await assert.rejects(team.importCSV(text), /remove stored critical failures: 2026-12-01 Reply/);
+      assert.equal((await first()).critical, 2);
+      await team.importCSV(fixed, { replaceCritical: true });
+      assert.equal((await first()).critical, 0);
+      await team.importCSV(other);
     });
 
     await t.test('results of a real gateway are saved once and give the same figures', async () => {
@@ -321,7 +339,7 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
         assert.ok(!JSON.stringify(found).includes(erased.pseudonym), table);
       }
       assert.equal((await query(adminUrl, 'SELECT 1 FROM decisions WHERE tenant_id = $1', [team.tenant])).length, 0);
-      assert.deepEqual(await team.importCSV(csv(rows)), { rows: 5, changed: 0, skipped: 1, repeated: true });
+      assert.deepEqual(await team.importCSV(csv(rows)), { rows: 5, changed: 0, skipped: 1, checksKept: 0, repeated: true });
       assert.equal((await team.importCSV(csv(rows) + '\n')).skipped, 1);
       assert.equal((await team.recommendations()).workloads.length, 5);
       await sync(team, graph, { all: true });

@@ -18,7 +18,7 @@ Setup, with DATABASE_ADMIN_URL and DATABASE_URL:
   invite --user USER                        Print a private link. Signs out the devices of this member
 
 Daily work, with DATABASE_URL:
-  import FILE                               Import a usage CSV
+  import FILE [--replace-critical]          Import a usage CSV. The option allows it to remove critical failures
   recommendations [--days N]                Show the dashboard's results
   decide WORKLOAD ACTION [--reason TEXT]    Record keep, test, move or "roll back"
   erase PERSON                              Delete one person's data
@@ -51,7 +51,7 @@ const usd = micros => '$' + (micros / 1e6).toFixed(2);
 
 async function main(args) {
   const { values: options, positionals: [command, ...rest] } = parseArgs({ args, allowPositionals: true, options: {
-    help: { type: 'boolean' }, json: { type: 'boolean' }, ...Object.fromEntries(['tenant', 'as', 'name', 'owner', 'user', 'role', 'days', 'reason', 'source'].map(name => [name, { type: 'string' }])) } });
+    help: { type: 'boolean' }, json: { type: 'boolean' }, 'replace-critical': { type: 'boolean' }, ...Object.fromEntries(['tenant', 'as', 'name', 'owner', 'user', 'role', 'days', 'reason', 'source'].map(name => [name, { type: 'string' }])) } });
   if (options.help || !command) return void process.stdout.write(help);
   const show = (value, text) => console.log(options.json ? JSON.stringify(value, null, 2) : text);
   const days = options.days === undefined ? undefined : Number(options.days);
@@ -97,8 +97,9 @@ async function main(args) {
     };
 
     if (command === 'import') {
-      const result = await team.importCSV(fs.readFileSync(rest[0] ?? '', 'utf8'));
-      show(result, result.rows + ' rows read, ' + result.changed + ' changed' + (result.skipped ? ', ' + result.skipped + ' skipped for erased people' : ''));
+      const result = await team.importCSV(fs.readFileSync(rest[0] ?? '', 'utf8'), { replaceCritical: options['replace-critical'] });
+      show(result, result.rows + ' rows read, ' + result.changed + ' changed' + (result.skipped ? ', ' + result.skipped + ' skipped for erased people' : '')
+        + (result.checksKept ? '. ' + result.checksKept + ' rows had no checks, so the stored checks stay' : ''));
       return await follow();
     }
     if (command === 'recommendations') {
@@ -118,7 +119,8 @@ async function main(args) {
     }
     if (command === 'retain') {
       const result = await team.retain(days);
-      show(result, result.rows + ' rows, ' + result.people + ' people and ' + result.gateway + ' days of gateway counts deleted');
+      show(result, result.rows + ' rows, ' + result.people + ' people and ' + result.gateway + ' days of gateway counts deleted'
+        + (result.critical ? '. ' + result.critical + ' critical failures are gone with them, so check those models again before a move' : ''));
       return await follow();
     }
     const results = gatewayResults(team);
