@@ -104,6 +104,7 @@ const InferEngine = (() => {
     if (row.unmatched) return result('Critical failure', 'unmatched');
     if (ending?.candidate?.urgent) return result('Model ending', 'ending');
     if (weak) return result('Below quality target', 'person');
+    if (row.noGrades) return result('Judge not checked', 'judge');
     if (row.unknownCost) return result('Cost unknown', 'cost');
     if (price) return result('No savings', cost ? 'price' : 'free');
     if (checked >= limits.minimum && retry >= 0) return result('No savings', 'retry');
@@ -169,6 +170,14 @@ const InferEngine = (() => {
   }
 
   const bySavings = (a, b) => b.savings - a.savings || b.cost - a.cost;
+
+  // A script is a diagnostic subgroup, independent of cost.
+  function quality(row, limits, compared) {
+    const { low, high } = sequence(row.passed, row.checked, 0.05 / compared);
+    const state = row.critical || high < limits.threshold ? 'failing'
+      : row.checked >= limits.minimum && low >= limits.threshold ? 'supported' : 'unproven';
+    return { bound: low, state };
+  }
 
   function accumulate(map, id, info, row) {
     if (!map.has(id)) map.set(id, { ...info, requests: 0, cost: 0, savings: 0 });
@@ -261,6 +270,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, decide, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

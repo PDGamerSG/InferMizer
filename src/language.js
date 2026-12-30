@@ -47,10 +47,8 @@ const InferLanguage = (() => {
       candidates.set(key, (candidates.get(key) ?? new Set()).add(candidate));
     }
     return [...groups.values()].map(group => {
-      const { low, high } = engine.sequence(group.passed, group.checked, 0.05 / candidates.get(JSON.stringify([group.task, group.current])).size);
-      const state = group.critical || high < limits.threshold ? 'failing'
-        : group.checked >= limits.minimum && low >= limits.threshold ? 'supported' : 'unproven';
-      return { ...group, bound: low, state };
+      const compared = candidates.get(JSON.stringify([group.task, group.current])).size;
+      return { ...group, ...engine.quality(group, limits, compared) };
     });
   }
   return { script, requestScript, byScript };

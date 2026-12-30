@@ -85,9 +85,9 @@
 
     <section aria-labelledby="resultTitle">
       <h2 class="heading" id="resultTitle">What the grades support</h2>
-      <p class="note">The table counts answers you labelled or a fixed rule decided. The last column estimates how far your labels support the full set. Until it reaches 90%, only your labels and fixed rules count as checks, along with critical failures. If a judge has not passed its checks, only critical failures you confirmed are exported for those tasks.</p>
+      <p class="note">The table shows the task decision for each candidate. Near copies supply one independent check or label. The label estimate estimates how far your labels support the full set. Until it reaches 90%, only your labels and fixed rules count as checks, along with critical failures. If a judge has not passed its checks, critical failures still count.</p>
       <div class="panel soft scroll" id="resultTable" tabindex="0" role="region" aria-labelledby="resultTitle" hidden><table>
-        <thead><tr><th scope="col">Task</th><th scope="col">Passed</th><th scope="col">Critical</th><th scope="col">Lowest pass rate supported</th><th scope="col">Supported by your labels</th></tr></thead>
+        <thead><tr><th scope="col">Task</th><th scope="col">Passed</th><th scope="col">Critical</th><th scope="col">Lowest pass rate supported</th><th scope="col">Supported by your labels</th><th scope="col">Decision</th></tr></thead>
         <tbody id="results"></tbody>
       </table></div>
       <p class="note" id="legacy" role="status" hidden></p>

@@ -109,17 +109,18 @@
 
     // Even a total can give away the verdict when the task has only one pair.
     const counts = new Map(report.reports.flatMap(r => r.tasks.map(task => [task, r.people?.labels])));
-    const tasks = new Map(), support = InferJudge.support(pairs, labels);
-    const visible = pairs.filter(p => counts.get(p.task) !== undefined && (!p.judge || byId.has(p.id)));
-    for (const row of InferCompare.tally(InferJudge.applyLabels(visible, labels))) {
-      const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0 };
-      for (const key of Object.keys(total)) total[key] += row[key];
-      tasks.set(row.task, total);
-    }
-    $('resultTable').hidden = !tasks.size;
-    $('results').replaceChildren(...[...tasks].map(([task, t]) => make('tr', {}, make('th', { scope: 'row' }, task), make('td', {}, t.passed + ' of ' + t.checked),
-      make('td', {}, t.critical), make('td', {}, percent(InferEngine.lowerBound(t.passed, t.checked), 1)),
-      make('td', {}, counts.get(task) < need ? 'Needs ' + plural(need - counts.get(task), 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
+    const support = InferJudge.support(pairs, labels);
+    const visible = pairs.filter(pair => !pair.judge || counts.get(pair.task) > 0 || byId.has(pair.id));
+    const { decisions } = InferJudge.assess(visible, labels);
+    $('resultTable').hidden = !decisions.length;
+    $('results').replaceChildren(...decisions.map(item => {
+      const count = counts.get(item.task) ?? 0;
+      const estimate = support.find(row => row.task === item.task && row.current === item.current && row.candidate === item.candidate);
+      return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, item.passed + ' of ' + item.checked),
+        make('td', {}, item.critical), make('td', {}, percent(item.bound, 1)),
+        make('td', {}, !estimate?.judged ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more label') : percent(estimate.low, 1)),
+        make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : '')));
+    }));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
       ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for critical failures. Check each rubric above.' : '';
     const legacy = labels.filter(label => !label.hash).length;
