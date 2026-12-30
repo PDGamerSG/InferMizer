@@ -59,6 +59,7 @@ const messages = {
   'no saving': 'This switch saves no money at current costs, so check prices and consider rolling back.',
   'price ends': 'The listed price ends soon or has ended, so check the offer and update the config.',
   'model ends': 'The vendor stops or replaces this model, so test another one before the last day.',
+  'model changed': 'The provider now answers with another model under this name, so its checks started again. Review its answers before you rely on it.',
   'budget used': 'The daily cap stopped paid copies, so check the budget or wait for the next UTC day.',
   'cannot write': 'The gateway could not save its files, so check disk space and folder permissions.'
 };
@@ -66,6 +67,7 @@ const messages = {
 // Never copy a route, evidence, exception or rollout explanation into an alert.
 function details(kind, item) {
   if (kind === 'price ends' || kind === 'model ends') return { model: item.model, until: item.until };
+  if (kind === 'model changed') return { model: item.model, from: item.from, to: item.to };
   if (kind === 'budget used') return { day: item.day, capMicros: item.capMicros };
   if (kind === 'cannot write') return {};
   return { task: item.task, current: item.current, candidate: item.candidate };
@@ -73,8 +75,9 @@ function details(kind, item) {
 
 function record(kind, item, id, at, open) {
   const fields = details(kind, item);
-  const level = ['rolled back', 'critical failure', 'cannot write'].includes(kind) ? 'act now' : 'look soon';
+  const level = ['rolled back', 'critical failure', 'cannot write', 'model changed'].includes(kind) ? 'act now' : 'look soon';
   const prefix = fields.task ? fields.task + ' (' + fields.current + ' to ' + fields.candidate + ') — '
+    : kind === 'model changed' ? fields.model + ' (' + fields.from + ' to ' + fields.to + ') — '
     : fields.model ? fields.model + ' (' + (fields.until || 'already') + ') — ' : '';
   // Webhook clients can interpret task names as mentions or links.
   const text = prefix.replace(/[<>&@]/g, ' ') + messages[kind];
@@ -87,6 +90,7 @@ const day = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value
 function valid(kind, item) {
   if (kind === 'price ends') return label(item.model) && day(item.until);
   if (kind === 'model ends') return label(item.model) && (item.until === '' || day(item.until));
+  if (kind === 'model changed') return [item.model, item.from, item.to].every(name => typeof name === 'string' && name.length <= 120 && !/[\p{Cc}\p{Cf}]/u.test(name));
   if (kind === 'budget used') return day(item.day) && Number.isSafeInteger(item.capMicros);
   return kind === 'cannot write' || [item.task, item.current, item.candidate].every(label);
 }
@@ -178,6 +182,8 @@ function alerts({ file, config, now = Date.now, failed }) {
     const through = new Date(now() + 7 * 86400000).toISOString().slice(0, 10), today = new Date(now()).toISOString().slice(0, 10);
     const ending = model => { const found = notice(config.models.get(model)?.upstream ?? '', today); return found?.urgent ? found : null; };
     for (const a of open.values()) {
+      // Nothing ends this cause, so the alert closes after a week.
+      if (a.kind === 'model changed' && now() - Date.parse(a.at) > 7 * 86400000) change(a.kind, a, false);
       if (a.kind === 'price ends' && (config.models.get(a.model)?.price.until !== a.until || a.until > through)) change(a.kind, a, false);
       if (a.kind === 'model ends' && ending(a.model)?.date !== a.until) change(a.kind, a, false);
       if (a.kind === 'critical failure' && !live.blocked(a)) change(a.kind, a, false);
@@ -198,7 +204,9 @@ function alerts({ file, config, now = Date.now, failed }) {
     flush();
   }
 
-  return { list, count: () => open.size, refresh, ended, quality, measured, write, budget, close: sender.close };
+  const modelChanged = (model, from, to) => { change('model changed', { model, from, to }, true); flush(); };
+
+  return { list, modelChanged, count: () => open.size, refresh, ended, quality, measured, write, budget, close: sender.close };
 }
 
 module.exports = { alerts, falling };

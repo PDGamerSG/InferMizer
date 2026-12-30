@@ -198,6 +198,13 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
       if (active.has(route.id)) checked(route, counts);
     }
   }
+  /** The provider changed this model. Evidence about the old one no longer counts, but a critical failure still blocks. */
+  function forget(model) {
+    const uses = item => item.current === model || item.candidate === model;
+    for (const item of evidence.values()) if (uses(item)) item.at = 0;
+    for (const route of active.values()) if (uses(route)) { checks.delete(route.id); windows.delete(route.id); }
+    safely(persist);
+  }
   function quality(id) {
     const list = checks.get(id) ?? [];
     return { pairs: list.length, failed: list.filter(outcome => outcome === 'fail').length, unscored: list.filter(outcome => outcome === 'unscored').length };
@@ -222,7 +229,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     review(route);
   }
 
-  return { check, pick, record, compared, promote, rollback, supply, clear, retry, find, quality,
+  return { check, pick, record, compared, promote, rollback, supply, clear, forget, retry, find, quality,
     active: () => active.values(),
     critical: () => [...evidence.values()].filter(item => item.blocked),
     blocked: item => Boolean(evidence.get(workload(item))?.blocked),

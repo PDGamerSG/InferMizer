@@ -72,6 +72,14 @@ The command sends 48 invented support tickets through the gateway to one current
 - **Your own case:** copy a config, and give labelled tasks with `--tasks`. The [task format](../local/README.md#task-file) is the one for local models.
 - **Terms:** some providers restrict testing or comparing their models. Read their terms first. Section 10.5(a) of Sarvam's terms can be read that way, so ask them in writing before commercial use.
 
+## When a provider changes a model
+
+A name such as `small-latest` can point to a new model from one day to the next, and some vendors send requests for an old model to a newer one. Then every earlier check is about a model that nobody uses any more.
+
+The gateway remembers the exact model that a provider names in its replies. If that name changes, the results of that model start again, evidence sent by the judge no longer counts, and an alert says so. A critical failure still blocks until you clear it. A switch in progress does not go back by itself, because the new model can be good. Review its answers soon.
+
+This works only if the provider tells the truth in the `model` field. A provider that changes a model without a new name stays unnoticed here. The copies after a completed switch can still find worse answers.
+
 ## Test an Indian-language model
 
 [sarvam.json](sarvam.json) compares your current model with Sarvam 105B, which targets Indian languages. Replace the first provider and set `SARVAM_API_KEY`. On 28 December 2026 the gateway was tested against Sarvam's API with a real key: whole and streamed answers, fixed JSON forms, token counts and copies all worked. That test used a different first model from the same provider.
@@ -108,6 +116,7 @@ An open alert keeps its ID across restarts. The gateway sends it once when it op
 | no saving | A live switch saves zero or costs more. Both models need 20 priced answers each. The alert closes when savings turn positive, become unknown or the route ends. |
 | price ends | A model's last price day is at most seven UTC days away or has passed. Update the date or remove the offer and restart. A new date in the warning period gets its own alert. |
 | model ends | The vendor stops this model, or sends its requests to another one, within 90 days or already. The [list](../src/retirements.js) covers OpenAI and Google and is copied by hand. Test another model and update the config. |
+| model changed | A provider's reply names another model than before under the same configured name. Its evidence starts again. A running switch stays where it is and does not advance. The alert closes after a week. |
 | budget used | Spending reaches the daily cap or the remaining budget cannot cover a copy. Money held by other workers alone does not count. A new UTC day or a changed cap resets the alert. |
 | cannot write | The gateway failed to save a file. The alert closes after it can write each affected file again. |
 
