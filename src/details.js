@@ -38,7 +38,7 @@ const InferDetails = (() => {
     return [link, make('ol', { class: 'route' },
       make('li', {}, 'The gateway sends copies of real requests to ' + entry.item.candidate + '. Users still get the answer from ' + entry.item.current + '.'),
       make('li', {}, 'A ', make('a', { href: 'judge.html' }, 'judge that you check'), ' grades written answers. Fixed answers need no judge.'),
-      make('li', {}, 'Save the result as a CSV file and open it here with “Add checks”.'))];
+      make('li', {}, 'Download the checks file from the judge and open it here with “Add checks”.'))];
   }
 
   // A model that its vendor stops. The date comes first, because it does not wait for evidence.

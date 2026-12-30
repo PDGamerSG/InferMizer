@@ -127,6 +127,7 @@
     $('legacy').hidden = !legacy;
     $('legacy').textContent = legacy ? legacy + ' old labels have no answer hash. These results are a preview. Confirm only if you opened the original answers you read. Otherwise open the grades alone and label them again.' : '';
     $('saveLabels').textContent = legacy ? 'Confirm original answers and download labels' : 'Download labels';
+    $('saveChecks').textContent = legacy ? 'Confirm original answers and download checks' : 'Download checks';
     $('saveUsage').textContent = legacy ? 'Confirm original answers and download usage CSV' : 'Download usage CSV';
     $('saveLabels').disabled = !labels.length;
     $('saveUsage').disabled = !pairs.length || (!report.usable && !labels.some(label => label.critical) && !pairs.some(pair => pair.review?.critical));
@@ -188,12 +189,20 @@
   }
 
   $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', confirmed().map(label => JSON.stringify(label)).join('\n') + '\n'));
+  $('saveChecks').addEventListener('click', () => {
+    try {
+      const content = InferJudge.checksFile(pairs, confirmed());
+      InferChecks.parse(content);
+      save('checks.jsonl', content);
+      $('saveNote').textContent = 'In the workspace, choose Add checks and open this file.';
+    } catch (error) { $('saveNote').textContent = 'Could not save. ' + error.message + '.'; }
+  });
   $('saveUsage').addEventListener('click', () => {
     try {
       const content = InferJudge.csv(InferJudge.exportRows(pairs, confirmed()), InferUsage.header);
       InferUsage.parse(content);
       save('graded-usage.csv', content);
-      $('saveNote').textContent = 'Saved. In the workspace, choose “Add checks” and open this file.';
+      $('saveNote').textContent = 'Saved daily totals for spend. Download checks for approval.';
     } catch (error) { $('saveNote').textContent = 'Could not save. ' + error.message + '.'; }
   });
   $('source').textContent = 'You see invented sample pairs. Real grades come from judge/run.js.';

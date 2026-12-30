@@ -207,6 +207,50 @@ const InferChecks = (() => {
       return { ...row, ...engine.decide(row, limits) };
     });
   }
-  return { parse, decide, inputs, file, key, limit, stratifiedLower };
+  function add(rows, incoming) {
+    const old = rows.records ?? [], next = rows.slice(), usage = new Set(rows.map(key));
+    const records = typeof incoming === 'string' ? parse(incoming) : incoming;
+    const unique = new Map(old.map(r => [JSON.stringify(r), r]));
+    const added = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0, estimate: 0, measured: 0 };
+    const changed = new Set(), repeated = new Set();
+    for (const r of records) {
+      const line = JSON.stringify(r);
+      if (unique.has(line)) { if (r.type === 'check') repeated.add(key(r)); continue; }
+      unique.set(line, r);
+      if (r.type !== 'check') continue;
+      if (usage.has(key(r))) {
+        changed.add(key(r));
+        added.checks++;
+        if (r.critical) added.critical++;
+      } else {
+        added.unknown++;
+        if (r.critical) added.unmatched = (added.unmatched ?? 0) + 1;
+      }
+    }
+    added.history = unique.size > old.length && !added.checks;
+    added.workloads = changed.size;
+    added.already = repeated.size;
+    next.records = [...unique.values()];
+    const evidence = workspace(next);
+    for (const row of rows) if (changed.has(key(row))) {
+      added.estimate += row.candidateCost;
+      added.measured += price(row, evidence.get(key(row)));
+    }
+    return added;
+  }
+
+  function price(row, input) {
+    if (!input || input.requests < 20 || input.unknownCost || !input.cost) return row.candidateCost;
+    const cost = Math.round(row.cost * (input.candidateCost / input.cost));
+    if (!Number.isSafeInteger(cost)) throw Error('Measured cost exceeds supported precision');
+    return cost;
+  }
+
+  function workspace(rows, limits) {
+    return new Map(inputs(rows.records, limits, true).map(input => [key(input), input]));
+  }
+
+  return { parse, decide, inputs, file, key, limit, stratifiedLower, add, workspace, price };
+
 })();
 if (typeof module !== 'undefined') module.exports = InferChecks;

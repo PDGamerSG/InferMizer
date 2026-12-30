@@ -40,6 +40,7 @@
       : (count ? 'Estimated saving before retries and checks is ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
         : 'No switch meets all the requirements.')
       + (holds ? ' Recent quality puts ' + plural(holds, 'workload') + ' on hold.' : '');
+    if (entries.some(e => e.item.totalsOnly)) $('subline').textContent += ' These are daily totals. To approve a switch, open the checks file from the judge.';
     const missing = result.unmatched.reduce((n, row) => n + row.critical, 0);
     if (missing) $('subline').textContent += ' ' + plural(missing, 'critical failure') + ' without matching usage. Matching tasks are on hold.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
@@ -74,7 +75,7 @@
       cell('evidence', InferCharts.track(proof, options.limits)),
       cell('number spend', usd(item.cost)),
       cell('number saving' + (item.savings ? ' some' : ''), item.savings ? usd(item.savings) : 'None'),
-      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : []),
+      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.reason === 'totals' ? proof.status : proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : []),
         ...(entry.ending.current?.urgent || entry.ending.candidate?.urgent ? [make('small', { class: 'falling' }, 'Model ends')] : [])));
     node.dataset.number = number;
     return node;
@@ -275,10 +276,11 @@
   async function openChecks(file) {
     if (!file) return;
     try {
-      if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
-      const added = InferUsage.addChecks(rows, InferUsage.parse(await file.text()));
+      if (file.size > InferChecks.limit) throw Error('Checks exceed 32 MiB');
+      const content = await file.text();
+      const added = InferUsage.addChecks(rows, content.trimStart().startsWith('{') ? content : InferUsage.parse(content));
       const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
-      if (!added.workloads && !added.unmatched && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
+      if (!added.history && !added.workloads && !added.unmatched && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
       load(added.rows, $('source').firstChild.textContent, sample, text, true);
       if (sample) $('source').lastChild.textContent = text;
     } catch (error) {
@@ -288,10 +290,10 @@
     }
   }
 
-  $('checks').addEventListener('change', event => {
-    const [file] = event.target.files;
+  $('checks').addEventListener('change', async event => {
+    const files = [...event.target.files];
     event.target.value = '';
-    openChecks(file);
+    for (const file of files) await openChecks(file);
   });
   $('file').addEventListener('change', event => {
     const [file] = event.target.files;

@@ -35,6 +35,13 @@ const InferExplain = (() => {
       changes: 'Review these failures and open the complete usage file.', more: null };
     if (critical) return { tone: 'stop', decision: keep, reason: candidate + ' made ' + plural(critical, 'serious mistake') + ' in ' + plural(checked, 'checked answer') + '.',
       changes: 'Find the cause first. No number of good answers makes up for a serious mistake.', more: null };
+    if (proof.reason === 'totals') return { tone: 'wait', decision: 'Totals only', reason: 'These are daily totals. To approve a switch, open the checks file from the judge.',
+      changes: 'Choose Add checks and select the JSONL file.', more: null };
+    if (proof.reason === 'judge') return { tone: 'wait', decision: keep, reason: 'The judge is not proven. Both the full set and the trusted checks must support a switch.',
+      changes: 'Read and label more answers on the judge page.', more: null };
+    if (proof.reason === 'cost') return { tone: 'wait', decision: keep, reason: 'Some checks have no price.', changes: 'Supply both costs for each answer.', more: null };
+    if (proof.reason === 'person' && proof.weak.checked !== checked) return { tone: 'stop', decision: keep,
+      reason: 'For one person, only ' + proof.weak.passed + ' of ' + proof.weak.checked + ' graded answers passed, including copies.', changes: 'Review the failed answers.', more: null };
     if (proof.reason === 'free') return { tone: 'stop', decision: keep, reason: 'The file shows no cost for these requests, so there is nothing to save.', changes: 'A file with the real cost.', more: null };
     if (proof.reason === 'price') return { tone: 'stop', decision: keep, reason: candidate + ' would not be cheaper: ' + usd(item.candidateCost) + ' instead of ' + usd(item.cost) + ' for the same requests.',
       changes: 'A lower price, or a cheaper model.', more: null };

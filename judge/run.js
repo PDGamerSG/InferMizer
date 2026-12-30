@@ -23,7 +23,8 @@ Grades pairs of answers with a language model. Each pair is graded in both order
   --max-usd N        Stop before the judge costs more than this. Required with --price
   --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
   --max-tokens N     Longest grade in tokens (default 1000)
-  --csv FILE         Write a usage CSV for the dashboard. Needs --labels if the judge graded any pair
+  --checks FILE      Write private checks for approval with Add checks
+  --csv FILE         Write daily totals for spend only. Needs --labels if the judge graded any pair
   --count-copies     Count requests that differ only in numbers one by one. Use it only if the
                      number is the point of the task. Normally each group counts once
   --candidate NAME   Use only the pairs of this candidate model
@@ -229,7 +230,7 @@ function number(text, name, fallback, low = 0, high = Infinity) {
 }
 
 async function main(args) {
-  const names = ['pairs', 'out', 'model', 'rubrics', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway', 'candidate'];
+  const names = ['pairs', 'out', 'model', 'rubrics', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'checks', 'labels', 'gateway', 'candidate'];
   const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' }, 'count-copies': { type: 'boolean' },
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (options.help) return void process.stdout.write(help);
@@ -262,6 +263,7 @@ async function main(args) {
   const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
   const pairs = judge.select(all, options.candidate);
   if (!pairs.length) throw new Error('No pair has that candidate model');
+  if (options.checks && fs.existsSync(options.checks)) throw new Error('Checks file already exists. Choose a new file');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
     const seen = new Map();
@@ -322,13 +324,19 @@ async function main(args) {
   const { rows, decisions } = judge.assess(results, labels, { copies });
   for (const item of decisions) console.log(item.task + ', ' + item.candidate + ': ' + item.status +
     (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.');
+  if (options.checks) {
+    const text = judge.checksFile(results, labels, { copies });
+    require('../src/checks').parse(text);
+    fs.writeFileSync(options.checks, text, { flag: 'wx', mode: 0o600 });
+    console.log('Open ' + options.checks + ' with Add checks. Keep it private like the usage file.');
+  }
   if (rows.some(row => row.unknownCost && !row.critical)) throw new Error('Some pairs have no cost');
   if (options.csv) {
     if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
     parse(text);
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
-    console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
+    console.log('Wrote ' + options.csv + '. Daily totals show spend. Use --checks for approval.');
   }
   if (options.gateway) {
     if (!rows.some(row => row.checked)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());

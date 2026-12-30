@@ -137,6 +137,7 @@ const InferEngine = (() => {
     if (change?.status === 'Worse') return result('Quality fell', 'drop');
     if (change?.sensitive) return result('Review recent failures', 'recent');
     if (row.overlap) return result('Check overlapping totals', 'overlap');
+    if (row.totalsOnly) return result('Totals only', 'totals');
     return result('Recommend', 'ready');
   }
 
@@ -225,15 +226,22 @@ const InferEngine = (() => {
     const daily = [];
     // A period or person filter must never select an old version or hide a comparison.
     const tested = new Map(), quality = new Map();
-    const place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
+    const place = row => JSON.stringify([row.employee, row.task, row.current]);
+    const reader = rows.records && (typeof InferChecks !== 'undefined' ? InferChecks : require('./checks'));
+    const singles = reader && reader.workspace(rows, limits);
+    const identity = row => JSON.stringify([row.employee, row.task, row.current, row.candidate]);
     const checks = rows.flatMap(row => row.checkDays ?? (row.checked || row.version ? [row] : []));
     const version = versions(checks);
-    const unmatched = rows[0].unmatched ?? [];
+    const unmatched = [...(rows[0].unmatched ?? [])];
+    if (singles) {
+      const known = new Set(rows.map(identity));
+      for (const [id, item] of singles) if (!known.has(id) && item.critical) unmatched.push(item);
+    }
     for (const row of rows) {
       const { employee: name, team, task, current, candidate } = row;
       const key = JSON.stringify([name, team, task, current, candidate]);
-      const evidence = quality.get(key) ?? { checked: 0, passed: 0, critical: 0, checkDays: [], excluded: 0, unknown: 0 };
-      quality.set(key, evidence);
+      const evidence = quality.get(identity(row)) ?? { checked: 0, passed: 0, critical: 0, checkDays: [], excluded: 0, unknown: 0 };
+      quality.set(identity(row), evidence);
       for (const day of row.checkDays ?? [row]) {
         if (!day.checked && !day.version) continue;
         const state = version(day);
@@ -256,17 +264,29 @@ const InferEngine = (() => {
       }
       if (row.date < start || employee && employee !== name) continue;
       const group = accumulate(groups, key, { key, employee: name, team, task, current, candidate, candidateCost: 0 }, row);
-      group.candidateCost += row.candidateCost;
-      daily.push({ row, group });
+      const single = singles?.get(identity(row));
+      const amount = single ? reader.price(row, single) : row.candidateCost;
+      group.candidateCost += amount;
+      daily.push({ row, group, amount });
     }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
-      Object.assign(item, quality.get(item.key));
-      item.tested = [...(tested.get(place(item))?.values() ?? [])];
+      const total = quality.get(identity(item)), single = singles?.get(identity(item));
+      if (single) {
+        const forBill = view => ({ ...view, cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
+          critical: Math.max(total.critical, view.critical), totalsCritical: total.critical });
+        const priced = forBill(single);
+        priced.candidateCost = item.candidateCost;
+        if (single.views) priced.views = single.views.map(forBill);
+        Object.assign(item, priced);
+      } else {
+        Object.assign(item, total, { totalsOnly: true });
+        item.tested = [...(tested.get(place(item))?.values() ?? [])];
+      }
       item.unmatched = unmatched.reduce((count, row) => count + (row.task === item.task && row.current === item.current && row.candidate === item.candidate ? row.critical : 0), 0);
       item.ending = notices(item.current, item.candidate, today);
       Object.assign(item, decide(item, limits));
-      delete item.checkDays;
+
       const person = accumulate(people, item.employee, {
         employee: item.employee, team: item.team, suggested: 0, workloads: 0
       }, item);
@@ -277,9 +297,9 @@ const InferEngine = (() => {
       savings += item.savings;
       requests += item.requests;
     }
-    for (const { row, group } of daily) {
+    for (const { row, group, amount } of daily) {
       const day = accumulate(daysMap, row.date, { date: row.date }, row);
-      if (group.savings) day.savings += row.cost - row.candidateCost;
+      if (group.savings) day.savings += row.cost - amount;
     }
     const workloads = [...groups.values()].sort(bySavings);
     return {

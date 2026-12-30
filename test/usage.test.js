@@ -22,7 +22,7 @@ test('demo is reproducible and contains recommendations and holds',()=>{
   const rows=parse(demoCSV());
   assert.equal(rows.length,1170);
   assert.equal(demoCSV(),demoCSV());
-  const result=analyze(rows,{days:30});
+  const result=analyze(require('./checked')(rows),{days:30});
   assert.equal(result.recommendations.length,7);
   assert.equal(result.workloads.length,13);
   assert.equal(result.people.length,10);
@@ -33,7 +33,10 @@ test('checks join the real bill instead of replacing it',()=>{
   const usage = read(spend), {rows,...added} = addChecks(usage, read(graded)), result = analyze(rows);
   assert.deepEqual(added,{workloads:1,checks:50,already:0,critical:0,unknown:0,estimate:500e6,measured:555555556});
   assert.equal(result.cost,5000e6);
-  assert.equal(result.savings,5000e6-555555556,'the measured cost replaces the estimate');
+  assert.equal(result.workloads[0].status, 'Totals only');
+  assert.equal(result.savings,0);
+  const checks = require('./checked')(read(graded)).records;
+  assert.equal(analyze(addChecks(usage, checks).rows).savings,5000e6-555555556,'the measured cost replaces the estimate');
   assert.equal(result.requests,5000);
   assert.equal(result.end,'2026-12-01');
   assert.equal(usage[0].checked,0,'the opened usage must not change');

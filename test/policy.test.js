@@ -34,7 +34,7 @@ for (const [name, change, stage] of [
   ['not tested', { checked:0, passed:0 }, 'Not tested']
 ]) test('stage: ' + name, () => assert.equal(evidence({ ...row, ...change }).stage, stage));
 
-const rows = [row, { ...row, employee:'Bea', passed:95 }];
+const rows = require('./checked')([row, { ...row, employee:'Bea', passed:95 }]);
 test('a trial policy reports which recommendations it adds and removes', () => {
   const looser = compare(rows, { threshold:0.85 });
   assert.equal(looser.savingsChange, 400);

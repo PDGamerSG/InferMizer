@@ -171,9 +171,10 @@ const spend = (date, candidate = 'Small', checks = '0,0,0') => [date, 'A', 'Supp
 const read = (...rows) => usage.parse([usage.header, ...rows].join('\n'));
 
 test('a second file of checks that mostly fail is not ignored', () => {
-  const first = usage.addChecks(read(spend('2026-12-01')), read(spend('2026-12-10', 'Small', '60,60,0')));
+  const files = require('./checked')(read(spend('2026-12-10', 'Small', '60,60,0'), spend('2026-12-20', 'Small', '200,20,0'))).records;
+  const first = usage.addChecks(read(spend('2026-12-01')), files.slice(0, 60));
   assert.equal(engine.analyze(first.rows).workloads[0].status, 'Recommend');
-  const second = usage.addChecks(first.rows, read(spend('2026-12-20', 'Small', '200,20,0')));
+  const second = usage.addChecks(first.rows, files.slice(60));
   assert.notEqual(engine.analyze(second.rows).workloads[0].status, 'Recommend', explainAdded(second));
 });
 

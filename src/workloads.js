@@ -85,7 +85,11 @@ const InferWorkloads = (() => {
   }
 
   function coverage(item) {
-    return [item.version && 'Candidate version ' + item.version + '.',
+    return [item.tied && 'Every version on the latest day must qualify. Showing one of ' + item.tied + '.',
+      item.repeated && plural(item.repeated, 'near copy', 'near copies') + ' excluded from the independent count.',
+      item.pending && plural(item.pending, 'ungraded answer') + ' counted as not passed.',
+      item.totalsCritical && 'Critical failures in the daily totals still block this switch.',
+      item.version && 'Candidate version ' + item.version + '.',
       item.excluded && plural(item.excluded, 'older check') + ' excluded. Critical failures still count.',
       item.unknown && plural(item.unknown, 'check') + ' without a version counted as failed.',
       item.unmatched && plural(item.unmatched, 'critical failure') + ' without matching usage for this task and model pair.',

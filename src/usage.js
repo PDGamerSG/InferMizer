@@ -52,8 +52,9 @@ const InferUsage = (() => {
         }
         if (version && (version.length > 256 || /^[=+@-]|[\x00-\x1f\x7f]/.test(version))) throw Error('Invalid candidate version');
         if (current===candidate) throw Error('Choose two different models');
-        if (teams.has(employee) && teams.get(employee)!==team) throw Error('Use a unique ID per employee and team');
-        teams.set(employee,team);
+        const personDay = JSON.stringify([employee, date]);
+        if (teams.has(personDay) && teams.get(personDay)!==team) throw Error('Use one team per employee on each day');
+        teams.set(personDay,team);
         const key = JSON.stringify([date,employee,task,current]);
         if (seen.has(key)) throw Error('Duplicate daily workload');
         seen.add(key);
@@ -70,8 +71,13 @@ const InferUsage = (() => {
 
   // Keep checks by their own date. Only the spend and request counts belong to usage days.
   function addChecks(rows, checks) {
-    const key = row => JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]);
+    if (typeof checks === 'string' || checks[0]?.type) {
+      const reader = typeof InferChecks !== 'undefined' ? InferChecks : require('./checks');
+      return reader.add(rows, checks);
+    }
+    const key = row => JSON.stringify([row.employee, row.task, row.current, row.candidate]);
     const next = rows.map(row => ({ ...row })), groups = new Map(), found = new Map();
+    if (rows.records) next.records = rows.records;
     for (const row of next) groups.has(key(row)) ? groups.get(key(row)).push(row) : groups.set(key(row), [row]);
     const engine = typeof InferEngine !== 'undefined' ? InferEngine : require('./engine');
     const saved = day => day.checkDays ?? (day.checked || day.version ? [day] : []);

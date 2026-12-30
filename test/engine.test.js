@@ -1,3 +1,4 @@
+const checkedRows = require('./checked');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { analyze, lowerBound, sequence, verdict } = require('../src/engine');
@@ -42,7 +43,7 @@ for (const [name, change, result] of [
 
 test('tasks and employees do not share evidence', () => {
   const list = [row, { ...row, employee:'Bea', passed:30 }, { ...row, task:'Code', critical:1 }];
-  const result = analyze(list);
+  const result = analyze(checkedRows(list));
   assert.equal(result.people.length,2);
   assert.equal(result.workloads.length,3);
   assert.equal(result.recommendations.length,1);
@@ -57,7 +58,7 @@ test('window has an inclusive start in UTC and anchors to latest input', () => {
   assert.equal(result.series[1].date,'2026-12-27');
 });
 test('combine actual sample counts before judging individual days', () => {
-  const result = analyze([row,{ ...row,date:'2026-12-26',checked:1,passed:0 }]);
+  const result = analyze(checkedRows([row,{ ...row,date:'2026-12-26',checked:1,passed:0 }]));
   assert.equal(result.savings,800);
   assert.equal(result.series[0].savings,400);
 });
@@ -69,7 +70,7 @@ test('100 deterministic portfolios reconcile across all summaries', () => {
     const list = Array.from({length:60},(_,j)=>({...row, employee:'User '+j,
       date:'2026-12-'+String(1+rand(27)).padStart(2,'0'), passed:rand(101),
       candidateCost:rand(700),cost:rand(1000)}));
-    const result = analyze(list);
+    const result = analyze(checkedRows(list));
     assert.ok(result.projected>=0 && result.projected<=result.cost);
     for(const group of [result.series,result.models,result.people,result.workloads]){
       for(const key of ['cost','savings','requests']){
@@ -81,18 +82,18 @@ test('100 deterministic portfolios reconcile across all summaries', () => {
 
 test('several candidates share the 5%, and a filter cannot hide one', () => {
   const other = (candidate, date) => ({ ...row, candidate, date, checked:40, passed:40 });
-  const one = analyze([other('A', '2026-12-27')]).workloads[0];
+  const one = analyze(checkedRows([other('A', '2026-12-27')])).workloads[0];
   assert.deepEqual([one.compared, one.status], [1, 'Recommend']);
   const data = ['A', 'B', 'C', 'D'].map((name, i) => other(name, '2026-12-' + (10 + i)));
-  const all = analyze(data).workloads;
+  const all = analyze(checkedRows(data)).workloads;
   const at = name => all.find(item => item.candidate === name);
   // A came first and keeps the full first part. The others came later and need much more.
   assert.deepEqual(['A', 'B', 'C', 'D'].map(name => [at(name).compared, at(name).place, at(name).status]),
     [[4, 1, 'Recommend'], [4, 2, 'More samples needed'], [4, 3, 'More samples needed'], [4, 4, 'More samples needed']]);
-  const together = analyze(data.map(item => ({ ...item, date:'2026-12-10' }))).workloads;
+  const together = analyze(checkedRows(data.map(item => ({ ...item, date:'2026-12-10' })))).workloads;
   assert.deepEqual(together.map(item => [item.compared, item.place, item.status]), Array(4).fill([4, 1, 'More samples needed']));
   assert.equal(together[0].bound, sequence(40, 40, 0.0125).low);
-  assert.equal(analyze(data, { days:1 }).workloads[0].compared, 4);
+  assert.equal(analyze(checkedRows(data), { days:1 }).workloads[0].compared, 4);
   // A candidate without checks, or one of another person, is no comparison.
   assert.equal(analyze([data[0], { ...data[1], checked:0, passed:0 }, { ...data[2], employee:'Ben' }]).workloads.find(w => w.candidate === 'A').compared, 1);
 });
