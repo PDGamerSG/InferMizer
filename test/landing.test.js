@@ -63,3 +63,14 @@ test('every dot of the scene has a place in every state, and the sample is compl
     assert.equal(new Set(dots.map(({ x, y }) => x.toFixed(2) + ' ' + y.toFixed(2))).size, scene.total);
   }
 });
+
+test('the comparison of rules shows the numbers of the benchmark', () => {
+  const { exactAbsolute } = require('../evaluation/benchmark');
+  const html = readFileSync(join(__dirname, '../index.html'), 'utf8'), css = readFileSync(join(__dirname, '../src/landing.css'), 'utf8');
+  const shown = [...html.matchAll(/<dd><i><\/i><b>([\d.]+)%<\/b>/g)].map(match => match[1]);
+  const bad = exactAbsolute(0.88), good = exactAbsolute(0.95), rules = ['Raw', 'Wilson', 'InferMizer'];
+  assert.deepEqual(shown, rules.map(rule => (bad[rule].approval * 100).toFixed(1)));
+  const widths = [...css.matchAll(/\.odds div:nth-child\(\d\) i \{ width: ([\d.]+)%/g)].map(match => Number(match[1]));
+  widths.forEach((width, i) => assert.ok(Math.abs(width - shown[i] * 0.8) < 0.01));
+  assert.ok(html.includes(`the median is ${good.InferMizer.median} checks instead of ${good.Wilson.median}`));
+});
