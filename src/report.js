@@ -16,7 +16,7 @@ const InferReport = (() => {
 
   function title(item, proof) {
     if (proof.reason === 'ending') return 'Choose another candidate';
-    if (['drop', 'recent', 'overlap'].includes(proof.reason)) return 'Wait';
+    if (['recent', 'overlap'].includes(proof.reason)) return 'Wait';
     if (proof.stage === 'Ready') return 'Switch gradually to ' + safe(item.candidate);
     if (proof.stage === 'Not tested') return 'Test first';
     if (proof.stage === 'Promising') return 'Keep testing';
@@ -71,7 +71,7 @@ const InferReport = (() => {
     }
     lines.push('', '## Method', '',
       'A switch needs a lower cost, no critical failure, at least ' + count(limits.minimum, 'check') + ' and a supported pass rate of at least '
-      + percent(limits.threshold, 0) + ' at 95% confidence, which stays valid however often you look. Checks that do not represent real use can still mislead. A drop in recent quality puts the switch on hold. The estimated saving excludes checks and retries. The cost must still be lower if the current model repeats the failed share.');
+      + percent(limits.threshold, 0) + ' at 95% confidence, which stays valid however often you look. Checks that do not represent real use can still mislead. Every group of newest whole days with at least 100 checks must meet the goal. The estimated saving excludes checks and retries. The cost must still be lower if the current model repeats the failed share.');
     return lines.join('\n') + '\n';
   }
   return { markdown };

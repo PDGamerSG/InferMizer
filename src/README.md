@@ -4,7 +4,35 @@
 
 `decide` in [engine.js](engine.js) makes every decision: status, reason and the savings that count now. The page, the chart, the downloaded list, the report, the judge and the replay only show its answer. If you add a place that shows a result, call `decide` there. Do not compare a rate or a cost with a limit anywhere else.
 
-A workload is on hold, with no savings, when recent answers got worse. It is also on hold when the newest checks have so many failures that they would show a drop after a perfect start ("Review recent failures"). The aim is that a worse start cannot lift the hold. In rare cases an added failure still does. The rule often holds a good model by chance. [What the hold costs](../docs/benchmark.md#what-the-hold-costs) has the measurement.
+## Recent failures
+
+Wait if any group of newest whole days with 100 or more counted checks
+has more failures than the goal allows. Keep checking until all these groups
+meet the goal. A fall against earlier answers is shown for information.
+
+Run `node evaluation/hold.js --records`. Each study has 600 runs, 20 independent
+checks a day and a 90% goal. The second measurement uses two checks files with
+one extra near copy each day. Removing those copies gives the same results.
+
+For steady models we looked each day up to 1,000 checks, with seed 31122026.
+The first number is the share of looks on hold when the full history qualifies.
+The second is the share of all runs with such a hold.
+
+| Pass rate | D3 looks / runs | Checks files looks / runs |
+| --- | --- | --- |
+| 92% | 4.18% / 4.33% | 4.18% / 4.33% |
+| 95% | 1.08% / 16.17% | 1.08% / 16.17% |
+| 98% | 0% / 0% | 0% / 0% |
+
+For falls we started at 95% for 600 checks, with seed 7. Among runs that
+qualified then, we measured the median number of new checks until D3 or
+the overall rule stopped the switch, and the share stopped within 200 checks.
+
+| Fall to | D3 median / within 200 | Checks files median / within 200 |
+| --- | --- | --- |
+| 88% | 80 / 95.63% | 80 / 95.63% |
+| 85% | 60 / 100% | 60 / 100% |
+| 70% | 40 / 100% | 40 / 100% |
 
 ## Versions
 

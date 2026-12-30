@@ -33,7 +33,7 @@
 
   function renderOverview() {
     const count = result.recommendations.length, any = entries.length > 0;
-    const holds = entries.filter(e => ['drop', 'recent'].includes(e.item.reason)).length;
+    const holds = entries.filter(e => e.item.reason === 'recent').length;
     $('headline').textContent = !any ? 'No usage matches these filters'
       : count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
     $('subline').textContent = !any ? 'Choose a longer period or another person.'

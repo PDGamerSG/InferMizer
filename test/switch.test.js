@@ -34,7 +34,7 @@ test('asks for missing numbers instead of assuming zero', () => {
 test('passes the step, verdict and drift to the guard', () => {
   assert.equal(judge(small('60', '0'), at).advice.action, 'advance');
   assert.equal(judge(small('60', '0'), { ...at, step: 3 }).advice.action, 'complete');
-  assert.equal(judge(small('60', '0'), { ...at, drift: 'Worse' }).advice.action, 'hold');
+  assert.equal(judge(small('60', '0'), { ...at, drift: 'Worse' }).advice.action, 'advance');
   assert.equal(judge(small('60', '30'), at).advice.share, 0);
 });
 test('says when response times were not compared', () => {

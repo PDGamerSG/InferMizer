@@ -27,7 +27,7 @@ test('report a recent drop that the overall rate hides', () => {
   assert.equal(result.recent.from, '2026-12-21');
   assert.equal(result.before.checked, 60);
   const [item] = analyze(list).workloads;
-  assert.deepEqual([item.status, item.savings], ['Quality fell', 0], 'one decision for the page and every file');
+  assert.deepEqual([item.status, item.savings], ['Recent failures', 0], 'one decision for the page and every file');
 });
 test('report improvement and steady quality', () => {
   assert.equal(detect([...days(1, 5, 10, 6), ...days(6, 5, 10, 10)]).status, 'Better');

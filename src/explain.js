@@ -50,12 +50,12 @@ const InferExplain = (() => {
       changes: 'Fewer bad answers, or a lower price.', more: null };
     if (proof.reason === 'overlap') return { tone: 'wait', decision: 'Wait with the switch', open: true,
       reason: 'Daily totals disagree. Some answers may appear twice.', changes: 'Open one complete file for these days.', more: null };
-    if (proof.reason === 'recent') return { tone: 'wait', decision: 'Wait with the switch', open: true,
-      reason: 'All checks together are good enough, but ' + count(change.recent.checked - change.recent.passed) + ' of the newest ' + count(change.recent.checked) + ' were bad. This rule accepts up to ' + change.allowed
-        + ', to notice a drop early. It can be the start of a drop, or only chance.',
-      changes: 'Read the ' + plural(change.recent.checked - change.recent.passed, 'bad answer') + ' since ' + change.recent.from + '. Then check new ones. The wait ends when at most ' + change.allowed + ' of the newest checks are bad.', more: null };
-    if (proof.reason === 'drop') return { tone: 'wait', open: true, decision: 'Wait with the switch', reason: 'The newest answers were worse: ' + count(change.recent.passed) + ' of ' + count(change.recent.checked)
-      + ' were good enough, against ' + count(change.before.passed) + ' of ' + count(change.before.checked) + ' before.', changes: 'Find out what changed, then look at the next answers.', more: null };
+    if (proof.reason === 'recent') {
+      const { bad, checked, allowed, from } = proof.hold;
+      return { tone: 'wait', decision: 'Wait with the switch', open: true,
+        reason: count(bad) + ' of the newest ' + count(checked) + ' were bad, and your goal allows ' + count(allowed) + '.',
+        changes: 'Read the ' + plural(bad, 'bad answer') + ' since ' + from + '. Check new answers until every group of newest whole days with at least 100 checks meets your goal.', more: null };
+    }
     if (proof.stage === 'Ready') return { tone: 'go', decision: 'Switch to ' + candidate + ', step by step',
       reason: good + ', and nobody found a serious mistake. That is strong support for at least ' + goal(threshold) + ' good answers on requests like these.',
       changes: 'A serious mistake, or clearly worse answers. Then go back to ' + current + '.', more: 0 };
@@ -87,7 +87,7 @@ const InferExplain = (() => {
     const money = current + ' cost ' + usd(extra) + ' more ' + (days > 1 ? 'in these ' + count(days) + ' days' : 'on this day') + ' than ' + candidate + ' would have, by the costs in this file.';
     const range = least === most ? 'about ' + most : 'between ' + least + ' and ' + most;
     return { extra, least, most, limit, checked: item.checked > 0,
-      wait: money + (ready ? ' This estimate excludes checks and repeated answers.' : item.critical ? ' We cannot tell the price of keeping serious mistakes out without checking the current model too.' : item.change?.sensitive ? ' No saving counts during a hold.' : ' It is a missed saving only if ' + candidate + ' turns out to be good enough.'),
+      wait: money + (ready ? ' This estimate excludes checks and repeated answers.' : item.critical ? ' We cannot tell the price of keeping serious mistakes out without checking the current model too.' : item.reason === 'recent' ? ' No saving counts during a hold.' : ' It is a missed saving only if ' + candidate + ' turns out to be good enough.'),
       risk: item.checked ? 'Of 100 answers of ' + candidate + ', ' + range + ' could be bad. The limit is ' + limit + '.' + (ready || item.critical ? '' : ' More checks make this range smaller in most cases. A new failure can widen it.')
         : 'Nobody knows yet how many answers of ' + candidate + ' would be bad. The limit is ' + limit + ' of 100.' };
   }

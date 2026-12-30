@@ -82,6 +82,21 @@ const InferEngine = (() => {
     return low - checked;
   }
 
+  // D3. Test every suffix of whole days. Adding a failure can never
+  // push a bad day out of all the windows that included it.
+  function recent(days, threshold) {
+    if (!days) return;
+    const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date));
+    let checked = 0, bad = 0;
+    for (const [i, day] of sorted.entries()) {
+      checked += day.checked;
+      bad += day.checked - day.passed;
+      if (checked < 100 || sorted[i + 1]?.date === day.date) continue;
+      const allowed = Math.floor((1 - threshold) * checked + 1e-9);
+      if (bad > allowed) return { from: day.date, checked, bad, allowed };
+    }
+  }
+
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
   // but must recalculate the allowance for later candidates at each target.
   function decide(row, limits = policy) {
@@ -117,7 +132,8 @@ const InferEngine = (() => {
     const rate = checked ? passed / checked : null;
     const price = candidateCost >= cost;
     const retry = candidateCost + redoCost(row) - cost;
-    const evidence = { ...rank, compared, penalty, bound: low, high, rate, change, weak,
+    const hold = recent(checkDays, limits.threshold);
+    const evidence = { hold, ...rank, compared, penalty, bound: low, high, rate, change, weak,
       position: rate > limits.threshold ? 'just above' : rate === limits.threshold ? 'exactly' : 'under',
       supported: low >= limits.threshold, cheaper: !price, equal: retry === 0 };
     const result = (status, reason) => ({ ...evidence, status, reason, savings: status === 'Recommend' ? cost - candidateCost : 0 });
@@ -134,8 +150,7 @@ const InferEngine = (() => {
       const best = row.pending ? sequence(passed + row.pending, checked, (limits.alpha ?? 0.05) / penalty).high : high;
       return best < limits.threshold ? result('Below quality target', 'low') : result('More samples needed', 'uncertain');
     }
-    if (change?.status === 'Worse') return result('Quality fell', 'drop');
-    if (change?.sensitive) return result('Review recent failures', 'recent');
+    if (hold) return result('Recent failures', 'recent');
     if (row.overlap) return result('Check overlapping totals', 'overlap');
     if (row.totalsOnly) return result('Totals only', 'totals');
     return result('Recommend', 'ready');

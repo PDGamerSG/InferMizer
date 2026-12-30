@@ -26,7 +26,7 @@ test('each sample workload gets one clear reason', () => {
   assert.match(of('Policy questions').reason, /^Small made 1 serious mistake in 160 checked answers\.$/);
   assert.match(of('Ticket tagging').reason, /would not be cheaper: \$9\.31 instead of \$2\.70/);
   assert.match(of('Complex debugging').reason, /^Only 81 of 120 .* The goal is at least 9 of 10, and there are enough checks to see that Medium misses it\.$/);
-  assert.match(of('Invoice extraction').reason, /newest answers were worse/);
+  assert.match(of('Invoice extraction').reason, /of the newest .* were bad/);
   assert.equal(checks(of('Meeting notes')), 'About 40, if all of them are good enough');
   assert.equal(checks(of('Campaign briefs')), 'About 10 more, if they stay as good');
   assert.equal(checks(of('Policy questions')), 'More checks would not change this');
@@ -93,12 +93,12 @@ test('a file without costs says so', () => {
 test('a hold because of recent failures says how many there are, how many are fine and what ends it', () => {
   const { analyze } = require('../src/engine'), { list, actions } = require('../src/workloads'), { detectAll } = require('../src/drift');
   const day = (n, passed) => ({ date: '2026-12-' + String(n).padStart(2, '0'), employee: 'Ana', team: 'Support', task: 'Routing', current: 'Large', candidate: 'Small', requests: 500, cost: 5e6, candidateCost: 5e5, checked: 100, passed, critical: 0 });
-  const rows = Array.from({ length: 10 }, (_, i) => day(i + 1, i === 9 ? 95 : 96)), [found] = analyze(rows).workloads;
+  const rows = Array.from({ length: 10 }, (_, i) => day(i + 1, i === 9 ? 88 : 96)), singles = require('./checked'), [found] = analyze(singles(rows)).workloads;
   assert.equal(found.reason, 'recent');
   const words = explain(found, base);
-  assert.match(words.reason, /5 of the newest 100 were bad\. This rule accepts up to 4/);
-  assert.match(words.changes, /5 bad answers since 2026-12-10.*at most 4 of the newest checks/);
+  assert.match(words.reason, /12 of the newest 100 were bad, and your goal allows 10/);
+  assert.match(words.changes, /12 bad answers since 2026-12-10.*every group.*at least 100 checks meets your goal/);
   // What the text promises is what the engine does.
-  assert.equal(analyze([...rows.slice(0, 9), day(10, 96)]).workloads[0].status, 'Recommend');
+  assert.equal(analyze(singles([...rows.slice(0, 9), day(10, 90)])).workloads[0].status, 'Recommend');
   assert.deepEqual(actions(list(analyze(rows), base, detectAll(rows))).map(step => step.title), ['Wait with Routing']);
 });

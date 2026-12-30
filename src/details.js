@@ -88,7 +88,7 @@ const InferDetails = (() => {
             + plural(item.checked, 'answer') + ' checked. Usage in this period covers ' + plural(item.requests, 'request') + ', ' + item.passed.toLocaleString('en-US') + ' good enough, ' + plural(item.critical, 'serious mistake') + '.'),
           InferCharts.evidence(item, limits),
           ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several models have several chances to look good by luck.'))] : []),
-          make('p', {}, explainDrift(change, item.reason === 'recent'))),
+          make('p', {}, explainDrift(change))),
         report(item, rows, options)),
       ...(plan ? [make('div', { class: 'panel-body plan' }, plan)] : [])];
   }

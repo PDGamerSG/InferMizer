@@ -23,7 +23,7 @@ const InferWorkloads = (() => {
     return result.workloads.map(item => {
       const ending = today ? engine.notices(item.current, item.candidate, today) : item.ending;
       const proof = policy.evidence({ ...item, ending }, limits);
-      return { item, change: item.change, number: numbers.get(item.key), proof, falling: proof.reason === 'drop', ending };
+      return { item, change: item.change, number: numbers.get(item.key), proof, falling: item.change?.status === 'Worse', ending };
     });
   }
 
@@ -45,7 +45,8 @@ const InferWorkloads = (() => {
 
   function verdict({ item, proof, falling, ending }) {
     if (ending.candidate?.urgent) return 'Choose another candidate.';
-    if (falling || proof.stage === 'Ready') return falling ? 'Wait. Recent quality has fallen.' : 'Ready to move to ' + item.candidate + '.';
+    if (proof.reason === 'recent') return 'Wait. Recent failures exceed your goal.';
+    if (proof.stage === 'Ready') return 'Ready to move to ' + item.candidate + '.';
     if (proof.stage === 'Promising') return 'Keep checking. The evidence is still thin.';
     if (proof.stage === 'Not tested') return 'Check some answers first.';
     if (ending.current?.urgent) return 'Test another candidate.';
@@ -60,7 +61,8 @@ const InferWorkloads = (() => {
     if (!proof.cheaper) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
     if (proof.reason === 'retry') return 'The candidate costs less on average, but in these checks ' + percent((item.checked - item.passed) / item.checked, 1) + ' of its answers failed. Answering those again with ' + item.current + (proof.equal ? ' would use up the whole saving.' : ' costs more than the estimated saving.');
     if (proof.stage === 'Not tested') return 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.';
-    if (falling || proof.stage === 'Ready') return falling ? 'Find the cause of the recent drop before you move any requests.' : 'Move a small share of requests first and keep checking answers.';
+    if (proof.reason === 'recent') return 'Check new answers until every newest group of at least 100 meets your goal before you move any requests.';
+    if (proof.stage === 'Ready') return 'Move a small share of requests first and keep checking answers.';
     if (proof.stage === 'Promising') return 'Check about ' + plural(proof.needed, 'more answer') + '. That could clear the quality target at the same pass rate.';
     if (ending.current?.urgent) return 'The current model ends, and this candidate is not ready. Compare another one.';
     return 'Keep the current model. Review the failed answers before testing again.';
@@ -68,7 +70,7 @@ const InferWorkloads = (() => {
 
   /** The setup page, filled in for this workload. Null when testing or switching it makes no sense. */
   function setupLink({ item, proof, falling, ending }) {
-    if (falling || proof.stage === 'Not ready' || ending.candidate?.urgent) return null;
+    if (proof.stage === 'Not ready' || ending.candidate?.urgent) return null;
     return 'setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate });
   }
 
@@ -86,7 +88,7 @@ const InferWorkloads = (() => {
 
   function coverage(item) {
     return [item.tied && 'Every version on the latest day must qualify. Showing one of ' + item.tied + '.',
-      item.repeated && plural(item.repeated, 'near copy', 'near copies') + ' excluded from the independent count.',
+      item.repeated && item.repeated + (item.repeated === 1 ? ' near copy' : ' near copies') + ' excluded from the independent count.',
       item.pending && plural(item.pending, 'ungraded answer') + ' counted as not passed.',
       item.totalsCritical && 'Critical failures in the daily totals still block this switch.',
       item.version && 'Candidate version ' + item.version + '.',
@@ -98,13 +100,11 @@ const InferWorkloads = (() => {
 
   const rate = part => percent(part.passed / part.checked, 1);
 
-  // `held` is true when only the number of recent failures stops the switch.
-  function explainDrift({ status, recent, before, allowed }, held = false) {
+  function explainDrift({ status, recent, before }) {
     if (status === 'Too few checks') return 'There are too few checks to tell whether quality has changed over time.';
     const figures = 'The latest ' + recent.checked + ' checks passed ' + rate(recent) + ' (since ' + day(recent.from) + '), against '
       + rate(before) + ' of the ' + before.checked + ' before them.';
-    return { Worse: 'Quality has fallen. ', Better: 'Quality has improved. ', Steady: 'No clear change over time. ' }[status] + figures
-      + (held ? ' The switch still waits, because this rule accepts up to ' + allowed + ' bad answers in the newest checks and does not compare them with the time before.' : '');
+    return { Worse: 'Quality has fallen. ', Better: 'Quality has improved. ', Steady: 'No clear change over time. ' }[status] + figures;
   }
 
   // The few things worth doing now, most useful first. Each one names a real workload.
@@ -112,8 +112,7 @@ const InferWorkloads = (() => {
     const best = (test, value) => entries.filter(test).reduce((a, b) => !a || value(b) > value(a) ? b : a, undefined);
     const ending = best(e => e.ending.current?.urgent, e => e.item.cost);
     const replace = best(e => e.ending.candidate?.urgent, e => e.item.cost);
-    const ready = best(e => e.proof.stage === 'Ready' && !e.falling && !e.ending.candidate?.urgent, e => e.item.savings);
-    const falling = best(e => e.falling, e => e.item.cost);
+    const ready = best(e => e.proof.stage === 'Ready' && !e.ending.candidate?.urgent, e => e.item.savings);
     const waiting = best(e => ['recent', 'overlap'].includes(e.proof.reason), e => e.item.cost);
     const promising = best(e => e.proof.stage === 'Promising' && !e.ending.candidate?.urgent, e => -e.proof.needed);
     const critical = best(e => e.item.critical > 0, e => e.item.cost);
@@ -123,10 +122,8 @@ const InferWorkloads = (() => {
       replace && { entry: replace, title: 'Choose another candidate for ' + replace.item.task, reason: replace.ending.candidate.text },
       ready && { entry: ready, title: 'Start with ' + ready.item.task,
         reason: 'The largest ready saving: ' + usd(ready.item.savings) + ' of ' + usd(ready.item.cost) + '.' },
-      falling && { entry: falling, title: 'Hold ' + falling.item.task,
-        reason: 'It meets the target overall, but the pass rate fell from ' + rate(falling.change.before) + ' to ' + rate(falling.change.recent) + '.' },
       waiting && { entry: waiting, title: 'Wait with ' + waiting.item.task, reason: waiting.proof.reason === 'overlap' ? 'Daily totals of the checks disagree. Open one complete file.'
-        : plural(waiting.change.recent.checked - waiting.change.recent.passed, 'bad answer') + ' in the newest ' + plural(waiting.change.recent.checked, 'check') + '. Read them, then check new answers.' },
+        : waiting.proof.hold.bad + ' of the newest ' + waiting.proof.hold.checked + ' were bad, and your goal allows ' + waiting.proof.hold.allowed + '.' },
       promising && { entry: promising, title: 'Finish checking ' + promising.item.task,
         reason: 'About ' + plural(promising.proof.needed, 'more check') + ' at the same pass rate could clear the target.' },
       critical && { entry: critical, title: 'Review the failure in ' + critical.item.task,

@@ -27,5 +27,5 @@ test('sample data includes one workload on hold because quality fell', () => {
   const { detectAll } = require('../src/drift');
   const list = rows(), found = detectAll(list);
   const falling = analyze(list).workloads.filter(item => found.get(item.key).status === 'Worse');
-  assert.deepEqual(falling.map(item => [item.task, item.status]), [['Invoice extraction', 'Quality fell']]);
+  assert.deepEqual(falling.map(item => [item.task, item.status]), [['Invoice extraction', 'Recent failures']]);
 });

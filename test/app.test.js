@@ -48,7 +48,7 @@ test('workload totals give the same policy results as daily rows', () => {
 
 test('next steps come from the results and never start a workload with falling quality', () => {
   const steps = actions(entries(rows()));
-  assert.deepEqual(steps.map(step => step.title), ['Start with Refund replies', 'Hold Invoice extraction',
+  assert.deepEqual(steps.map(step => step.title), ['Start with Refund replies', 'Wait with Invoice extraction',
     'Finish checking ' + steps[2].entry.item.task, 'Review the failure in Policy questions']);
   assert.equal(steps[2].entry.proof.stage, 'Promising');
   assert.deepEqual(actions([]), []);

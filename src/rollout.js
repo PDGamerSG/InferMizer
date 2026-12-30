@@ -85,7 +85,6 @@ const InferRollout = (() => {
       return result('roll back', 'Slow responses: p95 is ' + (small.p95 / large.p95).toFixed(1) + ' times that of the current model.');
     }
     if (verdict && verdict !== 'Recommend') return result('hold', 'The workload is not recommended right now: ' + verdict.toLowerCase() + '.');
-    if (drift === 'Worse') return result('hold', 'Recent quality is lower than before. Find the cause first.');
     if (rate(small) > limit) {
       return result('hold', 'Error rate ' + text(rate(small)) + ' is above the ' + text(limit) + ' limit, but the evidence is not clear yet.');
     }

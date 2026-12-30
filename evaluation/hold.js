@@ -3,7 +3,7 @@
 // Compares rules that put an approved model on hold because of its newest checks. All results are
 // simulated, and every rule sees the same checks. Nothing here changes a decision of the product.
 const { sequence } = require('../src/engine');
-const { detect } = require('../src/drift');
+const { detect, difference } = require('../src/drift');
 
 const goal = 0.9, day0 = Date.UTC(2026, 0, 1);
 const date = day => new Date(day0 + day * 86400000).toISOString().slice(0, 10);
@@ -59,7 +59,10 @@ function sinceAnyDay(days) {
 
 // Each rule gets all days, oldest first, and says whether the switch must wait.
 const rules = {
-  'A  now: against a perfect start': days => { const change = detect(days.slice(-80)); return change.status === 'Worse' || change.sensitive === true; },
+  'A  old: against a perfect start': days => {
+    const { status, recent, before } = detect(days.slice(-80));
+    return status !== 'Too few checks' && (status === 'Worse' || difference(recent, { ...before, passed: before.checked }).high < 0);
+  },
   'B  fall, or newest 50 under goal': days => { const change = detect(days.slice(-80)); return change.status === 'Worse' || (change.recent.checked >= 20 && wilsonUnder(change.recent)); },
   'C1 newest 50 under goal': days => under(newest(days, 50)),
   'C2 newest 200 under goal': days => under(newest(days, 200)),
@@ -180,7 +183,47 @@ function hidden(from, to, perDay, { runs = 600, seed = 5 } = {}) {
   return Object.fromEntries(names.map(name => [name, { known: middle(waits[name].known), hidden: middle(waits[name].hidden) }]));
 }
 
-if (require.main === module) {
+// Repeat D3 at 20 checks a day. Split the questions into two files and
+// repeat one of them each day. Copies have a later ID and the same label.
+function records(rate, to) {
+  const checks = require('../src/checks'), next = random(to ? 7 : 31122026);
+  let looks = 0, held = 0, runs = 0;
+  const waits = [];
+  for (let run = 0; run < 600; run++) {
+    const list = days(next, n => to && n >= 600 ? to : rate, 20, to ? 1200 : 1000);
+    const files = [[], []];
+    for (const [d, day] of list.entries()) for (let i = 0; i <= 20; i++) {
+      const hex = n => n.toString(16).padStart(16, '0');
+      files[i % 2].push(JSON.stringify({ type: 'check', v: 1, date: day.date, id: hex(d * 21 + i), family: hex(d * 20 + i % 20),
+        employee: 'P', team: 'T', task: 'T', current: 'L', candidate: 'S', costMicros: 100, candidateCostMicros: 1,
+        outcome: i % 20 < day.passed ? 'pass' : 'fail', sure: true, basis: 'rule', critical: false }));
+    }
+    const data = files.flatMap(file => checks.parse(file.join('\n')));
+    let hit = false, wait = Infinity;
+    for (let n = to ? 30 : 1; n <= list.length; n++) {
+      const [item] = checks.decide(data.filter(r => r.date <= list[n - 1].date));
+      if (item.checked !== n * 20) throw Error('Unexpected independent count');
+      if (to) {
+        if (n === 30 && !item.supported) { wait = null; break; }
+        if (n > 30 && item.status !== 'Recommend') { wait = n * 20 - 600; break; }
+      } else if (item.supported) {
+        looks++;
+        if (item.reason === 'recent') { held++; hit = true; }
+      }
+    }
+    if (hit) runs++;
+    if (wait !== null) waits.push(wait);
+  }
+  waits.sort((a, b) => a - b);
+  return to ? { median: waits[waits.length >> 1], within: waits.filter(n => n <= 200).length / waits.length }
+    : { looks: held / looks, runs: runs / 600 };
+}
+
+if (require.main === module && process.argv.includes('--records')) {
+  const d3 = names.find(name => name.startsWith('D3'));
+  for (const rate of [0.92, 0.95, 0.98]) console.log(rate, steady(rate, 20)[d3], records(rate));
+  for (const to of [0.88, 0.85, 0.70]) console.log('0.95 to', to, falls(0.95, to, 20)[d3], records(0.95, to));
+} else if (require.main === module) {
   const pct = value => (value * 100).toFixed(1) + '%', cell = value => String(value).padStart(13), show = n => n === Infinity ? 'over 600' : String(n);
   const table = (title, heads, rows) => { console.log('\n' + title + '\n' + ''.padEnd(34) + heads.map(cell).join('')); for (const name of names) console.log(name.padEnd(34) + rows.map(row => cell(row(name))).join('')); };
   for (const perDay of [10, 20, 100]) {
