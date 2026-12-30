@@ -7,7 +7,8 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 | Step | Part |
 |---|---|
 | See what each person and task spends | [Workspace](../app.html), [connectors](../connectors/README.md) for Anthropic, OpenAI and LiteLLM |
-| Test a cheaper model | [Answer comparison](../compare.html), [judge](../judge/README.md) with a check against your own labels, [local models](../local/README.md) |
+| Test a cheaper model | [Answer comparison](../compare.html), [judge](../judge/README.md) with task rubrics, [local models](../local/README.md) |
+| Check the judge | [Label pairs](../judge.html) for each rubric. A change to a rubric needs new labels. Other tasks keep their evidence. |
 | Decide | The dashboard checks an absolute target. The [offline report](../evaluation/README.md) also tests how much accuracy a switch could lose. Both tests allow repeated looks. The dashboard warns when a vendor stops a model. |
 | Compare rules | [Reproduce six rules](benchmark.md) or replay your own recorded scores in random order |
 | Switch and take back | [Gateway](../gateway/README.md) with gradual steps, automatic rollback and measured savings |
@@ -29,7 +30,6 @@ These come before new features, because each one can change the design.
 1. **One real account per connector.** Compare the result with the vendor's invoice for the same days.
 2. **One real switch.** Take one task from copies to 100% on a real provider, and compare the measured saving with the estimate.
 3. **Shared use.** Sign-in through a company account, one gateway for several computers, and a view of teams without single people.
-4. **Task rubrics.** Let a team describe what a good answer is for each task, and measure the judge again for each rubric.
 
 ## Later
 

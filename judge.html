@@ -33,7 +33,7 @@
   <main class="work" id="main">
     <div class="intro">
       <h1 class="title">Check the judge</h1>
-      <p class="lead">A judge model grades written answers that have no single correct result. Label some pairs yourself, without seeing its grades, to find out how far you can trust it.</p>
+      <p class="lead">Label at least 30 pairs for each rubric. You see the request and the rules first. The judge’s findings for a pair appear only after you choose.</p>
     </div>
     <div class="files">
       <label class="button">Open graded pairs or labels<input type="file" id="files" accept=".jsonl,.ndjson,.json" multiple></label>
@@ -46,8 +46,10 @@
         <span class="progress"><span id="count"></span><progress id="bar" aria-label="Pairs you labelled"></progress></span>
       </div>
       <div class="panel-body" id="task">
-        <h3>Request</h3>
-        <p class="text" id="request"></p>
+        <div class="context">
+          <div><h3>Request</h3><p class="text" id="request"></p></div>
+          <div id="rubric"></div>
+        </div>
         <div class="answers">
           <div><h3>Answer A</h3><p class="text" id="a"></p>
             <label class="serious"><input type="checkbox" id="seriousA"> A has a serious mistake</label></div>
@@ -63,30 +65,28 @@
         <p class="note small">A serious mistake could cause harm if someone used the answer, such as a wrong amount or a wrong person. Model names stay hidden.</p>
       </div>
       <p class="panel-body" id="finished" hidden>You labelled every pair in this file.</p>
+      <div class="panel-body" id="feedback" aria-live="polite" hidden></div>
     </section>
 
     <section aria-labelledby="statusTitle">
-      <h2 class="heading" id="statusTitle"></h2>
-      <p class="note" id="advice"></p>
-      <dl class="panel soft checks" id="checks"></dl>
+      <h2 class="heading" id="statusTitle">Judge checks by rubric</h2>
+      <p class="note" id="advice">Choose an answer to see checks for its rubric.</p>
+      <div id="checks"></div>
     </section>
 
     <section id="agreement" aria-labelledby="agreementTitle" hidden>
       <h2 class="heading" id="agreementTitle">You and the judge</h2>
       <div class="panel soft scroll" tabindex="0" role="region" aria-labelledby="agreementTitle"><table>
-        <thead><tr><td></td><th scope="col">Judge accepted</th><th scope="col">Judge rejected</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">You accepted</th><td id="bothPass"></td><td id="falseFail"></td></tr>
-          <tr><th scope="row">You rejected</th><td id="falsePass"></td><td id="bothFail"></td></tr>
-        </tbody>
+        <thead><tr><th scope="col">Rubric</th><th scope="col">Your choice</th><th scope="col">Judge accepted</th><th scope="col">Judge rejected</th></tr></thead>
+        <tbody id="counts"></tbody>
       </table></div>
       <div id="misses"></div>
     </section>
 
     <section aria-labelledby="resultTitle">
       <h2 class="heading" id="resultTitle">What the grades support</h2>
-      <p class="note">Your labels replace the judge's grades for the same pairs. The last column counts the judge's own mistakes. Until it reaches 90%, a saved usage file counts only the answers that you or a fixed rule decided. About 100 labels are usually enough for a good judge.</p>
-      <div class="panel soft scroll" tabindex="0" role="region" aria-labelledby="resultTitle"><table>
+      <p class="note">The table counts answers you labelled or a fixed rule decided. The last column estimates how far your labels support the full set. Until it reaches 90%, only your labels and fixed rules count as checks, along with critical failures. The CSV skips tasks whose judge has not passed its checks.</p>
+      <div class="panel soft scroll" id="resultTable" tabindex="0" role="region" aria-labelledby="resultTitle" hidden><table>
         <thead><tr><th scope="col">Task</th><th scope="col">Passed</th><th scope="col">Critical</th><th scope="col">Lowest pass rate supported</th><th scope="col">Supported by your labels</th></tr></thead>
         <tbody id="results"></tbody>
       </table></div>
