@@ -754,6 +754,8 @@ test('another model behind the same name starts the evidence again and raises on
   assert.equal(alert.level, 'act now');
   assert.equal((await g.admin('promote', route)).status, 409, 'reviewed evidence about the old model does not count either');
   await ask(42);
+  assert.equal((await g.admin('promote', route)).status, 409, 'the next version needs stronger evidence');
+  await ask(55);
   assert.equal((await g.admin('promote', route)).status, 200);
 });
 test('an answer from before the change does not look like a change back', () => {

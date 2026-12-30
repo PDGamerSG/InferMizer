@@ -30,7 +30,7 @@ Point an OpenAI-compatible client at `http://127.0.0.1:8788/v1`, with the gatewa
 | `x-infermizer-employee`, `x-infermizer-team`, `x-infermizer-task` | Labels of up to 80 characters. Send all three or none. Use pseudonyms. Percent-encode text that is not plain English letters. |
 | `x-infermizer-shadow: off` | Do not copy this request. |
 
-Requests without labels are only forwarded. The reply header `x-infermizer-model` names the model that answered. `GET /v1/models` lists the configured names.
+Requests without labels stay on the current model. So do requests with copies turned off, attachments such as images, or more than one answer. This also applies after a full switch. A price for attachments lets the gateway copy them, but the text checks cannot judge the attachment itself. The reply header `x-infermizer-model` names the model that answered. `GET /v1/models` lists the configured names.
 
 ## Settings
 
@@ -79,7 +79,7 @@ The command sends 48 invented support tickets through the gateway to one current
 
 A name such as `small-latest` can point to a new model from one day to the next, and some vendors send requests for an old model to a newer one. Then every earlier check is about a model that nobody uses any more.
 
-The gateway remembers the exact model that a provider names in its replies. If that name changes, the results of that model start again, evidence sent by the judge no longer counts, and an alert says so. A critical failure still blocks until you clear it. A switch in progress does not go back by itself, because the new model can be good. Review its answers soon.
+The gateway remembers the model named in each reply. A new name raises an alert and starts the checks again. Sending the same checked and passed counts again does not make them new. A critical failure still blocks until you clear it. An active switch keeps its share while it waits for fresh checks.
 
 This works only if the provider tells the truth in the `model` field. A provider that changes a model without a new name stays unnoticed here. The copies after a completed switch can still find worse answers.
 
@@ -162,14 +162,16 @@ Four things protect this evidence:
 
 - **No new start by time.** Quality counts from the first comparison of the two models and not only from the last 30 days, because each new start would be another chance to approve a bad model by luck. A clear drop in the last 30 days still blocks.
 - **No hidden person.** A switch moves a task for everybody. If the candidate clearly fails for one person, the task is not ready, however good the total is. The gateway stores a code for the person here, not the label.
-- **Enough prices.** At least 40 comparisons, and 80% of the answered ones, need a known cost on both sides. Otherwise the status is "Cost unknown".
+- **Enough prices.** The gateway checks prices for the last 30 days with comparisons. Both prices must be known for at least 40 pairs and 80% of answered pairs in those days. Otherwise the cost is unknown. Supplied savings cannot overrule a measured loss or an expired price.
 - **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
 
-A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence, and a candidate that comes later needs much more. The gateway counts them by the day of their first check, so configure all of them before you start. When the checks prove that a candidate misses the target, only one copy in twenty still goes to it, and the daily cap serves the others. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
+Replacing a batch, clearing a critical failure or changing a model starts a new set of checks. Each new start needs stronger evidence. This applies to copies and supplied results. The gateway keeps the highest number of candidates reported. Check the clock if it says that evidence comes from the future.
+
+A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence, and a candidate that comes later needs much more. The gateway counts them by the day of their first check, so configure all of them before you start. When the checks prove that a candidate misses the target, only one copy in twenty still goes to it, and the daily cap serves the others. An `override` skips the rule and records the reason. The reason covers only the checks known at that time. New failures in copies or supplied checks can end the switch. Live errors and slow answers still count. A model change ends the override.
 
 ## How it decides
 
-- Automatic checks see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
+- Automatic checks count a candidate answer cut off at the token limit as a failure, including after a full switch. They also see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
 - The same question asked again is one check, even with other spaces or capital letters.
 - A critical failure stays until an operator clears it. Newer good results do not undo it.
 - Results belong to a provider address and model ID. If you change what a model name means, its evidence is discarded and its switch ends.
@@ -177,14 +179,16 @@ A promotion needs evidence that passes the same rule as the dashboard. When seve
 - If the smaller model fails or has nothing to say before it sends anything, the current model answers instead. The failure counts only if the current model could answer. Status 400, 413 and 422 never count, because a client can cause them.
 - Someone who leaves before the first word counts as an error of the model they waited for.
 - At the last step the current model has no traffic, so its last measured response time stays the reference.
-- After a complete switch, `rollout.recheck` sends some requests to the old model as well. If the newest answers clearly fail more often than the policy allows, traffic goes back.
+- After a complete switch, `rollout.recheck` sends some requests to the old model as well. If the newest answers clearly fail more often than the policy allows, traffic goes back. That task and model pair need new checks before another switch.
 - Each result on live traffic is judged at once. A step moves on after enough healthy requests and time.
 
 ## Files
 
 The gateway stores its files in `dataDir`. They include `alerts.json`, `budget.json`, `scorecards.json`, `costs.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted. Set `shadow.retentionDays` to delete old pairs.
 
-If the disk is full, traffic still moves back at once. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved. If the gateway cannot save the alerts file, it keeps changes in memory and tries again. A restart during that failure can lose alerts.
+Keep the rollout log when you move a damaged `routes.json` aside. The gateway rebuilds critical blocks from that log. A later `clear` with a reason removes the block. Changing a provider address does not remove it.
+
+If the disk is full, traffic still moves back at once. On restart, a saved switch stays off if the gateway cannot write its state. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved. If the gateway cannot save the alerts file, it keeps changes in memory and tries again. A restart during that failure can lose alerts.
 
 ## Limits
 

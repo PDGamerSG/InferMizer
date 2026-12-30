@@ -4,6 +4,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { guard } = require('../src/rollout');
 const engine = require('../src/engine');
 const { verdict } = engine;
+const { penaltyFor } = require('./scorecards');
 const { decide } = require('../src/compare');
 
 class Refused extends Error {
@@ -24,7 +25,17 @@ function percentile95(values) {
  */
 function routes({ settings, policy, cards, saved = {}, log, save, targets, now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
   const active = new Map((saved.routes ?? []).map(route => [route.id, route]));
-  const evidence = new Map((saved.evidence ?? []).filter(item => item.targets === targets(item.current, item.candidate)).map(item => [workload(item), item]));
+  let unsaved = false, configured;
+  const evidence = new Map((saved.evidence ?? []).map(item => [workload(item), item]));
+  for (const item of evidence.values()) {
+    const target = targets(item.current, item.candidate);
+    // Older files used a zero timestamp for a model change.
+    if (item.targets !== target || (item.at === 0 && !item.forgotten)) {
+      discard(item, 'Model changed. Send new checks');
+      item.targets = target;
+      unsaved = true;
+    }
+  }
   const unlogged = [], checks = new Map();
   for (const [id, results] of saved.checks ?? []) {
     if (!active.has(id) || !Array.isArray(results)) continue;
@@ -32,7 +43,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
   }
   // Orders evidence and overrides. A clock can move back, or give two events the same time.
   let sequence = Math.max(0, ...[...evidence.values(), ...active.values()].flatMap(item => [item.sequence ?? 0, item.blocked ?? 0, item.override ?? 0]));
-  let unsaved = false;
+  for (const item of evidence.values()) if (item.critical && !item.blocked) item.blocked = item.sequence = ++sequence;
   const windows = new Map(); // Live results of the current step. A restart begins the step again.
   const size = Math.max(200, settings.requests * 2);
 
@@ -49,23 +60,55 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
    * or a different model, or to a wrong step. `logged` maps a route to its last logged action:
    * a rollback that was logged but not saved must not come back to life.
    */
-  function check(models, logged) {
+  function check(models, logged, past = []) {
+    configured = models;
+    // The log can be newer than the state, or the only copy left. Never recover a positive verdict from it.
+    const last = new Map();
+    for (const entry of past) {
+      if (!['critical', 'clear'].includes(entry.action) || !entry.sequence) continue;
+      sequence = Math.max(sequence, entry.sequence);
+      const key = workload(entry);
+      if (entry.sequence > (last.get(key)?.sequence ?? 0)) last.set(key, entry);
+    }
+    for (const [key, entry] of last) {
+      const item = evidence.get(key);
+      if (entry.sequence <= (item?.sequence ?? 0)) continue;
+      const { task, current, candidate, since, starts, compared } = entry;
+      evidence.set(key, { task, current, candidate, since, starts, compared, sequence: entry.sequence,
+        targets: targets(current, candidate), forgotten: 'More samples needed',
+        ...(entry.action === 'critical' && { blocked: entry.sequence }) });
+      unsaved = true;
+    }
+    // Back up blocks from older files or from a failed log write.
+    for (const [key, item] of evidence) if (item.blocked && last.get(key)?.sequence !== item.blocked) logCritical(item);
     for (const route of [...active.values()]) {
       if (logged.get(route.id) === 'roll back') { active.delete(route.id); checks.delete(route.id); safely(persist); continue; }
-      if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
+      if (!logged.has(route.id)) end(route, 'The saved switch has no log entry', 'gateway');
+      else if (evidence.get(workload(route))?.blocked > (route.override ?? 0)) end(route, 'Critical failure', 'gateway');
+      else if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
         end(route, 'The configuration changed', 'gateway');
       } else if (route.targets !== targets(route.current, route.candidate)) end(route, 'A model name now points to another model', 'gateway');
+    }
+    // A full disk may have lost both records of a rollback. Prove that the state can be saved first.
+    if (active.size && !safely(persist)) {
+      for (const route of [...active.values()]) end(route, 'Cannot save the switch at startup', 'gateway');
     }
   }
 
   /** How much stronger the evidence must be, over all candidates from copies and from supplied evidence. */
   function penaltyOf({ task, current, candidate }) {
-    const same = [...evidence.values()].filter(item => item.task === task && item.current === current), first = new Map();
-    for (const { candidate: name, since = '' } of [...cards.candidates(task, current), ...same]) if (!first.has(name) || since < first.get(name)) first.set(name, since);
-    // Each earlier start with other numbers counts like a candidate that came before.
-    const again = Array.from({ length: evidence.get(workload({ task, current, candidate }))?.starts ?? 0 }, (_, i) => ({ candidate: '#' + i, since: String(i) }));
-    const { penalty } = engine.standing([...again, ...[...first].map(([name, since]) => ({ candidate: name, since: '~' + since }))], candidate, policy.threshold);
-    return Math.max(penalty, ...same.map(item => item.compared ?? 1));
+    const same = [...evidence.values()].filter(item => item.task === task && item.current === current);
+    return penaltyFor([...cards.candidates(task, current), ...same], candidate, policy.threshold);
+  }
+
+  function worseSince(card, before) {
+    // A restart may have lost the last few comparisons. Only subtract a consistent baseline.
+    let { pairs = 0, failed = 0, missed = false } = before ?? {};
+    if (card.failed < failed || card.pairs - card.failed < pairs - failed) return card.missed;
+    pairs = card.pairs - pairs;
+    failed = card.failed - failed;
+    return failed > 0 && ((card.missed && !missed) ||
+      (pairs >= policy.minimum && engine.sequence(pairs - failed, pairs).high < policy.threshold));
   }
 
   function status(item, override = 0) {
@@ -73,11 +116,22 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     const card = cards.get(item.task, item.current, item.candidate, penalty), supplied = evidence.get(workload(item));
     // A critical failure stays until an operator clears it. Newer good results do not undo it.
     if (supplied?.blocked > override) return 'Critical failure';
-    const fresh = supplied && now() - supplied.at < policy.evidenceDays * 86400000;
-    // An override accepts the evidence known at that time. Newer supplied evidence still counts.
-    if (override) return fresh && supplied.sequence > override ? judged(supplied) : undefined;
+    const age = now() - supplied?.at;
+    const fresh = !supplied?.forgotten && age >= 0 && age < policy.evidenceDays * 86400000;
+    // Only the checks already known when the operator gave the reason are covered.
+    if (override) {
+      if (card && worseSince(card, item.accepted)) return 'Below quality target';
+      return fresh && supplied.sequence > override ? judged(supplied) : undefined;
+    }
     if (card?.missed) return card.status;
-    return fresh ? judged(supplied) : card?.status ?? 'More samples needed';
+    if (card?.status === 'No savings') return card.status;
+    const today = new Date(now()).toISOString().slice(0, 10);
+    if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today)) return 'Price expired';
+    if (fresh) return judged(supplied);
+    if (card) return card.status;
+    if (supplied?.forgotten) return supplied.forgotten;
+    if (age < 0) return 'Evidence is dated in the future';
+    return supplied ? 'Evidence expired' : 'More samples needed';
   }
 
   const event = (action, route, fields) => ({ at: new Date(now()).toISOString(), action, id: route.id, task: route.task,
@@ -88,6 +142,12 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     unsaved = false;
   }
   function safely(work) { try { work(); return true; } catch { return false; } }
+
+  function logCritical(item) {
+    const { blocked, since, starts, compared, critical } = item;
+    const entry = event('critical', item, { sequence: blocked, since, starts, compared, critical });
+    if (!safely(() => log(entry))) unlogged.push(entry);
+  }
 
   /** Write what a full disk refused earlier. */
   function retry() {
@@ -102,26 +162,45 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
       throw new Refused('Evidence needs whole numbers for cost and candidateCost (USD micros), checked, passed and critical', 400);
     }
     if (!(Number.isInteger(tried) && tried >= 1 && tried <= 100)) throw new Refused('compared must be the number of tested models, from 1 to 100', 400);
-    const blocked = critical ? sequence + 1 : evidence.get(workload(input))?.blocked;
     const before = evidence.get(workload(input)), failed = item => item.checked - item.passed;
-    const goesOn = !before || (checked >= before.checked && passed >= before.passed && failed(input) >= failed(before));
-    evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, ...(tried > 1 && { compared: tried }), at: now(),
+    const blocked = critical ? sequence + 1 : before?.blocked;
+    const compared = Math.max(tried, before?.compared ?? 1);
+    // A new receipt time or price does not turn the same checks into new evidence.
+    const discarded = before?.discarded;
+    if (!critical && discarded?.checked === checked && discarded.passed === passed) {
+      before.compared = compared;
+      safely(persist);
+      return { status: blocked ? 'Critical failure' : discarded.reason + '. These counts equal the old ones, so they may be the same checks' };
+    }
+    const goesOn = !before || before.forgotten || (checked >= before.checked && passed >= before.passed && failed(input) >= failed(before));
+    evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, discarded, ...(compared > 1 && { compared }), at: now(),
       since: before?.since ?? new Date(now()).toISOString().slice(0, 10), starts: (before?.starts ?? 0) + (goesOn ? 0 : 1),
       targets: targets(current, candidate), sequence: ++sequence, ...(blocked && { blocked }) });
+    if (critical) logCritical(evidence.get(workload(input)));
     // Bad news acts at once, even when it cannot be saved yet.
     safely(persist);
     const route = find(task, current);
     if (route?.candidate === candidate) review(route);
-    return { status: blocked ? 'Critical failure' : verdict({ ...input, penalty: penaltyOf(input) }, policy) };
+    return { status: status(input) };
+  }
+
+  function discard(item, reason) {
+    if (!item.forgotten) item.starts = (item.starts ?? 0) + 1;
+    if (item.checked !== undefined) item.discarded = { checked: item.checked, passed: item.passed, reason };
+    item.forgotten = reason;
+    item.at = 0;
   }
 
   /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */
   function clear({ task, current, candidate, reason }) {
-    if (!reason) throw new Refused('Give a reason', 400);
+    if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
     const item = evidence.get(workload({ task, current, candidate }));
     if (!item?.blocked) throw new Refused('No critical failure for this task and these models', 404);
-    log(event('clear', { task, current, candidate }, { by: 'operator', reason, share: 0 }));
-    evidence.delete(workload(item));
+    const { since, compared, targets } = item;
+    const starts = (item.starts ?? 0) + 1;
+    log(event('clear', item, { by: 'operator', reason, share: 0, sequence: ++sequence, since, starts, compared }));
+    evidence.set(workload(item), { task, current, candidate, since, starts, compared, targets, sequence, forgotten: 'More samples needed' });
+    cards.reset(item);
     safely(persist);
     return { status: status({ task, current, candidate }) };
   }
@@ -131,7 +210,12 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     if (given) supply({ ...given, task, current, candidate });
     const result = status({ task, current, candidate });
     const route = { id: randomUUID(), task, current, candidate, split, step: 0, share: settings.steps[0], state: 'ramping',
-      targets: targets(current, candidate), started: now(), stepStarted: now(), ...(override && { override: ++sequence }) };
+      targets: targets(current, candidate), started: now(), stepStarted: now() };
+    if (override) {
+      route.override = ++sequence;
+      const { pairs = 0, failed = 0, missed = false } = cards.get(task, current, candidate) ?? {};
+      route.accepted = { pairs, failed, missed };
+    }
     const details = { by: 'operator', evidence: result, ...(override && { override }) };
     if (result !== 'Recommend' && !override) {
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase();
@@ -171,9 +255,13 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     // At the last step the old model has no traffic, so its last measured speed stays the reference.
     if (seen.current.requests >= settings.requests && seen.current.p95) route.baseline = { requests: seen.current.requests, errors: 0, p95: seen.current.p95 };
     else if (route.baseline && seen.current.requests < settings.requests) seen.current = route.baseline;
-    const result = guard({ step: route.step, ...seen, verdict: status(route, route.override) }, settings);
+    const verdict = status(route, route.override);
+    const result = guard({ step: route.step, ...seen, verdict }, settings);
     route.note = result.reason;
-    if (result.action === 'roll back') return void end(route, result.reason, 'guard');
+    if (result.action === 'roll back') {
+      if (verdict === 'Below quality target' && route.override) invalidate(route);
+      return void end(route, result.reason, 'guard');
+    }
     if (!['advance', 'complete'].includes(result.action) || route.state === 'complete' ||
         now() - route.stepStarted < settings.stepSeconds * 1000) return;
     const from = route.share;
@@ -192,24 +280,41 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
    */
   function compared(pair) {
     const route = find(pair.task, pair.currentModel);
-    if (route?.state !== 'complete' || route.candidate !== pair.candidateModel) return;
+    if (route?.candidate !== pair.candidateModel) return;
+    if (route.state !== 'complete') return review(route);
     if (!checks.has(route.id)) checks.set(route.id, []);
     const list = checks.get(route.id);
     list.push(decide(pair).outcome);
     if (list.length > 200) list.shift();
     unsaved = true; // Save this window on the next maintenance pass.
     const counts = quality(route.id), bad = counts.failed;
-    if (list.length >= 20 && engine.sequence(list.length - bad, list.length).high < policy.threshold) end(route, 'Answers got worse after the switch: ' + bad + ' of ' + list.length + ' checked answers fail.', 'guard');
-    else {
+    if (list.length >= 20 && engine.sequence(list.length - bad, list.length).high < policy.threshold) {
+      invalidate(route);
+      end(route, 'Answers got worse after the switch: ' + bad + ' of ' + list.length + ' checked answers fail.', 'guard');
+    } else {
       review(route);
       if (active.has(route.id)) checked(route, counts);
     }
   }
+  function invalidate(route) {
+    const item = evidence.get(workload(route));
+    if (item) discard(item, 'Answers got worse. Send new checks');
+    cards.reset(route);
+  }
+
   /** The provider changed this model. Evidence about the old one no longer counts, but a critical failure still blocks. */
   function forget(model) {
+    cards.forget(model);
     const uses = item => item.current === model || item.candidate === model;
-    for (const item of evidence.values()) if (uses(item)) item.at = 0;
-    for (const route of active.values()) if (uses(route)) { checks.delete(route.id); windows.delete(route.id); }
+    for (const item of evidence.values()) if (uses(item)) discard(item, 'Model changed. Send new checks');
+    for (const route of active.values()) if (uses(route)) {
+      checks.delete(route.id);
+      windows.delete(route.id);
+      delete route.baseline;
+      delete route.override;
+      delete route.accepted;
+      route.note = 'Model changed. Waiting for new checks.';
+    }
     safely(persist);
   }
   function quality(id) {
