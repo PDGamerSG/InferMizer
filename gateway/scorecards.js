@@ -11,6 +11,13 @@ const fields = ['pairs', 'passed', 'failed', 'unscored', 'cost', 'candidateCost'
 // The same question asked again is not new evidence. Spaces and capital letters do not count.
 const fingerprint = messages => createHash('sha256').update(JSON.stringify(messages).toLowerCase().replace(/(\\[nrt]|\s)+/g, ' ')).digest('base64url').slice(0, 12);
 
+// An unscored pair never helps the candidate. Known failures alone can prove a miss.
+function decision({ cost, candidateCost, pairs, passed, failed, critical = 0 }, limits) {
+  const missed = pairs >= limits.minimum && sequence(pairs - failed, pairs, limits.alpha).high < limits.threshold;
+  const strict = verdict({ cost, candidateCost, checked: pairs, passed, critical }, limits);
+  return { missed, status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
+}
+
 /**
  * Automatic results per task and model pair. These checks see failed calls, wrong tools,
  * broken JSON and exact matches. They cannot grade other text, so such a pair is "unscored".
@@ -45,13 +52,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
 
   function summary({ task, current, candidate, repeated, days }) {
     const total = Object.fromEntries(fields.map(field => [field, Object.values(days).reduce((sum, day) => sum + day[field], 0)]));
-    const row = passed => ({ cost: total.cost, candidateCost: total.candidateCost, checked: total.pairs, passed, critical: 0 });
-    // An unscored pair never helps the candidate, so it counts as not passed for the verdict.
-    // Known failures alone can prove that the target is missed.
-    const missed = total.pairs >= limits.minimum && sequence(total.pairs - total.failed, total.pairs).high < limits.threshold;
-    const strict = verdict(row(total.passed), limits);
-    return { task, current, candidate, ...total, repeated, missed,
-      status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
+    return { task, current, candidate, ...total, repeated, ...decision(total, limits) };
   }
 
   return {
@@ -65,4 +66,4 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   };
 }
 
-module.exports = { scorecards };
+module.exports = { scorecards, decision };

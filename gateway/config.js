@@ -29,12 +29,13 @@ function label(value) {
     !/^[=+@-]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 }
 
-function webhookConfig(alerts, env) {
+function webhookConfig(alerts, env, required) {
   const { webhook } = object(alerts, 'alerts', ['webhook']);
   if (webhook === undefined) return {};
   const { urlEnv } = object(webhook, 'alerts.webhook', ['urlEnv']);
   need(typeof urlEnv === 'string' && /^[A-Z][A-Z0-9_]*$/.test(urlEnv), 'alerts.webhook.urlEnv must name an environment variable');
   need(!['INFERMIZER_GATEWAY_TOKEN', 'INFERMIZER_ADMIN_TOKEN'].includes(urlEnv), 'use a different variable for the webhook and gateway tokens');
+  if (!required) return { webhook: { urlEnv } }; // Replay reads the same file and sends no alerts.
   const address = env[urlEnv];
   need(typeof address === 'string' && address, 'set the webhook environment variable ' + urlEnv);
   let url;
@@ -69,10 +70,10 @@ function usdPrice(price, name) {
 }
 
 /** Check a parsed config, fill in defaults and read each provider key from the environment. */
-function configure(input, env = process.env) {
+function configure(input, env = process.env, { requireKeys = true } = {}) {
   object(input, 'config', ['port', 'dataDir', 'timeoutSeconds', 'providers', 'models', 'shadow', 'rollout', 'policy', 'alerts']);
   const result = { ...defaults, ...input };
-  if (input.alerts !== undefined) result.alerts = webhookConfig(input.alerts, env);
+  if (input.alerts !== undefined) result.alerts = webhookConfig(input.alerts, env, requireKeys);
   for (const part of ['shadow', 'rollout', 'policy']) {
     result[part] = { ...defaults[part], ...object(input[part] ?? {}, part, Object.keys(defaults[part])) };
   }
@@ -87,10 +88,10 @@ function configure(input, env = process.env) {
     need(keyEnv === undefined || /^[A-Z][A-Z0-9_]*$/.test(keyEnv), 'providers.' + name + '.keyEnv must be the name of an environment variable');
     need(!keyEnv || String(keyEnv) !== result.alerts?.webhook?.urlEnv, 'use a different variable for the webhook and provider keys');
     need(typeof streamUsage === 'boolean', 'providers.' + name + '.streamUsage must be true or false');
-    need(!keyEnv || env[keyEnv], 'set the environment variable ' + keyEnv + ' for provider ' + name);
+    need(!requireKeys || !keyEnv || env[keyEnv], 'set the environment variable ' + keyEnv + ' for provider ' + name);
     // Not enumerable, so that a printed or serialized config cannot reveal the key.
     providers.set(name, Object.defineProperty({ url: providerURL(provider.url, 'providers.' + name), streamUsage },
-      'key', { value: keyEnv ? env[keyEnv] : '' }));
+      'key', { value: keyEnv ? env[keyEnv] || undefined : '' }));
   }
   for (const [name, model] of Object.entries(object(input.models, 'models'))) {
     object(model, 'models.' + name, ['provider', 'model', 'price', 'settings']);
@@ -141,11 +142,11 @@ function tokens(env = process.env) {
   return { client, admin };
 }
 
-function load(file, env) {
+function load(file, env, options) {
   let input;
   try { input = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')); }
   catch (error) { throw new Error('Gateway config: cannot read ' + file + (error instanceof SyntaxError ? ' as JSON' : '')); }
-  return configure(input, env);
+  return configure(input, env, options);
 }
 
 module.exports = { configure, tokens, load, label };

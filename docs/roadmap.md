@@ -8,6 +8,7 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 |---|---|
 | See what each person and task spends | [Workspace](../app.html), [connectors](../connectors/README.md) for Anthropic, OpenAI and LiteLLM |
 | Test a cheaper model | [Answer comparison](../compare.html), [judge](../judge/README.md) with task rubrics, [local models](../local/README.md) |
+| Compare models on saved requests | [Replay](../replay/README.md) samples each task and reports quality, cost and speed |
 | Check the judge | [Label pairs](../judge.html) for each rubric. A change to a rubric needs new labels. Other tasks keep their evidence. |
 | Decide | The dashboard checks an absolute target. The [offline report](../evaluation/README.md) also tests how much accuracy a switch could lose. Both tests allow repeated looks. The dashboard warns when a vendor stops a model. |
 | Compare rules | [Reproduce six rules](benchmark.md) or replay your own recorded scores in random order |

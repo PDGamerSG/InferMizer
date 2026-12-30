@@ -2,6 +2,8 @@
 
 The gateway runs on your computer between an application and its model provider. It returns the current model's answer, then copies some requests to a smaller model and compares the results. When the evidence supports a switch, you can give the smaller model a share of live traffic. If that model starts to fail, the gateway takes the share back.
 
+If you already have logs, [replay saved requests](../replay/README.md) to compare several models without starting the gateway.
+
 ## Try it without a key
 
 ```sh

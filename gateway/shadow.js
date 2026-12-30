@@ -94,4 +94,4 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
   };
 }
 
-module.exports = { shadow };
+module.exports = { shadow, transcript };

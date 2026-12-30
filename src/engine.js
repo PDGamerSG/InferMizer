@@ -15,11 +15,12 @@ const InferEngine = (() => {
    * all looks together, so a team can read it after every check. An ordinary interval cannot:
    * it is wrong more often the more often somebody looks. (Beta-binomial confidence sequence
    * with a Beta(19, 1) weight, which is narrowest near a pass rate of 95%.)
+   * For several comparisons, callers can split the default 0.05 error allowance among them.
    */
-  function sequence(passed, total) {
+  function sequence(passed, total, alpha = 0.05) {
     if (!total) return { low: 0, high: 1 };
     const failed = total - passed, rate = passed / total;
-    const mix = logBeta(19 + passed, 1 + failed) - logBeta(19, 1) - Math.log(20);
+    const mix = logBeta(19 + passed, 1 + failed) - logBeta(19, 1) - Math.log(1 / alpha);
     const allowed = p => mix < (passed ? passed * Math.log(p) : 0) + (failed ? failed * Math.log(1 - p) : 0);
     // The allowed rates are one range around the measured rate, so halving finds each end.
     const end = far => {
@@ -39,7 +40,7 @@ const InferEngine = (() => {
     if (row.critical) return 'Critical failure';
     if (row.candidateCost >= row.cost) return 'No savings';
     if (row.checked < limits.minimum) return 'More samples needed';
-    const { low, high } = sequence(row.passed, row.checked);
+    const { low, high } = sequence(row.passed, row.checked, limits.alpha);
     if (low >= limits.threshold) return 'Recommend';
     // Only a range that lies completely under the target shows a miss. Otherwise it is still open.
     return high < limits.threshold ? 'Below quality target' : 'More samples needed';
