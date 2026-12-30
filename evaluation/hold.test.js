@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { steady, falls, breaks, edge } = require('./hold');
+const { rule, steady, falls, breaks, edge } = require('./hold');
 
 const pick = (result, start) => result[Object.keys(result).find(name => name.startsWith(start))];
 
@@ -21,5 +21,11 @@ test('proof against the goal keeps its 5% over all looks', () => {
 });
 test('worse evidence never lifts a hold that only counts the newest checks', () => {
   const found = breaks({ cases: 4000 });
-  for (const start of ['C1', 'C2', 'D1', 'D2']) { const { holds, ...ways } = pick(found, start); assert.ok(holds > 10); assert.deepEqual(Object.values(ways), [0, 0, 0], start); }
+  for (const start of ['C1', 'C2', 'D3']) { const { holds, ...ways } = pick(found, start); assert.ok(holds > 10); assert.deepEqual(Object.values(ways), [0, 0, 0], start); }
+});
+test('one more failure can push a bad day out of the newest 100, but not out of every newest group', () => {
+  const days = [[300, 300], [50, 30], [99, 94]].map(([checked, passed], i) => ({ date: '2026-12-0' + (i + 1), checked, passed }));
+  const more = days.map((day, i) => i === 2 ? { ...day, checked: 100 } : day);
+  assert.deepEqual([rule('D1')(days), rule('D1')(more)], [true, false]);
+  assert.deepEqual([rule('D3')(days), rule('D3')(more)], [true, true]);
 });

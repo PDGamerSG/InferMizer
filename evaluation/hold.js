@@ -25,6 +25,15 @@ function wilsonUnder({ checked, passed }) {
   return (center + z * Math.sqrt((rate * (1 - rate) + z * z / (4 * checked)) / checked)) / (1 + z * z / checked) < goal;
 }
 const over = ({ checked, passed }) => checked >= 20 && passed < goal * checked - 1e-9;
+function anyOver(days, size) {
+  let checked = 0, passed = 0;
+  for (let i = days.length - 1; i >= 0; i--) {
+    checked += days[i].checked;
+    passed += days[i].passed;
+    if (checked >= size && over({ checked, passed })) return true;
+  }
+  return false;
+}
 const under = ({ checked, passed }) => checked >= 20 && sequence(passed, checked).high < goal;
 
 /**
@@ -58,9 +67,14 @@ const rules = {
   // Waiting is the safe side, so it needs no proof: more bad answers than the goal allows are enough.
   'D1 newest 100 over the limit': days => over(newest(days, 100)),
   'D2 newest 200 over the limit': days => over(newest(days, 200)),
+  // One more failure can complete the newest 100 and push an older bad day out. Looking at every newest
+  // group of at least 100 avoids that: a failure can only add to each group.
+  'D3 any newest 100 or more over': days => anyOver(days, 100),
   'none: only all checks together': () => false
 };
 const names = Object.keys(rules);
+/** The same rule by the first letters of its name. */
+const rule = start => rules[names.find(name => name.startsWith(start))];
 const enough = days => { const all = newest(days, Infinity); return all.checked >= 40 && sequence(all.passed, all.checked).low >= goal; };
 
 /** Checks of one model. `rate` gives the true pass rate of a check by its number. */
@@ -193,4 +207,4 @@ if (require.main === module) {
   table('20,000 random histories. Holds of a model that is good enough in total, and how often worse evidence lifts one', ['holds', 'pass to fail', 'more on a day', 'one more day'], ways.map(way => name => found[name][way]));
 }
 
-module.exports = { steady, falls, edge, breaks, hidden, sinceAnyDay, names, goal, date };
+module.exports = { rule, steady, falls, edge, breaks, hidden, sinceAnyDay, names, goal, date };

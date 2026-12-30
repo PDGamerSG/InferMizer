@@ -241,7 +241,7 @@ Work on experiments often combines the two sides. [Datadog](https://docs.datadog
 
 A workload with enough evidence can still be put on hold because of its newest checks. The rule in use (A) compares them with a *perfect* time before. Five failures in the newest group are then enough, whether it holds 50 checks or 100. Five in 100 are what a model with 95% right answers makes, so most holds are chance. An earlier note named 15% of looks. That is true only for 20 checks a day.
 
-[hold.js](../evaluation/hold.js) compares eight rules on the same simulated checks. Every rule comes on top of the main rule: all checks together must support the goal of 90%.
+[hold.js](../evaluation/hold.js) compares nine rules on the same simulated checks. Every rule comes on top of the main rule: all checks together must support the goal of 90%.
 
 | | The switch waits when |
 |---|---|
@@ -250,6 +250,7 @@ A workload with enough evidence can still be put on hold because of its newest c
 | C1, C2 | the newest 50 or 200 are proven to be under the goal |
 | C3 | the checks since any day are proven to be under the goal, with 5% shared among all days |
 | D1, D2 | more of the newest 100 or 200 are bad than the goal allows |
+| D3 | the same, for any group of newest days with at least 100 checks |
 
 ```sh
 node evaluation/hold.js
@@ -265,6 +266,7 @@ C2 newest 200 under goal                   0.0%         0.0%         0.0%       
 C3 under goal since any day                0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 D1 newest 100 over the limit               2.9%         4.7%         0.8%        18.7%         0.0%         0.0%
 D2 newest 200 over the limit               0.2%         1.0%         0.1%         1.2%         0.0%         0.0%
+D3 any newest 100 or more over             4.4%         5.2%         1.2%        20.0%         0.0%         0.0%
 none: only all checks together             0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 
 Steady model, 20 checks a day, 1,000 checks. Looks on hold, and runs with any hold
@@ -276,6 +278,7 @@ C2 newest 200 under goal                   0.0%         0.0%         0.0%       
 C3 under goal since any day                0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 D1 newest 100 over the limit               3.0%         3.8%         0.8%        15.3%         0.0%         0.0%
 D2 newest 200 over the limit               0.3%         0.8%         0.0%         0.8%         0.0%         0.0%
+D3 any newest 100 or more over             4.2%         4.3%         1.1%        16.2%         0.0%         0.0%
 none: only all checks together             0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 
 Steady model, 100 checks a day, 1,000 checks. Looks on hold, and runs with any hold
@@ -287,6 +290,7 @@ C2 newest 200 under goal                   0.0%         0.0%         0.0%       
 C3 under goal since any day                0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 D1 newest 100 over the limit               2.2%         1.3%         0.9%         6.7%         0.0%         0.0%
 D2 newest 200 over the limit               0.0%         0.0%         0.1%         0.7%         0.0%         0.0%
+D3 any newest 100 or more over             2.2%         1.3%         1.0%         6.7%         0.0%         0.0%
 none: only all checks together             0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 
 Falls from 95%, 20 checks a day. Median checks until the switch waits, and share within 200
@@ -298,6 +302,7 @@ C2 newest 200 under goal                    240        43.2%          140       
 C3 under goal since any day                 240        43.2%          140        75.0%           60       100.0%
 D1 newest 100 over the limit                 80        94.9%           60       100.0%           40       100.0%
 D2 newest 200 over the limit                140        80.5%          100        98.9%           40       100.0%
+D3 any newest 100 or more over               80        95.6%           60       100.0%           40       100.0%
 none: only all checks together              240        43.2%          140        75.0%           60       100.0%
 
 Falls from 98%, 20 checks a day. Median checks until the switch waits, and share within 200
@@ -309,6 +314,7 @@ C2 newest 200 under goal               over 600         0.7%          380       
 C3 under goal since any day            over 600         0.0%          400         3.2%           80        99.8%
 D1 newest 100 over the limit                100        93.7%           80        99.8%           40       100.0%
 D2 newest 200 over the limit                180        78.0%          140        98.3%           80       100.0%
+D3 any newest 100 or more over              100        94.3%           80        99.8%           40       100.0%
 none: only all checks together         over 600         0.0%          400         2.7%          120        99.5%
 
 Falls from 95%, 100 checks a day. Median checks until the switch waits, and share within 200
@@ -320,6 +326,7 @@ C2 newest 200 under goal                    300        40.4%          200       
 C3 under goal since any day                 300        40.4%          200        73.6%          100       100.0%
 D1 newest 100 over the limit                100        89.3%          100        99.6%          100       100.0%
 D2 newest 200 over the limit                200        78.5%          100        98.7%          100       100.0%
+D3 any newest 100 or more over              100        89.3%          100        99.6%          100       100.0%
 none: only all checks together              300        40.4%          200        73.6%          100       100.0%
 
 Falls from 98%, 100 checks a day. Median checks until the switch waits, and share within 200
@@ -331,6 +338,7 @@ C2 newest 200 under goal               over 600         0.7%          400       
 C3 under goal since any day            over 600         0.0%          400         4.7%          100        99.8%
 D1 newest 100 over the limit                100        88.3%          100        99.5%          100       100.0%
 D2 newest 200 over the limit                200        77.3%          200        98.2%          100       100.0%
+D3 any newest 100 or more over              100        88.3%          100        99.5%          100       100.0%
 none: only all checks together         over 600         0.0%          400         2.7%          200        99.5%
 
 Falls from 95% to 90%, which still meets the goal, 20 checks a day
@@ -342,6 +350,7 @@ C2 newest 200 under goal                    440        23.1%
 C3 under goal since any day                 440        23.1%
 D1 newest 100 over the limit                120        77.6%
 D2 newest 200 over the limit                200        51.0%
+D3 any newest 100 or more over              120        78.7%
 none: only all checks together              440        23.1%
 
 The same after 3,000 checks at 95%, 20 checks a day, 1,200 checks watched
@@ -353,6 +362,7 @@ C2 newest 200 under goal              over 1200         0.5%          720       
 C3 under goal since any day           over 1200         0.0%         1020         0.0%          100        99.5%
 D1 newest 100 over the limit                 80        91.5%           60       100.0%           40       100.0%
 D2 newest 200 over the limit                160        78.5%          120        97.0%           60       100.0%
+D3 any newest 100 or more over               80        92.0%           60       100.0%           40       100.0%
 none: only all checks together        over 1200         0.0%    over 1200         0.0%          460         0.0%
 
 A model at exactly 90%. Runs with a hold at any of all looks, 20 checks a day
@@ -364,6 +374,7 @@ C2 newest 200 under goal                   0.5%         1.0%
 C3 under goal since any day                1.0%         0.0%
 D1 newest 100 over the limit             100.0%       100.0%
 D2 newest 200 over the limit              99.5%       100.0%
+D3 any newest 100 or more over           100.0%       100.0%
 none: only all checks together             0.0%         0.0%
 
 Falls from 97% to 70% in the middle of a day. Median checks until the switch waits, order known or hidden in one total
@@ -375,6 +386,7 @@ C2 newest 200 under goal                    110          150          120       
 C3 under goal since any day                  80          150           90          150
 D1 newest 100 over the limit                 30           50           30          150
 D2 newest 200 over the limit                 60          150           60          150
+D3 any newest 100 or more over               30           50           30          150
 none: only all checks together              110          150          130          150
 
 20,000 random histories. Holds of a model that is good enough in total, and how often worse evidence lifts one
@@ -386,13 +398,15 @@ C2 newest 200 under goal                    205            0            0       
 C3 under goal since any day                 295            0            0            2
 D1 newest 100 over the limit                758            0            0            0
 D2 newest 200 over the limit                569            0            0            0
+D3 any newest 100 or more over              809            0            0            0
 none: only all checks together                0            0            0            0
 ~~~
 
 - **A** holds a steady 95% model in 9% to 51% of looks. It also breaks its own promise: an added failure can move the border of the newest group and lift a hold.
 - **B** holds much less, but worse evidence lifts a hold more often than under A.
 - **C** never held a steady model here. Its price is high. Proof takes many checks, so after 3,000 good checks a fall from 95% to 85% stays unnoticed for 720 checks or more. In many cases C is no faster than the main rule alone.
-- **D1** holds a steady 95% model in about 1% of looks and notices a fall to 85% after a median of 60 to 100 checks. No added or changed failure lifted a hold in 20,000 histories. It can be said in one sentence: "12 of the newest 100 were bad, and your goal allows 10."
+- **D3** is the best choice here. It holds a steady 95% model in about 1% of looks and notices a fall to 85% after a median of 60 to 100 checks. It can be said in one sentence: "12 of the newest 100 were bad, and your goal allows 10."
+- **D1 is not enough.** One more failure can complete the newest 100 and push an older bad day out, which lifts the hold. The random search missed this, and a test now shows it. Under D3 a failure can only add to each group, so it can never lift a hold.
 - Waiting is the safe side, so it needs no proof. That is why D can be quicker than C.
 - A model exactly at the goal is held at some time under D. It is also rarely approved at all.
 - **Hidden order:** a daily total cannot show a fall inside the day. With one total of 300 checks, every rule waits until the end of that day.
