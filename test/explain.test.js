@@ -89,3 +89,16 @@ test('a model that ends is not simply kept', () => {
 test('a file without costs says so', () => {
   assert.match(explain({ ...item, cost: 0, candidateCost: 0 }, base).reason, /shows no cost/);
 });
+
+test('a hold because of recent failures says how many there are, how many are fine and what ends it', () => {
+  const { analyze } = require('../src/engine'), { list, actions } = require('../src/workloads'), { detectAll } = require('../src/drift');
+  const day = (n, passed) => ({ date: '2026-12-' + String(n).padStart(2, '0'), employee: 'Ana', team: 'Support', task: 'Routing', current: 'Large', candidate: 'Small', requests: 500, cost: 5e6, candidateCost: 5e5, checked: 100, passed, critical: 0 });
+  const rows = Array.from({ length: 10 }, (_, i) => day(i + 1, i === 9 ? 95 : 96)), [found] = analyze(rows).workloads;
+  assert.equal(found.reason, 'recent');
+  const words = explain(found, base);
+  assert.match(words.reason, /5 of the newest 100 were bad\. This rule accepts up to 4/);
+  assert.match(words.changes, /5 bad answers since 2026-12-10.*at most 4 of the newest checks/);
+  // What the text promises is what the engine does.
+  assert.equal(analyze([...rows.slice(0, 9), day(10, 96)]).workloads[0].status, 'Recommend');
+  assert.deepEqual(actions(list(analyze(rows), base, detectAll(rows))).map(step => step.title), ['Wait with Routing']);
+});

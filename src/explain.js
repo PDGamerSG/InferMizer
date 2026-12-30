@@ -44,8 +44,9 @@ const InferExplain = (() => {
     if (proof.reason === 'overlap') return { tone: 'wait', decision: 'Wait with the switch', open: true,
       reason: 'Daily totals disagree. Some answers may appear twice.', changes: 'Open one complete file for these days.', more: null };
     if (proof.reason === 'recent') return { tone: 'wait', decision: 'Wait with the switch', open: true,
-      reason: 'Recent failures would show a drop against a perfect earlier run. The actual change is unclear.',
-      changes: 'Review recent mistakes and check new answers.', more: null };
+      reason: 'All checks together are good enough, but ' + count(change.recent.checked - change.recent.passed) + ' of the newest ' + count(change.recent.checked) + ' were bad. This rule accepts up to ' + change.allowed
+        + ', to notice a drop early. It can be the start of a drop, or only chance.',
+      changes: 'Read the ' + plural(change.recent.checked - change.recent.passed, 'bad answer') + ' since ' + change.recent.from + '. Then check new ones. The wait ends when at most ' + change.allowed + ' of the newest checks are bad.', more: null };
     if (proof.reason === 'drop') return { tone: 'wait', open: true, decision: 'Wait with the switch', reason: 'The newest answers were worse: ' + count(change.recent.passed) + ' of ' + count(change.recent.checked)
       + ' were good enough, against ' + count(change.before.passed) + ' of ' + count(change.before.checked) + ' before.', changes: 'Find out what changed, then look at the next answers.', more: null };
     if (proof.stage === 'Ready') return { tone: 'go', decision: 'Switch to ' + candidate + ', step by step',

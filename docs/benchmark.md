@@ -237,6 +237,55 @@ Showing savings beside quality is not new. [LLMShift](https://github.com/DeChuks
 
 Work on experiments often combines the two sides. [Datadog](https://docs.datadoghq.com/experiments/statistics/expected_regret_and_evsi/) compares the expected regret of a decision today with that after one more week. [VWO](https://help.wingify.com/hc/en-us/articles/59066062029977-How-Wingify-Calculates-a-Winning-Variation) decides when the potential loss is small enough. [Schultzberg and Frånberg](https://arxiv.org/abs/2608.12949) add a cost for each observation to the loss of a wrong decision. A combined value needs a price for a bad outcome, which a team rarely has for a model's answers.
 
+## What the hold costs
+
+A workload that has enough evidence can still be put on hold because of its newest checks. There are two reasons. "Quality fell" compares the newest checks with those before them. "Review recent failures" compares the newest checks with a *perfect* time before, so that a worse start can never lift a hold.
+
+The second reason causes almost all holds. Five failures in the newest group are enough, whether that group has 50 checks or 100. A group takes whole days, so with 100 checks a day it has 100. Five failures in 100 are exactly what a model with 95% right answers makes.
+
+```sh
+node evaluation/hold.js
+```
+
+~~~text
+A model that stays the same: share of looks on hold, once all checks together are good enough
+True rate  Checks a day  On hold  Median length  90% end within
+      93%            10    16.2%      20 checks       50 checks
+      93%            20    27.1%      40 checks       80 checks
+      93%           100    73.7%     200 checks      400 checks
+      95%            10     8.4%      20 checks       50 checks
+      95%            20    15.0%      40 checks       80 checks
+      95%           100    53.1%     100 checks      300 checks
+      97%            10     1.5%      20 checks       40 checks
+      97%            20     3.1%      20 checks       60 checks
+      97%           100    18.6%     100 checks      200 checks
+      99%            10     0.0%      10 checks       40 checks
+      99%            20     0.0%      20 checks       40 checks
+      99%           100     0.4%     100 checks      100 checks
+
+Runs with a hold within the next 200 checks, after 600 good checks
+Checks a day  Before  After  Rule in use  Only a real fall  Fall, or newest clearly under 90%
+          20     95%    95%        66.4%             13.0%                              13.1%
+          20     97%    97%        20.1%              6.2%                               6.2%
+          20     95%    90%        99.7%             50.7%                              53.0%
+          20     97%    90%        99.8%             50.9%                              54.8%
+          20     97%    85%       100.0%             84.7%                              93.8%
+          20     97%    70%       100.0%            100.0%                             100.0%
+         100     95%    95%        81.4%              4.5%                               4.5%
+         100     97%    97%        35.3%              2.8%                               2.8%
+         100     95%    90%       100.0%             41.1%                              42.0%
+         100     97%    90%       100.0%             53.0%                              54.1%
+         100     97%    85%       100.0%             90.4%                              93.8%
+         100     97%    70%       100.0%            100.0%                             100.0%
+~~~
+
+- **It is mostly chance for a model near 95%.** With 100 checks a day, such a model is on hold in about half of all looks. An earlier note named 15%, which is true only for 20 checks a day.
+- **It is a weak alarm.** It notices every fall here, but it also goes off in 66% to 81% of runs in which a 95% model did not change.
+- **A hold is short but comes back.** Half of them end within one or two days of checks.
+- **Without the second reason** the rule would notice a fall from 95% to 90% in 41% to 51% of runs within 200 checks, with 5% to 13% false alarms. A worse start could then lift a hold. The main rule would not change: all checks together must still support the goal.
+
+The rule stays as it is until a review of the program is finished. The last column shows a third choice that notices large falls a little more often.
+
 ## Limits
 
 - These rates describe the rule. They do not cover faults in the program around it. Two reviews on 31 December 2026 found more than thirty such faults, for example evidence of an older model that still counted.
