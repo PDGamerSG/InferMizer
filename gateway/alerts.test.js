@@ -198,6 +198,19 @@ test('F: reject unknown alert settings, invalid variable names and unsafe addres
     { TEST_KEY: 'http://localhost/private' }), /different/);
 });
 
+test('a model that its vendor stops gives one alert, which another model resolves', async t => {
+  const g = await setup(t);
+  const kinds = async () => (await g.admin('alerts')).alerts.map(a => [a.model, a.kind, a.open]);
+  assert.deepEqual(await kinds(), []);
+  g.input.models.small.model = 'gpt-4.1-mini'; // Ends on 14 January 2027, 35 days after the test's clock.
+  await g.restart();
+  await g.restart();
+  assert.deepEqual(await kinds(), [['small', 'model ends', true]]);
+  assert.match((await g.admin('alerts')).alerts[0].text, /^small \(2027-01-14\)/);
+  g.input.models.small.model = 'gpt-6-luna';
+  await g.restart();
+  assert.deepEqual(await kinds(), [['small', 'model ends', false]]);
+});
 test('critical evidence stays open through good evidence until cleared, including refused promotions', async t => {
   const g = await setup(t);
   await g.admin('promote', { ...route, evidence: critical });

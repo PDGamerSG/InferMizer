@@ -364,10 +364,23 @@ const InferSetup = (() => {
   }
 
   /** The commands and names for the steps after the file. They never contain a key or a token. */
-  function nextSteps(config) {
+  const quoted = text => "'" + String(text).replaceAll("'", "'\\''") + "'";
+  // A header cannot carry every letter, and a shell gives some of them a meaning.
+  const headerText = text => encodeURIComponent(text).replace(/[!'()*]/g, letter => '%' + letter.charCodeAt(0).toString(16).toUpperCase());
+
+  /** Read what the workspace put in the address. Text that the gateway would refuse is ignored. */
+  function fromAddress(hash) {
+    const given = new URLSearchParams(hash.replace(/^#/, '')), read = name => given.get(name) ?? '';
+    const [task, current, candidate] = ['task', 'current', 'candidate'].map(read);
+    return [task, current, candidate].every(label) && current !== candidate ? { task, current, candidate } : null;
+  }
+
+  function nextSteps(config, task = 'Ticket routing') {
     const port = config.port ?? defaults.port, address = `http://127.0.0.1:${port || 'PORT'}/v1`;
     const [first] = Object.keys(config.shadow?.candidates ?? config.models);
     const body = JSON.stringify({ model: first, messages: [{ role: 'user', content: 'Hello' }] }).replaceAll("'", "'\\''");
+    const grade = `node judge/run.js --pairs ${quoted((config.dataDir ?? defaults.dataDir) + '/pairs.jsonl')} --out local-data/graded.jsonl --model JUDGE --url http://127.0.0.1:11434/v1`;
+    const candidate = config.shadow?.candidates?.[first]?.[0], atPort = port === defaults.port ? '' : ' --port ' + (port || 'PORT');
     const read = name => ({ name, command: `read -rs ${name} && export ${name}` });
     return { address, anyPort: port === 0, model: first,
       ...(config.alerts?.webhook && { webhook: read(config.alerts.webhook.urlEnv) }),
@@ -376,10 +389,13 @@ const InferSetup = (() => {
       create: `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`,
       start: 'node gateway/index.js local-data/gateway.json',
       request: [`curl ${address}/chat/completions`, '-H "authorization: Bearer $INFERMIZER_GATEWAY_TOKEN"', '-H "content-type: application/json"',
-        '-H "x-infermizer-employee: person-1"', '-H "x-infermizer-team: support"', '-H "x-infermizer-task: ticket-routing"', `-d '${body}'`].join(' \\\n  '),
-      status: 'node gateway/ctl.js status' + (port === defaults.port ? '' : ' --port ' + (port || 'PORT')) };
+        '-H "x-infermizer-employee: person-1"', '-H "x-infermizer-team: support"', `-H "x-infermizer-task: ${headerText(task)}"`, `-d '${body}'`].join(' \\\n  '),
+      candidate, stored: Boolean(config.shadow?.storeAnswers),
+      grade, send: `${grade} --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:${port || 'PORT'}`,
+      promote: `node gateway/ctl.js promote --task ${quoted(task)} --current ${quoted(first)} --candidate ${quoted(candidate ?? 'CANDIDATE')}` + atPort,
+      status: 'node gateway/ctl.js status' + atPort };
   }
 
-  return { defaults, check, example, blankProvider, blankModel, build, problems, warnings, looksLikeKey, estimate, checksWithoutFailure, lines, nextSteps, toPath };
+  return { defaults, check, example, blankProvider, blankModel, build, problems, warnings, looksLikeKey, estimate, checksWithoutFailure, lines, fromAddress, nextSteps, toPath };
 })();
 if (typeof module !== 'undefined') module.exports = InferSetup;

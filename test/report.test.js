@@ -11,7 +11,7 @@ for (const [task, title, plan] of [
   ['Email drafting', 'Switch gradually to Small', true],
   ['Invoice extraction', 'Wait', false],
   ['Campaign briefs', 'Keep testing', false],
-  ['Proposal writing', 'Test first', false],
+  ['Meeting notes', 'Test first', false],
   ['Complex debugging', 'Keep Large', false],
   ['Policy questions', 'Keep Large', false],
   ['Ticket tagging', 'Keep Small', false]

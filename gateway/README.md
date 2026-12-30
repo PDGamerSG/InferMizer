@@ -105,6 +105,7 @@ An open alert keeps its ID across restarts. The gateway sends it once when it op
 | quality falling | Recent checks after a complete switch meet the rule below. The alert closes on recovery or when the route ends. |
 | no saving | A live switch saves zero or costs more. Both models need 20 priced answers each. The alert closes when savings turn positive, become unknown or the route ends. |
 | price ends | A model's last price day is at most seven UTC days away or has passed. Update the date or remove the offer and restart. A new date in the warning period gets its own alert. |
+| model ends | The vendor stops this model, or sends its requests to another one, within 90 days or already. The [list](../src/retirements.js) covers OpenAI and Google and is copied by hand. Test another model and update the config. |
 | budget used | Spending reaches the daily cap or the remaining budget cannot cover a copy. Money held by other workers alone does not count. A new UTC day or a changed cap resets the alert. |
 | cannot write | The gateway failed to save a file. The alert closes after it can write each affected file again. |
 

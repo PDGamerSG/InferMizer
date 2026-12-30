@@ -6,6 +6,7 @@ const https = require('node:https');
 const { setTimeout: wait } = require('node:timers/promises');
 const { readFile, writeFile } = require('./budget');
 const { label } = require('./config');
+const { notice } = require('../src/retirements');
 
 // A single look at a small sample is noisy. Check this rule at every look in the simulation.
 function falling({ pairs, failed }, threshold) {
@@ -57,13 +58,14 @@ const messages = {
   'quality falling': 'Recent checks show more failures than expected, so review the latest answers.',
   'no saving': 'This switch saves no money at current costs, so check prices and consider rolling back.',
   'price ends': 'The listed price ends soon or has ended, so check the offer and update the config.',
+  'model ends': 'The vendor stops or replaces this model, so test another one before the last day.',
   'budget used': 'The daily cap stopped paid copies, so check the budget or wait for the next UTC day.',
   'cannot write': 'The gateway could not save its files, so check disk space and folder permissions.'
 };
 
 // Never copy a route, evidence, exception or rollout explanation into an alert.
 function details(kind, item) {
-  if (kind === 'price ends') return { model: item.model, until: item.until };
+  if (kind === 'price ends' || kind === 'model ends') return { model: item.model, until: item.until };
   if (kind === 'budget used') return { day: item.day, capMicros: item.capMicros };
   if (kind === 'cannot write') return {};
   return { task: item.task, current: item.current, candidate: item.candidate };
@@ -73,7 +75,7 @@ function record(kind, item, id, at, open) {
   const fields = details(kind, item);
   const level = ['rolled back', 'critical failure', 'cannot write'].includes(kind) ? 'act now' : 'look soon';
   const prefix = fields.task ? fields.task + ' (' + fields.current + ' to ' + fields.candidate + ') — '
-    : fields.model ? fields.model + ' (' + fields.until + ') — ' : '';
+    : fields.model ? fields.model + ' (' + (fields.until || 'already') + ') — ' : '';
   // Webhook clients can interpret task names as mentions or links.
   const text = prefix.replace(/[<>&@]/g, ' ') + messages[kind];
   return { id, at, kind, level, ...fields, text, open };
@@ -84,6 +86,7 @@ const day = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value
 
 function valid(kind, item) {
   if (kind === 'price ends') return label(item.model) && day(item.until);
+  if (kind === 'model ends') return label(item.model) && (item.until === '' || day(item.until));
   if (kind === 'budget used') return day(item.day) && Number.isSafeInteger(item.capMicros);
   return kind === 'cannot write' || [item.task, item.current, item.candidate].every(label);
 }
@@ -172,14 +175,18 @@ function alerts({ file, config, now = Date.now, failed }) {
 
   // Reconcile saved causes with today's config, even if no traffic arrives.
   function refresh(live, ledger, spend) {
-    const through = new Date(now() + 7 * 86400000).toISOString().slice(0, 10);
+    const through = new Date(now() + 7 * 86400000).toISOString().slice(0, 10), today = new Date(now()).toISOString().slice(0, 10);
+    const ending = model => { const found = notice(config.models.get(model)?.upstream ?? '', today); return found?.urgent ? found : null; };
     for (const a of open.values()) {
       if (a.kind === 'price ends' && (config.models.get(a.model)?.price.until !== a.until || a.until > through)) change(a.kind, a, false);
+      if (a.kind === 'model ends' && ending(a.model)?.date !== a.until) change(a.kind, a, false);
       if (a.kind === 'critical failure' && !live.blocked(a)) change(a.kind, a, false);
       if (['quality falling', 'no saving'].includes(a.kind) && live.find(a.task, a.current)?.candidate !== a.candidate) change(a.kind, a, false);
     }
     for (const [model, { price }] of config.models) {
       if (price.until && price.until <= through) change('price ends', { model, until: price.until }, true);
+      const found = ending(model);
+      if (found) change('model ends', { model, until: found.date }, true);
     }
     for (const item of live.critical()) change('critical failure', item, true);
     for (const route of live.active()) {

@@ -87,6 +87,7 @@ details.part > .fields { margin-top: 1.25rem; }
 .jumps a { color: var(--pale); font-weight: 500; }
 #problems { padding: .7rem 1.25rem; border-bottom: 1px solid var(--line); }
 
+.given { grid-column: 1 / -1; padding: .75rem 1rem; border: 1.5px solid var(--saved); border-radius: var(--radius-small); background: var(--saved-soft); overflow-wrap: anywhere; }
 /* Steps after the file */
 .next { margin-top: 4.5rem; }
 .next > .note { margin-top: .75rem; }

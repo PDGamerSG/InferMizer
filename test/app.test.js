@@ -4,8 +4,8 @@ const { analyze, policy: base } = require('../src/engine');
 const { compare, sweep } = require('../src/policy');
 const { detectAll } = require('../src/drift');
 const { rows } = require('../src/sample');
-const { parse, demoCSV } = require('../src/usage');
-const { route, list, search, sort, totals, actions, advice, verdict } = require('../src/workloads');
+const { parse, demoCSV, addChecks } = require('../src/usage');
+const { route, list, search, sort, totals, actions, advice, verdict, setupLink, explainAdded } = require('../src/workloads');
 
 const entries = (data, options = {}) => list(analyze(data, options), options.limits || base, detectAll(data));
 
@@ -48,7 +48,7 @@ test('workload totals give the same policy results as daily rows', () => {
 
 test('next steps come from the results and never start a workload with falling quality', () => {
   const steps = actions(entries(rows()));
-  assert.deepEqual(steps.map(step => step.title), ['Start with Customer FAQs', 'Hold Invoice extraction',
+  assert.deepEqual(steps.map(step => step.title), ['Start with Refund replies', 'Hold Invoice extraction',
     'Finish checking ' + steps[2].entry.item.task, 'Review the failure in Policy questions']);
   assert.equal(steps[2].entry.proof.stage, 'Promising');
   assert.deepEqual(actions([]), []);
@@ -58,4 +58,23 @@ test('treats a workload with falling quality as a reason to wait', () => {
   const entry = entries(rows()).find(({ item }) => item.task === 'Invoice extraction');
   assert.match(verdict(entry), /^Wait/);
   assert.match(advice(entry, base), /before you move/);
+});
+
+test('links a workload to the setup page only when a test or a switch makes sense', () => {
+  const all = entries(rows()), link = task => setupLink(all.find(({ item }) => item.task === task));
+  assert.equal(link('Meeting notes'), 'setup.html#task=Meeting+notes&current=Large&candidate=Small');
+  assert.ok(link('Refund replies') && link('Campaign briefs'));
+  for (const task of ['Invoice extraction', 'Policy questions', 'Complex debugging', 'Ticket tagging']) assert.equal(link(task), null, task);
+});
+
+test('checks from the judge page turn an untested sample workload into a promising one', () => {
+  const judge = require('../src/judge'), graded = require('../src/judge-sample').pairs();
+  const labels = graded.map(({ id, candidate, current }) => ({ id, choice: 'same', critical: false }));
+  const added = addChecks(rows(), judge.usageRows(judge.trusted(graded, labels)));
+  const before = entries(rows()), after = entries(added.rows), find = list => list.find(({ item }) => item.task === 'Meeting notes');
+  assert.equal(find(before).proof.stage, 'Not tested');
+  assert.equal(find(after).item.checked, 40);
+  assert.equal(find(after).item.cost, find(before).item.cost);
+  assert.equal(explainAdded(added), 'Added 40 checks to 1 workload. They stay in this page until you close it. 1 workload already had checks, so it was not counted again.');
+  assert.equal(explainAdded({ workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0 }), 'The file has no checked answers.');
 });

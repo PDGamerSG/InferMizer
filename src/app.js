@@ -32,13 +32,15 @@
   }
 
   function renderOverview() {
-    const count = result.recommendations.length, falling = entries.filter(e => e.falling && e.item.savings).length;
+    const count = result.recommendations.length, ready = entries.filter(e => e.item.savings);
+    const ending = ready.filter(e => e.ending.candidate?.urgent).length, falling = ready.filter(e => e.falling && !e.ending.candidate?.urgent).length;
     const { threshold, minimum } = options.limits, any = entries.length > 0;
     $('headline').textContent = !any ? 'No usage matches these filters'
       : count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
     $('subline').textContent = !any ? 'Choose a longer period or another person.'
       : count ? 'That would have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
         + (falling ? ' Hold ' + falling + ' of them for now, because recent quality has fallen.' : '')
+        + (ending ? ' Choose another model for ' + ending + ' of them, because the vendor stops the smaller one.' : '')
       : 'Nothing meets a ' + percent(threshold) + ' target with at least ' + plural(minimum, 'check') + '. The steps below show what is missing.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
     const steps = InferWorkloads.actions(entries);
@@ -72,7 +74,8 @@
       cell('evidence', InferCharts.track(proof, options.limits)),
       cell('number spend', usd(item.cost)),
       cell('number saving' + (item.savings ? ' some' : ''), item.savings ? usd(item.savings) : 'None'),
-      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : [])));
+      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : []),
+        ...(entry.ending.current?.urgent || entry.ending.candidate?.urgent ? [make('small', { class: 'falling' }, 'Model ends')] : [])));
     node.dataset.number = number;
     return node;
   }
@@ -211,7 +214,7 @@
     }
     showCurrentLink();
     render();
-    const name = [...$('views').children][views.indexOf(route.view)].firstChild.textContent.trim();
+    const name = [...$('views').children].find(link => link.hash === '#' + route.view).firstChild.textContent.trim();
     document.title = (route.number ? $('detailsTitle').textContent : name) + ' | InferMizer';
     if (!moveFocus) return;
     if (route.view !== before.view) (route.number ? $('split') : wide.matches ? document.body : $('filters')).scrollIntoView();
@@ -226,10 +229,10 @@
   }
 
   // Replace the data in one step. Filters reset because people and dates can differ.
-  function load(next, label, sample, note = 'The file stays on this device.') {
+  function load(next, label, sample, note = 'The file stays on this device.', sameWorkloads = false) {
     rows = next;
     drift = InferDrift.detectAll(rows);
-    analyzed = swept = '';
+    analyzed = swept = detailed = '';
     shownPeople = page;
     resetList();
     const dates = rows.map(r => r.date).sort(), days = day(dates[0]) + (dates[0] === dates.at(-1) ? '' : ' to ' + day(dates.at(-1)));
@@ -237,13 +240,14 @@
       : plural(rows.length, 'daily record') + ', ' + days + '. ' + note));
     $('source').classList.toggle('sample', sample);
     $('sample').hidden = sample;
+    $('vendors').hidden = !sample;
     $('problem').hidden = true;
     $('person').replaceChildren(make('option', { value: '' }, 'Everyone'),
       ...[...new Set(rows.map(r => r.employee))].sort().map(name => make('option', { value: name }, name)));
     $('days').value = '0';
     InferPlanner.reset();
     // A workload number belongs to the file it came from.
-    if (route.number) history.replaceState(null, '', '#workloads');
+    if (route.number && !sameWorkloads) history.replaceState(null, '', '#workloads');
     navigate(false);
   }
   const loadSample = () => load(InferSample.rows(), 'Sample data', true);
@@ -260,6 +264,28 @@
     }
   }
 
+  // The checks join the open usage, so spend stays the real bill and only the evidence changes.
+  async function openChecks(file) {
+    if (!file) return;
+    try {
+      if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
+      const added = InferUsage.addChecks(rows, InferUsage.parse(await file.text()));
+      const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
+      if (!added.checks && !added.critical) throw Error(text.replace(/\.$/, ''));
+      load(added.rows, $('source').firstChild.textContent, sample, text, true);
+      if (sample) $('source').lastChild.textContent = text;
+    } catch (error) {
+      $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message + '.';
+      $('problem').hidden = false;
+      $('problem').scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  $('checks').addEventListener('change', event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    openChecks(file);
+  });
   $('file').addEventListener('change', event => {
     const [file] = event.target.files;
     event.target.value = '';

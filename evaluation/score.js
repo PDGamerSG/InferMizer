@@ -3,6 +3,8 @@
 const { isDeepStrictEqual } = require('node:util');
 const { createInterface } = require('node:readline');
 
+const { assess } = require('../src/parity');
+
 const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
 
 function validate(ok, message) {
@@ -129,11 +131,25 @@ function* demo() {
   }
 }
 
+// Keep the daily rows intact. Report the same full-workload test beside each day.
+function report(rows) {
+  const totals = new Map();
+  const key = r => JSON.stringify([r.employee, r.team, r.task, r.current, r.candidate]);
+  for (const row of rows) {
+    const id = key(row);
+    if (!totals.has(id)) totals.set(id, { bothPass:0, bothFail:0, gains:0, regressions:0 });
+    const counts = totals.get(id);
+    for (const field of Object.keys(counts)) counts[field] += row[field];
+  }
+  for (const [id, counts] of totals) totals.set(id, assess(counts));
+  return rows.map(row => ({ ...row, parity:totals.get(key(row)) }));
+}
+
 async function main(args) {
   validate(args.every(x => ['--demo', '--report'].includes(x)), 'Usage: node evaluation/score.js [--demo] [--report]');
   const lines = args.includes('--demo') ? demo() : createInterface({ input: process.stdin, crlfDelay: Infinity });
   const rows = await evaluate(lines);
-  process.stdout.write(args.includes('--report') ? JSON.stringify(rows, null, 2) + '\n' : csv(rows));
+  process.stdout.write(args.includes('--report') ? JSON.stringify(report(rows), null, 2) + '\n' : csv(rows));
 }
 
 if (require.main === module) {
