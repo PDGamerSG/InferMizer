@@ -37,7 +37,8 @@ test('only the engine decides, and only one file reads check records', () => {
   // None of them approves a model.
   const calculate = ['src/engine.js', 'src/checks.js', 'src/charts.js', 'src/landing.js', 'src/scene.js', 'src/parity.js', 'src/live.js', 'evaluation/benchmark.js', 'evaluation/several.js', 'evaluation/hold.js', 'evaluation/replay.js', 'evaluation/coderoute.js'];
   for (const name of files) {
-    if (!calculate.includes(name)) assert.doesNotMatch(read(name), /\b(sequence|verdict)\(/, name + ' decides for itself. See src/checks.md');
+    // The engine's functions, called directly or taken from it. `workloads.js` has a text function with the same name.
+    if (!calculate.includes(name)) assert.doesNotMatch(read(name), /\b([eE]ngine|InferEngine)\.(sequence|verdict)\(|\{[^{}]*\b(sequence|verdict)\b[^{}]*\}\s*=\s*(inPage \? )?(InferEngine|require\('[./a-z]*engine'\))/, name + ' decides for itself. See src/checks.md');
     if (name !== 'src/checks.js') assert.doesNotMatch(read(name), /type\s*===?\s*'check'/, name + ' reads check records. See src/checks.md');
   }
 });
