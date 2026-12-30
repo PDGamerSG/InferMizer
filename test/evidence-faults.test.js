@@ -248,3 +248,9 @@ test('the page asks before binding old labels and warns when a replay changes th
   get('saveLabels').events.click();
   assert.equal(JSON.parse(await saved[1].text()).hash, judge.answerHash(other));
 });
+
+test('the judge understands why the gateway does not count a result', async () => {
+  const { sendEvidence } = require('../judge/run');
+  const reasons = ['Price expired', 'Evidence expired', 'Evidence is dated in the future', 'Model changed. Send new checks. These counts equal the old ones, so they may be the same checks', 'Answers got worse. Send new checks'];
+  for (const status of reasons) await sendEvidence('http://localhost', 'test', [row(1, 1)], async () => Response.json({ status }));
+});

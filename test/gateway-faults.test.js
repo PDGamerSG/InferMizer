@@ -11,6 +11,7 @@ const { createGateway } = require('../gateway/index');
 const { mockProvider } = require('../gateway/mock');
 const { routes } = require('../gateway/routes');
 const { scorecards } = require('../gateway/scorecards');
+const { execFileSync } = require('node:child_process');
 
 const place = { task: 'Triage', current: 'large', candidate: 'small' };
 const result = (checked, passed = checked) => ({ ...place, cost: 1000, candidateCost: 100, checked, passed, critical: 0 });
@@ -218,4 +219,24 @@ test('an override covers the measured failures already known to the operator', (
   gate.promote({ ...place, override: 'Pilot' });
   gate.record(gate.pick(place, place.current), 'candidate', ok);
   assert.equal(gate.list().length, 1);
+});
+
+test('copies without a grade do not make a graded candidate look expensive', () => {
+  const { gate, cards } = live();
+  for (let i = 0; i < 60; i++) cards.add(pair({ text: 'Other words for the same ' + i }));
+  assert.equal(cards.list()[0].unscored, 60);
+  assert.equal(gate.supply(result(100)).status, 'Recommend');
+  // The measured price counts, also for the answers that must be repeated.
+  const dear = live();
+  for (let i = 0; i < 60; i++) dear.cards.add(pair({ text: 'Other words for the same ' + i, costMicros: 98 }));
+  assert.equal(dear.gate.supply(result(100, 97)).status, 'No savings');
+});
+
+test('the demo tells the story that the guide promises', () => {
+  const text = execFileSync(process.execPath, [path.join(__dirname, '../gateway/demo.js')], { encoding: 'utf8' });
+  assert.match(text, /Ticket routing: 60 of 60 pairs passed\. Recommend\./);
+  assert.match(text, /Not enough evidence for a switch/);
+  assert.match(text, /Accepted at 10%/);
+  assert.match(text, /Automatic roll back/);
+  assert.match(text, /complete +100%/);
 });

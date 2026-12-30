@@ -157,6 +157,9 @@ function failingResult(total, weak, reason) {
   return total.critical ? total : { ...total, checked: weak.checked, passed: weak.passed };
 }
 
+// The gateway answers with a status, or says why the result does not count.
+const answers = /^(Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+
 async function sendEvidence(url, token, items, transport = fetch) {
   const errors = [];
   for (const item of items) {
@@ -166,7 +169,7 @@ async function sendEvidence(url, token, items, transport = fetch) {
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
       const reply = await response.json().catch(() => ({}));
       if (!response.ok) errors.push('The gateway refused the result for ' + name + ': status ' + response.status);
-      else if (!['Critical failure', 'No savings', 'More samples needed', 'Recommend', 'Below quality target'].includes(reply?.status)) {
+      else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
       } else console.log('Gateway, ' + item.task + ': ' + reply.status);
     } catch { errors.push('Could not reach the gateway for ' + name); }

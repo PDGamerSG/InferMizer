@@ -104,7 +104,9 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     const total = { ...recent, ...all, unscored: all.pairs - all.passed - all.failed }, share = { ...limits, alpha: 0.05 / penalty };
     const result = decision(total, share, recent), weak = failing(Object.values(people).map(([pairs, failed]) => ({ checked: pairs, passed: pairs - failed })), limits);
     const missed = result.missed || Boolean(weak) || decision(recent, share).missed;
-    return { task, current, candidate, ...total, repeated, ...result, ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
+    // Enough prices to compare the costs, whatever the answers were worth.
+    const measured = recent.priced >= Math.max(limits.minimum, 0.8 * (recent.pairs - recent.failed));
+    return { task, current, candidate, ...total, repeated, measured, ...result, ...(missed && { missed, status: 'Below quality target' }), ...(weak && !result.missed && { person: weak }) };
   }
 
   function reset({ task, current, candidate }) {

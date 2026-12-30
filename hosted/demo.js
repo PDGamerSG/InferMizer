@@ -62,11 +62,12 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'infermizer-live-'));
   const secrets = { client: randomBytes(24).toString('hex'), admin: randomBytes(24).toString('hex') };
-  const gateway = createGateway(configure({ port: 0, dataDir, providers: { sample: { url: provider.url } },
+  const config = configure({ port: 0, dataDir, providers: { sample: { url: provider.url } },
     models: { large: { provider: 'sample', model: 'demo-large', price: { input: 3, output: 15 } }, small: { provider: 'sample', model: 'demo-small', price: { input: 0.2, output: 1 } } },
     // Enough workers for the first batches, or a slow computer would drop copies.
     shadow: { sample: 1, candidates: { large: ['small'] }, workers: 24, dailyCapUsd: 1000 },
-    rollout: { requests: 25, stepSeconds: 5, latencyRatio: 1.5, split: 'random' } }), secrets, { onPair: pair => { const work = receive(pair).catch(error => log(error.message)).finally(() => grading.delete(work)); grading.add(work); } });
+    rollout: { requests: 25, stepSeconds: 5, latencyRatio: 1.5, split: 'random' } });
+  const gateway = createGateway(config, secrets, { onPair: pair => { const work = receive(pair).catch(error => log(error.message)).finally(() => grading.delete(work)); grading.add(work); } });
   const port = await gateway.listen(), base = 'http://127.0.0.1:' + port;
 
   async function call(url, token, body, headers = {}) {
@@ -100,12 +101,13 @@ async function createDemo({ now = Date.now, log = () => {}, warm = 120 } = {}) {
   }
   async function request(task) {
     const item = { task, ...tasks[task].make() };
+    // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
+    config.shadow.sample = copying && incident <= now() ? 1 : 0;
     // Several requests can share a text, and then they also share the right answer.
     waiting.set(item.prompt, item);
     if (waiting.size > 2000) waiting.delete(waiting.keys().next().value);
     await call('/v1/chat/completions', secrets.client, { model: 'large', messages: [{ role: 'user', content: item.prompt }] },
-      // An incident is about live traffic. Without copies it cannot spoil the evidence collected before it.
-      { ...((!copying || incident > now()) && { 'x-infermizer-shadow': 'off' }), 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
+      { 'x-infermizer-employee': 'Person ' + Math.ceil(Math.random() * 40), 'x-infermizer-team': 'Support', 'x-infermizer-task': task });
   }
 
   // Requests flow only while somebody watches. A task with a live switch gets more, so that each step is short.

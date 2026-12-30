@@ -124,10 +124,10 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
       return fresh && supplied.sequence > override ? judged(supplied) : undefined;
     }
     if (card?.missed) return card.status;
-    if (card?.status === 'No savings') return card.status;
     const today = new Date(now()).toISOString().slice(0, 10);
     if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today)) return 'Price expired';
-    if (fresh) return judged(supplied);
+    // Costs of copied requests are measured. They count for more than the costs in supplied evidence.
+    if (fresh) return judged(card?.measured ? { ...supplied, cost: card.cost, candidateCost: card.candidateCost } : supplied);
     if (card) return card.status;
     if (supplied?.forgotten) return supplied.forgotten;
     if (age < 0) return 'Evidence is dated in the future';
