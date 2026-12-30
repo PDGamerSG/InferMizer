@@ -186,7 +186,9 @@ A promotion needs evidence that passes the same rule as the dashboard. When seve
 
 The gateway stores its files in `dataDir`. They include `alerts.json`, `budget.json`, `scorecards.json`, `costs.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted. Set `shadow.retentionDays` to delete old pairs.
 
-If the disk is full, traffic still moves back at once. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved. If the gateway cannot save the alerts file, it keeps changes in memory and tries again. A restart during that failure can lose alerts.
+Keep the rollout log when you move a damaged `routes.json` aside. The gateway rebuilds critical blocks from that log. A later `clear` with a reason removes the block. Changing a provider address does not remove it.
+
+If the disk is full, traffic still moves back at once. On restart, a saved switch stays off if the gateway cannot write its state. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved. If the gateway cannot save the alerts file, it keeps changes in memory and tries again. A restart during that failure can lose alerts.
 
 ## Limits
 

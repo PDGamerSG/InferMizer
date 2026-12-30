@@ -25,6 +25,7 @@ function percentile95(values) {
  */
 function routes({ settings, policy, cards, saved = {}, log, save, targets, now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
   const active = new Map((saved.routes ?? []).map(route => [route.id, route]));
+  let unsaved = false, configured;
   const evidence = new Map((saved.evidence ?? []).map(item => [workload(item), item]));
   for (const item of evidence.values()) {
     const target = targets(item.current, item.candidate);
@@ -32,6 +33,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     if (item.targets !== target || (item.at === 0 && !item.forgotten)) {
       discard(item, 'Model changed. Send new checks');
       item.targets = target;
+      unsaved = true;
     }
   }
   const unlogged = [], checks = new Map();
@@ -41,7 +43,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
   }
   // Orders evidence and overrides. A clock can move back, or give two events the same time.
   let sequence = Math.max(0, ...[...evidence.values(), ...active.values()].flatMap(item => [item.sequence ?? 0, item.blocked ?? 0, item.override ?? 0]));
-  let unsaved = false, configured;
+  for (const item of evidence.values()) if (item.critical && !item.blocked) item.blocked = item.sequence = ++sequence;
   const windows = new Map(); // Live results of the current step. A restart begins the step again.
   const size = Math.max(200, settings.requests * 2);
 
@@ -58,13 +60,38 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
    * or a different model, or to a wrong step. `logged` maps a route to its last logged action:
    * a rollback that was logged but not saved must not come back to life.
    */
-  function check(models, logged) {
+  function check(models, logged, past = []) {
     configured = models;
+    // The log can be newer than the state, or the only copy left. Never recover a positive verdict from it.
+    const last = new Map();
+    for (const entry of past) {
+      if (!['critical', 'clear'].includes(entry.action) || !entry.sequence) continue;
+      sequence = Math.max(sequence, entry.sequence);
+      const key = workload(entry);
+      if (entry.sequence > (last.get(key)?.sequence ?? 0)) last.set(key, entry);
+    }
+    for (const [key, entry] of last) {
+      const item = evidence.get(key);
+      if (entry.sequence <= (item?.sequence ?? 0)) continue;
+      const { task, current, candidate, since, starts, compared } = entry;
+      evidence.set(key, { task, current, candidate, since, starts, compared, sequence: entry.sequence,
+        targets: targets(current, candidate), forgotten: 'More samples needed',
+        ...(entry.action === 'critical' && { blocked: entry.sequence }) });
+      unsaved = true;
+    }
+    // Back up blocks from older files or from a failed log write.
+    for (const [key, item] of evidence) if (item.blocked && last.get(key)?.sequence !== item.blocked) logCritical(item);
     for (const route of [...active.values()]) {
       if (logged.get(route.id) === 'roll back') { active.delete(route.id); checks.delete(route.id); safely(persist); continue; }
-      if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
+      if (!logged.has(route.id)) end(route, 'The saved switch has no log entry', 'gateway');
+      else if (evidence.get(workload(route))?.blocked > (route.override ?? 0)) end(route, 'Critical failure', 'gateway');
+      else if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
         end(route, 'The configuration changed', 'gateway');
       } else if (route.targets !== targets(route.current, route.candidate)) end(route, 'A model name now points to another model', 'gateway');
+    }
+    // A full disk may have lost both records of a rollback. Prove that the state can be saved first.
+    if (active.size && !safely(persist)) {
+      for (const route of [...active.values()]) end(route, 'Cannot save the switch at startup', 'gateway');
     }
   }
 
@@ -103,6 +130,12 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
   }
   function safely(work) { try { work(); return true; } catch { return false; } }
 
+  function logCritical(item) {
+    const { blocked, since, starts, compared, critical } = item;
+    const entry = event('critical', item, { sequence: blocked, since, starts, compared, critical });
+    if (!safely(() => log(entry))) unlogged.push(entry);
+  }
+
   /** Write what a full disk refused earlier. */
   function retry() {
     while (unlogged.length && safely(() => log(unlogged[0]))) unlogged.shift();
@@ -130,6 +163,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, discarded, ...(compared > 1 && { compared }), at: now(),
       since: before?.since ?? new Date(now()).toISOString().slice(0, 10), starts: (before?.starts ?? 0) + (goesOn ? 0 : 1),
       targets: targets(current, candidate), sequence: ++sequence, ...(blocked && { blocked }) });
+    if (critical) logCritical(evidence.get(workload(input)));
     // Bad news acts at once, even when it cannot be saved yet.
     safely(persist);
     const route = find(task, current);
@@ -146,13 +180,13 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
 
   /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */
   function clear({ task, current, candidate, reason }) {
-    if (!reason) throw new Refused('Give a reason', 400);
+    if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
     const item = evidence.get(workload({ task, current, candidate }));
     if (!item?.blocked) throw new Refused('No critical failure for this task and these models', 404);
-    log(event('clear', { task, current, candidate }, { by: 'operator', reason, share: 0 }));
-    const { since, starts = 0, compared, targets } = item;
-    evidence.set(workload(item), { task, current, candidate, since, compared, targets,
-      starts: starts + (item.forgotten ? 0 : 1), forgotten: 'More samples needed' });
+    const { since, compared, targets } = item;
+    const starts = (item.starts ?? 0) + 1;
+    log(event('clear', item, { by: 'operator', reason, share: 0, sequence: ++sequence, since, starts, compared }));
+    evidence.set(workload(item), { task, current, candidate, since, starts, compared, targets, sequence, forgotten: 'More samples needed' });
     cards.reset(item);
     safely(persist);
     return { status: status({ task, current, candidate }) };

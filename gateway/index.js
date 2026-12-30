@@ -85,16 +85,18 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   const ledger = costs(readFile(file('costs.json'), []), targets);
   const past = fs.existsSync(file('rollouts.jsonl'))
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
-  const history = past.slice(-200);
+  // Recovery records belong in the journal. The rollout API lists routing decisions.
+  const history = past.filter(entry => entry.action !== 'critical').slice(-200);
   const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), targets, random, now,
     ended: notices.ended, checked: notices.quality,
     save: state => track('routes.json', () => writeFile(file('routes.json'), state)),
     log(entry) {
       track('rollouts.jsonl', () => addEvent(entry));
+      if (entry.action === 'critical') return;
       history.push(entry);
       if (history.length > 200) history.shift();
     } });
-  live.check(config.models, new Map(past.map(entry => [entry.id, entry.action])));
+  live.check(config.models, new Map(past.map(entry => [entry.id, entry.action])), past);
 
   // Counters are saved once per second. A write that fails is tried again the next time.
   const writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': () => served.save() };
@@ -227,7 +229,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
       if (url === '/api/alerts') return send(res, 200, { alerts: notices.list() });
       if (url === '/api/status') return send(res, 200, { ...counts, openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), routes: live.list(), costs: ledger.list() });
       if (url === '/api/scorecards') return send(res, 200, { scorecards: cards.list() });
-      if (url === '/api/rollouts') return send(res, 200, { rollouts: [...history, ...live.unwritten()] });
+      if (url === '/api/rollouts') return send(res, 200, { rollouts: [...history, ...live.unwritten().filter(entry => entry.action !== 'critical')] });
     }
     const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply, '/api/clear': live.clear };
     if (req.method !== 'POST' || !Object.hasOwn(actions, url)) throw new Refused('Unsupported route', 404);

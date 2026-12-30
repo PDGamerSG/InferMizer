@@ -166,3 +166,33 @@ test('automatic checks still need stronger evidence after a restart', () => {
   for (let i = 0; i < 45; i++) next.add(pair());
   assert.equal(next.list()[0].status, 'More samples needed');
 });
+
+test('the log restores a block and a later clear, even if the state is stale', () => {
+  const entries = [], models = new Map([['large', {}], ['small', {}]]);
+  let saved;
+  function open(state) {
+    const { gate } = live({ saved: state, save: value => { saved = structuredClone(value); }, log: item => entries.push(item) });
+    gate.check(models, new Map(), entries);
+    return gate;
+  }
+  const first = open();
+  first.supply({ ...result(100, 80), critical: 2 });
+  const stale = saved;
+  const recovered = open();
+  assert.throws(() => recovered.promote({ ...place, evidence: result(100) }), /critical failure/i);
+  assert.throws(() => recovered.clear({ ...place, reason: ' ' }), /reason/);
+  recovered.clear({ ...place, reason: 'Fixed the template' });
+  for (const state of [undefined, stale]) {
+    const next = open(state);
+    assert.equal(next.blocked(place), false);
+    assert.equal(next.supply(result(45)).status, 'More samples needed');
+  }
+});
+
+test('a block in an older state file gets a log record before the state is lost', () => {
+  const { gate, log } = live({ saved: { evidence: [{ ...result(100, 99), critical: 1, targets: 'old address', blocked: 3, sequence: 3 }] } });
+  gate.check(new Map(), new Map());
+  const recovered = live().gate;
+  recovered.check(new Map(), new Map(), log);
+  assert.throws(() => recovered.promote({ ...place, evidence: result(100) }), /critical failure/i);
+});
