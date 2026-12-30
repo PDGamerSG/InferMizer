@@ -670,7 +670,7 @@ Reply with one JSON object and nothing else:
     });
   }
 
-  return { rubric, defaults, parseRubrics, messages, parseReply, combine, verifyGrades, needsJudge, addressesJudge, passes, audit, answerHash, matchingLabels, applyLabels,
+  return { rubric, defaults, parseRubrics, messages, parseReply, combine, verifyGrades, needsJudge, addressesJudge, passes, audit, hash, answerHash, matchingLabels, applyLabels,
     stratifiedLower, support, trusted, usageRows, currentPairs, exportRows, assess, checksFile, select, csv, parsePairs, parseLabels };
 })();
 if (typeof module !== 'undefined') module.exports = InferJudge;

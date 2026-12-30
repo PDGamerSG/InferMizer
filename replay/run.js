@@ -60,15 +60,15 @@ function plan(records, models) {
       const most = highest(model, body);
       if (!Number.isSafeInteger(most)) throw Error('Call cost exceeds supported precision');
       const id = hash([record, model.name, model.target, model.settings, model.price]);
-      jobs.push({ id, record, model, body, most });
+      jobs.push({ id, record, model, body, most, compared: models.length });
     }
   }
   return jobs;
 }
 
-function pair({ id, record, model }, candidate) {
+function pair({ id, record, model, compared }, candidate) {
   const { date, employee, team, task, request, answer, input, output, cached, milliseconds, costMicros } = record;
-  return { id, date, employee, team, task, currentModel: record.model, candidateModel: model.name,
+  return { id, date, employee, team, task, ...(compared > 1 && { compared }), currentModel: record.model, candidateModel: model.name,
     messages: transcript(request.messages), request, current: { ...answer, input, output, cached, milliseconds, costMicros }, candidate };
 }
 
@@ -171,19 +171,17 @@ async function run(out, jobs, cap, config, secrets) {
 }
 
 function report(pairs, jobs, models, policy, print, copies = 'one', labels = []) {
-  const groups = new Map(), comparisons = new Map();
+  const groups = new Map();
   for (const { record: { task, model } } of jobs) {
     const key = JSON.stringify([task, model]);
     if (groups.has(key)) continue;
     groups.set(key, { task, model, list: [] });
-    comparisons.set(task, (comparisons.get(task) ?? 0) + models.length);
   }
-  const { currentPairs } = require('../src/judge');
-  for (const pair of currentPairs(pairs, undefined, print, labels)) groups.get(JSON.stringify([pair.task, pair.currentModel])).list.push(pair);
+  for (const pair of pairs) groups.get(JSON.stringify([pair.task, pair.currentModel])).list.push(pair);
   let needsGrade = false;
   for (const { task, model, list } of groups.values()) {
     print(task + ' (recorded on ' + model + ')');
-    const { decisions } = assess(list, labels, { limits: policy, planned: comparisons.get(task), copies });
+    const { decisions } = assess(list, labels, { limits: policy, planned: models.length, copies });
     const ranked = models.map(({ name }) => {
       const items = list.filter(p => p.candidateModel === name);
       const item = decisions.find(row => row.candidate === name);
@@ -191,10 +189,12 @@ function report(pairs, jobs, models, policy, print, copies = 'one', labels = [])
       const { passed, checked, pending, weak, status, repeated, savings } = item;
       const [stats] = summarize(items);
       const median = difference(items.filter(p => !p.candidate.error && !p.candidate.cut).map(p => p.candidate.milliseconds).filter(Number.isFinite)).median;
-      const per = value => item.unknownCost || item.noGrades ? null : value * 1000 / items.length;
+      const per = value => item.unknownCost || item.noGrades ? null : value * 1000 / item.requests;
       const saving = per(savings);
       needsGrade ||= pending > 0;
-      const problem = item.reason === 'person' ? ' for one person (' + weak.passed + ' of ' + weak.checked + ' at best)' : '';
+      const problem = (item.reason === 'person' ? ' for one person (' + weak.passed + ' of ' + weak.checked + ' graded)' : '')
+        + (item.excluded ? '. Excluded ' + item.excluded + ' older answers' : '')
+        + (item.tied ? '. All ' + item.tied + ' versions must qualify' : '');
       return { approved: status === 'Recommend', repeated, saving, text: name + ' — ' + passed + ' of ' + checked + ' passed, ' + (checked - passed - pending) + ' failed, ' + pending +
         ' need a grade. ' + status + problem + '. ' + item.critical + ' critical. Per 1,000 requests ' + usd(per(item.candidateCost)) + ' vs ' + usd(per(item.cost)) + ' recorded, saving ' + usd(saving) +
         '. Median ' + (median === null ? 'unknown' : median + ' ms') + '. Failed calls ' + stats.candidateStats.failed };

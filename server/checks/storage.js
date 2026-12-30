@@ -159,11 +159,11 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       const team = await tenant('candidates'), tested = (candidate, date) => row({ candidate, date, checked: 40, passed: 40 });
       await team.importCSV(csv([tested('Small', '2026-12-01')]));
       const [first] = (await team.recommendations()).workloads;
-      assert.equal((await team.decide(first.id, 'keep')).evidence.status, 'Recommend');
+      assert.equal((await team.decide(first.id, 'keep')).evidence.status, 'Totals only');
       await team.importCSV(csv([tested('Tiny', '2026-12-02'), tested('Medium', '2026-12-03')]));
       const { workloads } = await team.recommendations(), later = workloads.find(item => item.candidate === 'Medium');
       // The first one was chosen alone and keeps its result. The later ones must prove much more.
-      for (const [item, status, place] of [[first, 'Recommend', 1], [later, 'More samples needed', 3]]) {
+      for (const [item, status, place] of [[first, 'Totals only', 1], [later, 'More samples needed', 3]]) {
         const { evidence } = await team.decide(item.id, 'keep'), shown = workloads.find(other => other.id === item.id);
         assert.deepEqual([evidence.status, evidence.compared], [status, 3]);
         assert.deepEqual([shown.status, shown.place, shown.bound], [status, place, evidence.bound]);
@@ -175,7 +175,8 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       const team = await tenant('decisions');
       await team.importCSV(csv([row(), row({ task: 'Notes', passed: 50 })]));
       const items = Object.fromEntries((await team.recommendations()).workloads.map(item => [item.task, item.id]));
-      assert.equal((await team.decide(items.Reply, 'move')).override, false);
+      await assert.rejects(team.decide(items.Reply, 'move'), /daily totals/);
+      assert.equal((await team.decide(items.Reply, 'move', { reason: 'Read the checks' })).override, true);
       await assert.rejects(team.decide(items.Notes, 'move'), /below quality target/);
       assert.equal((await team.decide(items.Notes, 'move', { reason: 'Pilot with review' })).override, true);
       await team.importCSV(csv([row({ passed: 10 })]));
@@ -291,9 +292,9 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       const list = (await team.recommendations()).workloads;
       const id = (task, n = 0) => list.filter(item => item.task === task && item.checked === 10)[n].id;
       const mover = list.find(item => item.task === 'Reply' && item.checked === 100);
-      await team.decide(mover.id, 'move');
+      await team.decide(mover.id, 'move', { reason: 'Reviewed' });
       const [foreign] = (await other.recommendations()).workloads.filter(item => item.checked === 100);
-      await other.decide(foreign.id, 'move');
+      await other.decide(foreign.id, 'move', { reason: 'Reviewed' });
       for (const each of [team, other]) {
         await each.setTraits('Reply', ['customer text', 'short']);
         await each.setTraits('Refund mail', ['customer text', 'short', 'amounts']);
@@ -356,9 +357,10 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
         env.INFERMIZER_TENANT = cli('tenant', '--name', 'CLI', '--owner', 'cli').text.trim();
         assert.match(cli('import', file).text, /2 rows read, 2 changed/);
         const report = cli('recommendations').text;
-        assert.match(report, /\$8\.00 of \$18\.00/);
-        const id = /([0-9a-f-]{36}) {2}Recommend/.exec(report)[1];
-        assert.match(cli('decide', id, 'move').text, /Recorded: move/);
+        assert.match(report, /Daily totals.*\$18\.00/);
+        const id = /([0-9a-f-]{36}) {2}Totals only/.exec(report)[1];
+        assert.match(cli('decide', id, 'move').text, /--reason/);
+        assert.match(cli('decide', id, 'move', '--reason', 'Reviewed').text, /Recorded: move/);
         assert.match(cli('gateway', folder).text, /No gateway results/);
         fs.writeFileSync(path.join(folder, 'costs.json'), JSON.stringify([['Large', 40, 400000], ['Small', 30, 30000]].map(([served, requests, costMicros]) => ({ task: 'Reply', asked: 'Large', served, targets: 'a\n' + (served === 'Large' ? 'a' : 'b'), days: { '2026-12-01': { requests, priced: requests, costMicros } } }))));
         assert.match(cli('gateway', folder).text, /0 log entries, 2 days of costs/);

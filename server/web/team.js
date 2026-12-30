@@ -1,7 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id), { make, usd, plural, day } = InferUI, { call, reason } = InferTeamAPI;
-  const page = 25, order = ['Recommend', 'More samples needed', 'Below quality target', 'Critical failure', 'No savings'];
-  const status = { Recommend: ['Ready', 'ready'], 'More samples needed': ['More checks needed', 'promising'], 'Below quality target': ['Below target', 'not-ready'], 'Critical failure': ['Critical failure', 'not-ready'], 'No savings': ['No saving', ''] };
+  const page = 25, order = ['Totals only', 'More samples needed', 'Below quality target', 'Critical failure', 'No savings'];
+  const status = { 'Totals only': ['Totals only', 'not-ready'], 'More samples needed': ['More checks needed', 'promising'], 'Below quality target': ['Below target', 'not-ready'], 'Critical failure': ['Critical failure', 'not-ready'], 'No savings': ['No saving', ''] };
   const steps = { promote: 'Switch started', advance: 'Moved up', complete: 'Switch completed', refuse: 'Switch refused', 'roll back': 'Rolled back', clear: 'Failure cleared' };
   const roles = [['viewer', 'Viewer'], ['admin', 'Admin'], ['owner', 'Owner']];
   const when = at => at ? new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Never';
@@ -54,16 +54,16 @@
   function decide(item) {
     const action = make('select', {}, ...[['move', 'Move to ' + item.candidate], ['test', 'Keep testing'], ['keep', 'Keep ' + item.current], ['roll back', 'Roll back to ' + item.current]].map(([value, name]) => make('option', { value }, name)));
     const why = make('input', { maxlength: 500, autocomplete: 'off' }), note = make('p', { class: 'note small' });
-    if (item.status !== 'Recommend') action.value = 'test';
+    action.value = 'test';
     const explain = () => {
-      const override = action.value === 'move' && item.status !== 'Recommend';
+      const override = action.value === 'move';
       why.required = override;
-      note.textContent = override ? 'The evidence is not enough for a move. Give a reason, which is saved with the decision.' : 'This records a decision with its evidence. It does not move any traffic.';
+      note.textContent = override ? 'Team storage holds only daily totals and cannot approve a move. Give a reason, which is saved with the decision.' : 'This records a decision with its evidence. It does not move any traffic.';
       why.parentElement.hidden = !override;
     };
     const field = make('label', {}, 'Reason', why);
     action.addEventListener('change', explain);
-    ask('Decide on ' + item.task, [make('p', {}, item.passed.toLocaleString('en-US') + ' of ' + plural(item.checked, 'check') + ' passed. Possible saving: ' + usd(Math.max(0, item.cost - item.candidateCost)) + '.'), make('label', {}, 'Decision', action), field, note], 'Save the decision', async () => {
+    ask('Decide on ' + item.task, [make('p', {}, item.passed.toLocaleString('en-US') + ' of ' + plural(item.checked, 'check') + ' passed.'), make('label', {}, 'Decision', action), field, note], 'Save the decision', async () => {
       await call('decide', { workload: item.id, action: action.value, ...(why.required && { reason: why.value }) });
       done('Decision saved for ' + item.task + '.');
       await showWorkloads();
@@ -73,7 +73,7 @@
 
   function drawWorkloads() {
     $('workloads').replaceChildren(...items.slice(0, shown).map(item => {
-      const [name, tone] = status[item.status], { decision } = item;
+      const [name, tone] = status[item.status] ?? [item.status, 'not-ready'], { decision } = item;
       return make('tr', {}, make('th', { scope: 'row' }, item.task, make('small', {}, item.employee + ', ' + item.team)), make('td', {}, item.current, make('small', {}, 'to ' + item.candidate)),
         make('td', {}, make('span', { class: 'badge ' + tone }, name), make('small', {}, item.passed.toLocaleString('en-US') + ' of ' + item.checked.toLocaleString('en-US') + ' passed')), make('td', {}, usd(item.savings)),
         make('td', {}, decision ? { move: 'Move', test: 'Keep testing', keep: 'Keep', 'roll back': 'Roll back' }[decision.action] : 'None yet', ...(decision ? [make('small', {}, decision.actor + ', ' + when(decision.at)), ...(decision.reason ? [make('small', {}, decision.reason)] : [])] : [])),
@@ -85,9 +85,9 @@
   async function showWorkloads() {
     const { workloads, cost, savings, start, end } = await call('recommendations');
     items = workloads.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || b.savings - a.savings || b.cost - a.cost);
-    const ready = items.filter(item => item.status === 'Recommend').length;
-    $('headline').textContent = items.length ? plural(ready, 'workload') + ' can move to a smaller model' : 'No usage is stored yet';
-    $('lead').textContent = items.length ? 'That would have saved ' + usd(savings) + ' of ' + usd(cost) + (start ? ' between ' + day(start) + ' and ' : ' until ') + day(end) + '.' : me.role === 'viewer' ? 'Ask an admin to import a usage file.' : 'Import a usage file to begin.';
+    $('headline').textContent = items.length ? 'Daily totals cannot approve a move' : 'No usage is stored yet';
+    $('lead').textContent = items.length ? 'Spend was ' + usd(cost) + ' until ' + day(end) + '. Open individual checks in the workspace. A move here needs a reason.'
+      : me.role === 'viewer' ? 'Ask an admin to import a usage file.' : 'Import a usage file to begin.';
     $('openWorkspace').hidden = !items.length;
     $('workloadsNote').textContent = items.length ? 'People are shown as codes. A decision keeps a copy of its evidence.' : 'They appear after the first import.';
     drawWorkloads();

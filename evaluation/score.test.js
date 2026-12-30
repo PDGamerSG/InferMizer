@@ -100,7 +100,7 @@ test('100 reproducible portfolios preserve all four paired outcomes', async () =
 test('the dashboard imports the demo and recommends only ticket routing', async () => {
   const { parse } = require('../src/usage');
   const { analyze } = require('../src/engine');
-  const report = analyze(parse(csv(await evaluate(demo()))));
+  const report = analyze(await demoUsage());
   assert.equal(report.requests,300);
   assert.equal(report.savings,2000000);
   assert.deepEqual(report.recommendations.map(row => row.task), ['Ticket routing']);
@@ -110,7 +110,7 @@ test('the dashboard imports the demo and recommends only ticket routing', async 
 
 test('the demo guide states what the demo really shows', async () => {
   const { readFileSync } = require('node:fs'), { parse } = require('../src/usage'), { analyze } = require('../src/engine'), { evidence } = require('../src/policy');
-  const guide = readFileSync(require.resolve('../docs/demo.md'), 'utf8'), rows = parse(csv(await evaluate(demo())));
+  const guide = readFileSync(require.resolve('../docs/demo.md'), 'utf8'), rows = await demoUsage();
   const at = threshold => new Map(analyze(rows, { limits: { minimum: 40, threshold } }).workloads.map(item => [item.task, { ...item, ...evidence(item, { minimum: 40, threshold }) }]));
   for (const item of at(0.9).values()) {
     const line = guide.split('\n').find(text => text.startsWith('| ' + item.task + ' | ' + item.stage + ' | ' + item.status + ' |'));
@@ -120,3 +120,9 @@ test('the demo guide states what the demo really shows', async () => {
   assert.deepEqual([0.95, 0.8, 0.78].map(threshold => [at(threshold).get('Ticket routing').stage, at(threshold).get('Invoice extraction').stage, at(threshold).get('Account changes').stage]),
     [['Promising', 'Not ready', 'Not ready'], ['Ready', 'Promising', 'Not ready'], ['Ready', 'Ready', 'Not ready']]);
 });
+
+async function demoUsage() {
+  const records = [], rows = await evaluate(demo(), records);
+  const usage = require('../src/usage');
+  return usage.addChecks(usage.parse(csv(rows)), require('../src/checks').file(records)).rows;
+}

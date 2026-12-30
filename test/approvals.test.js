@@ -101,10 +101,16 @@ test('every example in the documents is what the rule says', async () => {
   const read = name => readFileSync(require.resolve('../' + name), 'utf8'), bound = (passed, total) => (engine.lowerBound(passed, total) * 100).toFixed(1) + '%';
   assert.ok(read('docs/market.md').includes('95 passes in 100 checks support a pass rate of at least ' + bound(95, 100)));
   assert.ok(read('docs/market.md').includes('99 of 100 clear the threshold at ' + bound(99, 100)));
-  const work = new Map(engine.analyze(parse(csv(await evaluate(demo())))).workloads.map(item => [item.task, item])), guide = read('evaluation/README.md');
+  const work = new Map(engine.analyze(await demoUsage()).workloads.map(item => [item.task, item])), guide = read('evaluation/README.md');
   assert.ok(guide.includes('Ticket routing passes ' + work.get('Ticket routing').passed + ' checks and qualifies for $' + (work.get('Ticket routing').savings / 1e6).toFixed(2)));
   const invoices = work.get('Invoice extraction');
   assert.ok(guide.includes('Invoice extraction passes ' + invoices.passed + ', which supports only ' + bound(invoices.passed, invoices.checked) + ', so it is withheld and needs more samples'));
   assert.equal(invoices.status, 'More samples needed');
   assert.equal(work.get('Account changes').status, 'Critical failure');
 });
+
+async function demoUsage() {
+  const records = [], rows = await evaluate(demo(), records);
+  const usage = require('../src/usage');
+  return usage.addChecks(usage.parse(csv(rows)), require('../src/checks').file(records)).rows;
+}

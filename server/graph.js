@@ -1,7 +1,7 @@
 'use strict';
 
 const neo4j = require('neo4j-driver');
-const { verdict } = require('../src/engine');
+const { decide } = require('../src/engine');
 
 // The graph is a copy that can be deleted and rebuilt at any time. It holds no employee, not
 // even a pseudonym. Its answers set priorities. They never count as evidence for a switch.
@@ -23,8 +23,8 @@ async function connectGraph({ uri, user = 'neo4j', password, database = 'neo4j' 
 function stage(row) {
   if (row.action === 'move') return 'moved';
   if (row.action === 'keep' || row.action === 'roll back') return 'kept';
-  const result = verdict(row);
-  return result === 'Recommend' ? 'ready' : result === 'More samples needed' ? 'testing' : 'blocked';
+  const { status } = decide({ ...row, totalsOnly: true });
+  return ['Totals only', 'More samples needed'].includes(status) ? 'testing' : 'blocked';
 }
 
 // Current state of workloads in Postgres. A workload without usage is not in the graph.
