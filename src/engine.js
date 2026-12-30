@@ -49,8 +49,8 @@ const InferEngine = (() => {
    * "evidence of 20" is really at least (20 - t^19) / (1 - t^19) from the part above t. That part
    * grows on average for no true rate up to t, so Ville's inequality bounds its error by the inverse.
    */
-  function standing(tested, candidate, threshold = policy.threshold) {
-    const days = [...new Set(tested.map(item => item.since))].sort(), own = tested.find(item => item.candidate === candidate);
+  function standing(tested, candidate, threshold = policy.threshold, version) {
+    const days = [...new Set(tested.map(item => item.since))].sort(), own = tested.find(item => item.candidate === candidate && item.version === version);
     const place = own ? days.indexOf(own.since) + 1 : days.length + 1;
     const size = tested.filter(item => item.since === own?.since).length || 1;
     const compared = tested.length + (own ? 0 : 1);
@@ -85,10 +85,31 @@ const InferEngine = (() => {
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
   // but must recalculate the allowance for later candidates at each target.
   function decide(row, limits = policy) {
+    if (row.views) {
+      const answers = row.views.map(view => {
+        const input = { ...view, ending: row.ending, unmatched: row.unmatched, critical: Math.max(view.critical, row.critical) };
+        return { ...input, ...decide(input, limits) };
+      });
+      const answer = answers.find(a => a.status !== 'Recommend') ?? answers.reduce((a, b) => a.savings < b.savings ? a : b);
+      return { ...answer, tied: answers.length };
+    }
+    const all = one(row, limits);
+    if (!row.sureView || row.critical || row.unmatched || all.reason === 'ending') return all;
+    const sure = one({ ...row, ...row.sureView }, limits);
+    if (all.status === 'Recommend' && sure.status === 'Recommend') return all;
+    if (['price','free','cost'].includes(all.reason) || sure.status === 'Below quality target') return all.status === 'Recommend' ? sure : all;
+    return { ...all, status: 'Judge not checked', reason: 'judge', savings: 0 };
+  }
+
+  function one(row, limits) {
     const { checked, passed, candidateCost, cost, tested, people, checkDays, ending } = row;
-    const rank = tested ? standing(tested, row.candidate, limits.threshold) : {};
-    const stated = tested ? tested.reduce((n, item) => Math.max(n, item.stated ?? 1), 1) : row.compared ?? 1;
-    const penalty = tested ? Math.max(rank.penalty, stated) : row.penalty ?? stated;
+    const rank = tested ? standing(tested, row.candidate, limits.threshold, row.single ? row.version : undefined) : {};
+    const stated = tested ? tested.reduce((n, item) => Math.max(n, item.stated ?? 1), row.planned ?? 1) : row.compared ?? 1;
+    // A backdated failure cannot buy a later candidate the first day's allowance.
+    const later = row.firstPass && rank.compared > 1 ? standing(tested.map(t =>
+      t.candidate === row.candidate && t.version === row.version ? { ...t, since: row.firstPass } : t),
+      row.candidate, limits.threshold, row.version).penalty : 1;
+    const penalty = tested ? Math.max(rank.penalty, stated, later) : row.penalty ?? stated;
     const compared = Math.max(rank.compared ?? 1, stated);
     const { low, high } = sequence(passed, checked, (limits.alpha ?? 0.05) / penalty);
     const change = row.change ?? (checkDays && drift().detect(checkDays));

@@ -91,7 +91,8 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
   async function one(pair) {
     const { id, definition } = rubrics.get(pair.task) ?? judge.rubric;
     const result = { ...pair, judge: { model, rubric: id } };
-    delete result.review;
+    if (pair.review?.critical) result.review = { decision: 'fail', critical: true };
+    else delete result.review;
     if (!judge.needsJudge(pair)) { delete result.judge; return result; }
     if (definition) result.judge.definition = definition;
     if (judge.addressesJudge(pair)) { result.judge.error = 'The answer speaks to the judge, so a person must decide'; return result; }
@@ -116,6 +117,7 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
     }
     result.judge.orders = orders;
     result.review = judge.combine(orders);
+    if (pair.review?.critical) result.review.critical = true;
     return result;
   }
   await Promise.all(Array.from({ length: parallel }, async () => {
@@ -198,6 +200,12 @@ async function resume(file, pairs, rubrics, model) {
   for (const pair of saved) {
     const input = now.get(pair.id);
     if (!input) continue;
+    if (input.review?.critical || pair.review?.critical) {
+      for (const item of [input, pair]) if (!item.review?.critical) {
+        item.review = { ...item.review, critical: true };
+        updated = true;
+      }
+    }
     const count = Math.max(input.compared ?? 1, pair.compared ?? 1);
     if (count > 1) {
       updated ||= pair.compared !== count;
@@ -252,7 +260,7 @@ async function main(args) {
   }
 
   const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
-  const pairs = judge.currentPairs(all, options.candidate, console.log, savedLabels);
+  const pairs = judge.select(all, options.candidate);
   if (!pairs.length) throw new Error('No pair has that candidate model');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');

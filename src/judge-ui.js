@@ -110,8 +110,8 @@
     // Even a total can give away the verdict when the task has only one pair.
     const counts = new Map(report.reports.flatMap(r => r.tasks.map(task => [task, r.people?.labels])));
     const support = InferJudge.support(pairs, labels);
-    const visible = pairs.filter(pair => !pair.judge || counts.get(pair.task) > 0 || byId.has(pair.id));
-    const { decisions } = InferJudge.assess(visible, labels);
+    const hidden = new Set(pairs.filter(p => p.judge && !counts.get(p.task) && !byId.has(p.id)).map(p => p.task));
+    const decisions = InferJudge.assess(pairs, labels).decisions.filter(item => !hidden.has(item.task));
     $('resultTable').hidden = !decisions.length;
     $('results').replaceChildren(...decisions.map(item => {
       const count = counts.get(item.task) ?? 0;
@@ -151,7 +151,7 @@
   $('undo').addEventListener('click', () => {
     const pair = pairs.find(({ id }) => id === labels.at(-1).id);
     labels.pop();
-    pairs = InferJudge.currentPairs(original, undefined, undefined, labels);
+    pairs = original;
     if (pair?.judge?.orders && pairs.some(p => p.id === pair.id)) queue.unshift(pair);
     render();
   });
@@ -171,7 +171,7 @@
       if (answers.length) await InferJudge.verifyGrades(next);
       const tell = note => notes.push(note);
       const nextLabels = InferJudge.matchingLabels(next, answers.length ? incoming : labels.concat(incoming), true, tell);
-      const nextPairs = InferJudge.currentPairs(next, undefined, tell, nextLabels);
+      const nextPairs = next;
       const kept = InferJudge.matchingLabels(nextPairs, nextLabels, true);
       if (kept.some(label => !label.hash)) notes.push('Old labels are a preview. Confirm the original answers before downloading.');
       InferJudge.audit(nextPairs, kept);

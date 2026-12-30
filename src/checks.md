@@ -44,3 +44,20 @@ A record never holds text of a request, an answer or a reason. A hash of a short
 - **Daily totals** (the usage CSV, the team storage) are for spend. They can reject and block. They never approve.
 
 If a change needs a second reader, change this page first and say why.
+
+## Joining independently graded exports
+
+A single `sure` flag cannot tell us whether a person agreed with the judge.
+For example, two batches with 20 labels each can pass the 30-label check together.
+So the judge also writes `grade` (pass, fail or error before a label) and `grader`
+(16 hex digits for the judge and rubric, or "self" for a judge of its own work).
+These two fields travel together. Recompute the share and proof after joining,
+within each task, current model, candidate and version. Use the check ID for the draw.
+A file without these fields cannot gain judge proof from another file.
+A candidates line can also carry `planned`, a lower bound on the number compared,
+when the replay or an older file gives a count without all the names.
+
+For equal IDs only a person has higher rank. Keep a critical warning even when
+a later file has a label. Reject conflicting identities. Treat missing prices as
+unknown. The offline scorer uses the independent example ID as the request key
+when the input has no request. Invented samples follow the same format.
