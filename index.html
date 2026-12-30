@@ -23,7 +23,7 @@
       <canvas class="glass" id="glass" aria-hidden="true"></canvas>
       <div class="wrap hero-copy">
         <h1 class="hero-title"><span class="wide">Stop paying <span class="word">big-model</span> prices</span> <span class="narrow">for <span class="word">small-model</span> work.</span></h1>
-        <p class="lead">InferMizer finds the recurring tasks a smaller model already does well enough. You see the evidence and the saving before anything changes.</p>
+        <p class="lead">For teams that run AI in their daily work. InferMizer checks real answers, shows which recurring tasks a smaller model does well enough, and moves them step by step.</p>
         <p class="actions"><a class="button primary" href="app.html">Open the workspace</a><a class="button" href="live.html">Watch it run</a></p>
         <p class="small hero-note">No account needed. Your usage file stays in the browser.</p>
       </div>
@@ -86,11 +86,11 @@
         <ol class="steps" id="storySteps">
           <li>
             <h3 class="step-title">Record usage</h3>
-            <p>Open a CSV of daily totals per person and task. For OpenAI Responses API calls, an optional proxy on your computer can log token counts. It never logs prompts or answers.</p>
+            <p>One command fetches usage from Anthropic, OpenAI or LiteLLM as a CSV file with daily totals per person and task. Open it in the workspace to see where the money goes.</p>
           </li>
           <li>
             <h3 class="step-title">Check answers</h3>
-            <p>Score the smaller model against answers you know are right. The included scorer handles structured results. A person should review free-form writing.</p>
+            <p>The smaller model answers copies of real requests, while your users still get the answer they get today. Fixed answers are compared directly. A judge model grades free text, and its grades count only after you have <a href="judge.html">checked the judge</a> yourself.</p>
           </li>
           <li>
             <h3 class="step-title">Prove quality</h3>
@@ -104,8 +104,8 @@
           </li>
           <li>
             <h3 class="step-title">Switch gradually</h3>
-            <p>Move 10% of requests first, then 25%, 50% and all of them. At each step, the rollout rules look at errors, response time and quality, then advise you to go on, wait or go back.</p>
-            <p>The optional gateway can do these steps for you. <a href="live.html">See it running</a> with invented models, or <a href="setup.html">set it up</a>.</p>
+            <p>Move 10% of requests first, then 25%, 50% and all of them. At each step, errors, response time and quality decide whether to go on, wait or go back.</p>
+            <p>The gateway on your computer does this after you start the switch. <a href="live.html">See it running</a> with invented models, or <a href="setup.html">set it up</a>.</p>
           </li>
         </ol>
       </div>
@@ -136,6 +136,15 @@
           <div class="bound-chart" id="proofChart"></div>
         </figure>
       </div>
+      <figure class="odds">
+        <figcaption><strong class="heading">How often a bad model slips through</strong> <span class="note">The model is right 88% of the time and the target is 90%. Somebody looks after every check, from 40 to 500.</span></figcaption>
+        <dl>
+          <div><dt>Compare the pass rate with the target</dt><dd><i></i><b>68.8%</b></dd></div>
+          <div><dt>Use an ordinary 95% interval</dt><dd><i></i><b>2.8%</b></dd></div>
+          <div class="ours"><dt>Use the InferMizer rule</dt><dd><i></i><b>0.9%</b></dd></div>
+        </dl>
+        <p class="note small">The price is more checks. For a model that is right 95% of the time, the median is 171 checks instead of 99. <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/benchmark.md">Read the method and run it yourself</a>.</p>
+      </figure>
     </section>
 
     <section class="wrap part" id="savings">
