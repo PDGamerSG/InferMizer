@@ -150,10 +150,6 @@ All at 95%                               3     0.9       0.0%      0.0%       0.
 All at 95%                               8       0       0.0%      0.0%       0.0%      0.0%    100.0%    100.0%
 All at 95%                               8     0.5       0.0%      0.0%       0.0%      0.0%    100.0%     99.9%
 All at 95%                               8     0.9       0.0%      0.0%       0.0%      0.0%     99.6%     97.1%
-
-What breaks the guarantee (wrong approvals just below 90%)
-Candidates added one after another: 1 gives 3.3%, 2 gives 4.7%, 3 gives 5.8%, 5 gives 7.2%, 8 gives 8.9%
-Near copies of each question: 1 gives 3.6%, 2 gives 20.1%, 5 gives 54.2%, 10 gives 73.6%
 ~~~
 
 - **The correction holds.** With the split, no case is above 5%. The highest is a 3.8% chance of any wrong approval. Without it, eight candidates reach 25.3%.
@@ -210,9 +206,7 @@ The second seed gives the same picture: with eight candidates in a row 8.8% befo
 **Lost power.** With one good model among eight, the rule finds it in 77.3% of runs.
 
 - **Kept:** the gateway stops copies for a candidate when its checks already prove that it misses the target, except for one in twenty. The same 4,000 calls then find the good model in 90.5% of runs if the others are at 85%, and in all runs if they are at 75%. If the others are just below 90%, it changes little. Wrong approvals do not rise beyond sampling error, because a stopped candidate can no longer be approved. The replay does not do this yet.
-- **Not kept:** a test of each candidate against today's model, with a margin of five points. It found the good one in 92.0% of 400 runs when both models failed on the same questions, but in only 65.5% when they shared half of the difficulty.
-- **Not kept:** choosing the best two after 80 questions and starting again. It needs a third of the calls, but found the good one in only 65.2% of runs when the others were just below 90%.
-- **Not kept:** evidence from above the target only. It gained about one percentage point.
+- **Not kept:** a test of each candidate against today's model, a choice of the best two after 80 questions, and evidence only from above the target. The programs for these three trials were not kept, so this page gives no numbers for them.
 
 ## What parity costs
 
@@ -245,6 +239,7 @@ Work on experiments often combines the two sides. [Datadog](https://docs.datadog
 
 ## Limits
 
+- These rates describe the rule. They do not cover faults in the program around it. Two reviews on 31 December 2026 found more than thirty such faults, for example evidence of an older model that still counted.
 - All candidates here cost less and have no critical failures. A real switch also needs cost, safety and capability checks. The dashboard still uses the absolute goal.
 - The guarantee applies to one chosen workload and rule. Pick the margin, model pair and scoring method before testing. Trying many and keeping the first success changes the risk. Repeated or changing traffic can break the assumptions.
 - These are comparisons of methods. They do not measure which methods other teams use. They do not measure actual savings, speed or any vendor.

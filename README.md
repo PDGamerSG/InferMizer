@@ -42,7 +42,7 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 1. Open a usage CSV in the workspace. The workloads with the most spend and no checks appear under "What to do next".
 2. Open one of them and choose **Set up the gateway for this task**. The setup page opens with the task and both models filled in.
 3. Collect copies of real requests. Grade written answers with the judge.
-4. Choose **Add checks** in the workspace and open the CSV from the judge. The checks join your usage and the spend stays as it is. Checks for a workload that already has some are not counted again, but a new critical failure always counts.
+4. Choose **Add checks** in the workspace and open the CSV from the judge. The checks join your usage and the spend stays as it is. Checks from other days add up. For a day that already has checks, the worse numbers stay. A critical failure always counts.
 5. When the workload is ready, start the switch with the last command on the setup page.
 
 ## Usage data
