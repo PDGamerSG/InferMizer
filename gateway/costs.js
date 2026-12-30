@@ -35,7 +35,11 @@ function costs(saved = [], targets) {
         ...(row.served !== row.asked && { savingMicros: saving(own, old) }) };
     });
   }
-  return { add, list, save: () => [...rows.values()] };
+  function measured({ task, current, candidate }) {
+    const lookup = served => total(rows.get(name({ task, asked: current, served })));
+    return saving(lookup(candidate), lookup(current));
+  }
+  return { add, list, saving: measured, save: () => [...rows.values()] };
 }
 
 module.exports = { costs, saving };

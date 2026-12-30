@@ -35,7 +35,7 @@ const InferSetup = (() => {
       if (allowed) for (const key of Object.keys(value)) need(allowed.includes(key), [...path, key], 'The gateway does not know this setting.');
       return true;
     };
-    if (!object(input, [], [...Object.keys(defaults), 'providers', 'models'])) return found;
+    if (!object(input, [], [...Object.keys(defaults), 'providers', 'models', 'alerts'])) return found;
 
     const { port, dataDir, timeoutSeconds } = { ...defaults, ...input };
     need(whole(port, 0, 65535), ['port'], 'Enter a whole number from 0 to 65535.');
@@ -64,6 +64,15 @@ const InferSetup = (() => {
     }
     need(models.size, ['models'], 'Add at least one model.');
 
+    if (input.alerts !== undefined && object(input.alerts, ['alerts'], ['webhook'])) {
+      const { webhook } = input.alerts;
+      if (webhook !== undefined && object(webhook, ['alerts', 'webhook'], ['urlEnv'])) {
+        need(typeof webhook.urlEnv === 'string' && /^[A-Z][A-Z0-9_]*$/.test(webhook.urlEnv), ['alerts', 'webhook', 'urlEnv'],
+          'Enter a variable name that starts with a capital letter. Use capital letters, digits and underscores.');
+        const used = ['INFERMIZER_GATEWAY_TOKEN', 'INFERMIZER_ADMIN_TOKEN', ...Object.values(input.providers ?? {}).map(p => p?.keyEnv)];
+        need(!used.includes(webhook.urlEnv), ['alerts', 'webhook', 'urlEnv'], 'Use a different variable for the webhook, provider keys and gateway tokens.');
+      }
+    }
     const parts = {};
     for (const part of ['shadow', 'rollout', 'policy']) {
       const given = input[part] ?? {};
@@ -139,7 +148,7 @@ const InferSetup = (() => {
       comparisons: [{ id: 'c1', current: 'm1', candidate: 'm2' }],
       traffic: {},
       latencyLimit: true,
-      values: { port: '8788', dataDir: defaults.dataDir, timeoutSeconds: '120',
+      values: { webhook: false, 'alerts.webhook.urlEnv': 'INFERMIZER_ALERT_URL', port: '8788', dataDir: defaults.dataDir, timeoutSeconds: '120',
         'shadow.sample': '10', 'shadow.dailyCapUsd': '5', 'shadow.storeAnswers': false, 'shadow.retentionDays': '30', 'shadow.workers': '4', 'shadow.queue': '200',
         'rollout.steps': '10, 25, 50, 100', 'rollout.requests': '50', 'rollout.errorRate': '5', 'rollout.latencyRatio': '1.5', 'rollout.stepSeconds': '60',
         'rollout.split': 'sticky', 'rollout.recheck': '2', 'policy.minimum': '40', 'policy.threshold': '90', 'policy.evidenceDays': '30' }
@@ -192,7 +201,8 @@ const InferSetup = (() => {
       providers: Object.fromEntries(form.providers.map(row => [row.name.trim(), { url: row.url.trim(),
         ...(row.needsKey && { keyEnv: row.keyEnv.trim() }), ...(!row.streamUsage && { streamUsage: false }) }])),
       models: Object.fromEntries(form.models.map(row => [row.name.trim(), { provider: nameOf(form.providers, row.provider), ...optional('model', row.model.trim()), price: price(row) }])),
-      ...part('shadow'), ...part('rollout'), ...part('policy') };
+      ...part('shadow'), ...part('rollout'), ...part('policy'),
+      ...(form.values.webhook && { alerts: { webhook: { urlEnv: form.values['alerts.webhook.urlEnv'].trim() } } }) };
   }
 
   // A form field is named like a config path, but with the id of its row: models.m1.input.
@@ -288,6 +298,7 @@ const InferSetup = (() => {
    */
   function looksLikeKey(field, text) {
     const plain = text.trim();
+    if (field.endsWith('.urlEnv') && /[:/?#]/.test(plain)) return true;
     if (/^sk-/i.test(plain)) return true;
     if (/(^|[^a-z0-9])(((sk|rk|pk)[-_]|gsk_|xai-|hf_|gh[oprsu]_|github_pat_|glpat-|AIza|AKIA|xox[abprs]-)[\w-]{16,}|eyJ[\w-]{10,}\.[\w-]{10,}|bearer\s+\S{8,})/i.test(plain)) return true;
     const random = part => part.length >= 24 && (part.match(/\d/g) ?? []).length >= 3 && (part.match(/[a-z]/gi) ?? []).length >= 3;
@@ -372,6 +383,7 @@ const InferSetup = (() => {
     const candidate = config.shadow?.candidates?.[first]?.[0], atPort = port === defaults.port ? '' : ' --port ' + (port || 'PORT');
     const read = name => ({ name, command: `read -rs ${name} && export ${name}` });
     return { address, anyPort: port === 0, model: first,
+      ...(config.alerts?.webhook && { webhook: read(config.alerts.webhook.urlEnv) }),
       keys: [...new Set(Object.values(config.providers).map(provider => provider.keyEnv).filter(Boolean))].map(read),
       tokens: ['INFERMIZER_GATEWAY_TOKEN', 'INFERMIZER_ADMIN_TOKEN'].map(read),
       create: `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`,

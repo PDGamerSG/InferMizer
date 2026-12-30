@@ -12,6 +12,7 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 | Decide | The dashboard checks an absolute target. The [offline report](../evaluation/README.md) also tests how much accuracy a switch could lose. Both tests allow repeated looks. The dashboard warns when a vendor stops a model. |
 | Compare rules | [Reproduce six rules](benchmark.md) or replay your own recorded scores in random order |
 | Switch and take back | [Gateway](../gateway/README.md) with gradual steps, automatic rollback and measured savings |
+| Notice problems | [Gateway alerts](../gateway/README.md#alerts) for automatic rollbacks, quality, savings, expiring prices, copy budgets and file errors. Read them locally or send them to a webhook. |
 | Keep the records | [Team storage](../server/README.md) for usage, decisions, switches and savings in Postgres, with private links for members and roles, and an optional Neo4j graph |
 
 ## Not proven yet
@@ -32,7 +33,6 @@ These come before new features, because each one can change the design.
 
 ## Later
 
-- Alerts when quality falls or a price changes.
 - Evidence reports for a security or finance review.
 - More languages in the judge checks, each with its own labels.
 

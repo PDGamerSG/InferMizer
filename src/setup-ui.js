@@ -132,8 +132,11 @@
 
   // ---- Changes ----
 
-  const clearedText = field => 'That looked like a secret key, so this page removed it. It was not stored or sent. ' +
-    (field.endsWith('.keyEnv') ? 'Enter only the name of the environment variable, such as PROVIDER_API_KEY.' : 'This page never needs a key.');
+  function clearedText(field) {
+    if (field.endsWith('.urlEnv')) return 'This page removed a possible secret. Enter only the variable name.';
+    return 'That looked like a secret key, so this page removed it. It was not stored or sent. ' +
+      (field.endsWith('.keyEnv') ? 'Enter only the name of the environment variable, such as PROVIDER_API_KEY.' : 'This page never needs a key.');
+  }
 
   function change(event) {
     const node = event.target, key = node.id.slice(2);
@@ -214,6 +217,7 @@
     }
     $('f-comparisons').disabled = form.models.length < 2;
     $('retention').hidden = !form.values['shadow.storeAnswers'];
+    $('webhook').hidden = !form.values.webhook;
     $('latency').hidden = !form.latencyLimit;
 
     const problems = InferSetup.problems(form), warnings = InferSetup.warnings(form);
@@ -362,6 +366,8 @@
       step('Create two tokens', p('The gateway needs one token for applications and a different one for the person who controls the switch. Each has 32 to 256 characters: letters, digits, dots, hyphens, underscores or tildes. This command prints a new one:'),
         command(next.create, 'the command that creates a token'), p('Run it twice and keep both results in your password manager. Then set them the same way as a key:'),
         ...next.tokens.map(({ name, command: text }) => command(text, 'the command for ' + name))),
+      ...(next.webhook ? [step('Set the webhook address', p('Run this command and paste the HTTPS address in the terminal. Press Enter.'),
+        command(next.webhook.command, 'the command for ' + next.webhook.name))] : []),
       step('Start the gateway', command(next.start, 'the start command'), p('It prints its address when it is ready', next.anyPort ? '. With port 0 the port is different each time, so replace PORT below with the one it prints.' : ': ', ...(next.anyPort ? [] : [code(next.address), '.']), ' Leave this terminal open.')),
       step('Send a request', p('In your application, set the base URL to ', code(next.address), ', the API key to the first token and the model to ', code(next.model), '.'),
         p('Add three headers so that the gateway can compare and switch requests: ', code('x-infermizer-employee'), ', ', code('x-infermizer-team'), ' and ', code('x-infermizer-task'), '. Send all three or none, with up to 80 characters each. Use a pseudonym for the person.'),
