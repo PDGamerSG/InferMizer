@@ -315,14 +315,10 @@ Reply with one JSON object and nothing else:
     return { reports, usable, status: usable ? 'See each rubric' : 'Do not use' };
   }
 
-  // Use the strictest labelled example in each family for both calibration
-  // and support. A rejected example outranks an accepted one.
+  // One example of each group of near copies, for calibration and support: one that a person has
+  // read, if there is one. The choice does not look at what the person decided.
   function examples(pairs, byId, options) {
-    return compare.independent(pairs, options?.copies, pair => {
-      const label = byId.get(pair.id);
-      return (label?.critical ? 8 : label && !accepted(label) ? 4 : label ? 2 : 0)
-        + Number(compare.decide(pair, options).outcome === 'fail');
-    });
+    return compare.independent(pairs, options?.copies, pair => Number(byId.has(pair.id)));
   }
 
   function auditOne(pairs, byId, options) {
@@ -374,12 +370,18 @@ Reply with one JSON object and nothing else:
     return { status, usable, checks, graded: graded.length, failed, order, length, people, models };
   }
 
+  // A warning of the judge counts until a person has read exactly that answer. Then the person decides.
+  function criticals(pairs, labels) {
+    const read = new Map(matchingLabels(pairs, labels).map(label => [label.id, label.critical === true]));
+    return pair => read.get(pair.id) ?? pair.review?.critical === true;
+  }
+
   // A person's label replaces the judge's grade for that pair.
   function applyLabels(pairs, labels) {
     const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label]));
     return pairs.map(pair => {
       const label = byId.get(pair.id);
-      return label ? { ...pair, review: { ...pair.review, decision: accepted(label) ? 'pass' : 'fail', critical: pair.review?.critical === true || label.critical === true } } : pair;
+      return label ? { ...pair, review: { ...pair.review, decision: accepted(label) ? 'pass' : 'fail', critical: label.critical === true } } : pair;
     });
   }
 
@@ -435,9 +437,9 @@ Reply with one JSON object and nothing else:
     if (options?.forExport || pairs.some(p => p.judge && p.judge.rubric !== rubric.id)) {
       const { reports } = audit(pairs, labels, options);
       const usable = new Set(reports.filter(r => r.usable).flatMap(r => r.tasks));
-      const critical = new Set(matchingLabels(pairs, labels).filter(label => label.critical).map(label => label.id));
+      const critical = criticals(pairs, labels);
       // A confirmed failure stands on its own, even with too few labels or mixed rubrics.
-      pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical.has(pair.id) || pair.review?.critical
+      pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical(pair)
         ? [{ ...pair, judge: undefined, review: { decision: 'fail', critical: true } }] : []);
     }
     const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
@@ -470,7 +472,7 @@ Reply with one JSON object and nothing else:
   // affects scoring, never the hash. An old critical warning still applies.
   function currentPairs(all, candidate, tell = () => {}, labels = []) {
     const state = engine.versions(all), trials = new Map();
-    const critical = new Set(matchingLabels(all, labels).filter(label => label.critical).map(label => label.id));
+    const critical = criticals(all, labels);
     const key = pair => JSON.stringify([pair.task, pair.currentModel]);
     for (const pair of all) {
       const trial = trials.get(key(pair)) ?? { names: new Set(), compared: 1 };
@@ -483,7 +485,7 @@ Reply with one JSON object and nothing else:
     for (const pair of all) {
       if (candidate && candidate !== pair.candidateModel) continue;
       const version = state(pair);
-      if (version === 'older' && !critical.has(pair.id) && !pair.review?.critical) { excluded++; continue; }
+      if (version === 'older' && !critical(pair)) { excluded++; continue; }
       if (version === 'unknown') unknown++;
       const { compared } = trials.get(key(pair));
       pairs.push({ ...pair, ...(compared > 1 && { compared }), ...(version === 'unknown' && { unknownVersion: true }) });
@@ -537,17 +539,18 @@ Reply with one JSON object and nothing else:
         total.cost += amounts[0];
         total.candidateCost += amounts[1];
       }
-      // A near copy cannot add an independent pass. Keep every known
-      // failure for the safety check on the person who received it.
-      if (!pair.unresolved && compare.decide(pair, options).outcome === 'fail') {
-        (total.failures ??= []).push(answerHash(pair));
+      // The check for one person sees every graded answer, near copies too. It can only stop a switch.
+      const { outcome } = compare.decide(pair, options);
+      if (!pair.unresolved && outcome !== 'unscored') {
+        total.all ??= { checked: 0, passed: 0, hashes: [] };
+        total.all.checked++;
+        if (outcome === 'pass') total.all.passed++;
+        total.all.hashes.push(answerHash(pair));
       }
       costs.set(key, total);
     }
     const counted = (row, pair) => {
-      const hash = answerHash(pair);
-      (row.hashes ??= []).push(hash);
-      if (compare.decide(pair, options).outcome === 'pass') (row.successes ??= []).push(hash);
+      (row.hashes ??= []).push(answerHash(pair));
     };
     return compare.tally(pairs, { ...options, counted }).map(row => ({ ...row,
       ...costs.get(JSON.stringify([row.date, row.employee, row.team, row.task, row.current, row.candidate])) }));
@@ -583,9 +586,10 @@ Reply with one JSON object and nothing else:
         if (total.version !== row.version || row.mixed) total.version = null;
       }
       const person = total.people.get(row.employee) ?? { checked: 0, passed: 0, hashes: [] };
-      person.checked += row.passed + pending + (row.failures?.length ?? row.checked - row.passed);
-      person.passed += row.passed + pending;
-      person.hashes.push(...(row.successes ?? []), ...(row.failures ?? []));
+      const { all = row } = row;
+      person.checked += all.checked + pending;
+      person.passed += all.passed + pending;
+      person.hashes.push(...(all.hashes ?? []));
       total.people.set(row.employee, person);
     }
     return [...tasks.values()].map(total => {

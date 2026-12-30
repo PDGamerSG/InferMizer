@@ -47,7 +47,7 @@ test('a current model that ends comes first in the next steps', () => {
 });
 test('a candidate that ends is never a step to start, whatever its evidence says', () => {
   const ending = entry('large', 'gpt-4.1-mini');
-  assert.equal(ending.proof.stage, 'Ready');
+  assert.deepEqual([ending.item.status, ending.item.savings], ['Model ending', 0]);
   assert.deepEqual(actions([ending]).map(step => step.title), ['Choose another candidate for Triage']);
   assert.equal(verdict(ending), 'Choose another candidate.');
   assert.match(advice(ending, base), /Test gpt-6-luna/);

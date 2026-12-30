@@ -123,9 +123,11 @@ const InferCompare = (() => {
     return result('unscored', 'no signal');
   }
 
-  // Choose once per task and model pair, independently of file order. Resolve
-  // ties by date and id. The caller sets the priority for labels or quality.
-  function independent(pairs, copies, priority) {
+  // Choose one request of each group of near copies: the first by date and id, whatever the order
+  // in the file. The choice must not look at the result. If a failure won, a model that is right 95%
+  // of the time would seem right 77% of the time when each question comes five times. If a pass won,
+  // a bad model would look good. `priority` may prefer pairs that a person has read.
+  function independent(pairs, copies, priority = () => 0) {
     const groups = new Map();
     for (const pair of pairs) {
       const key = pair.messages?.length
@@ -137,14 +139,12 @@ const InferCompare = (() => {
     return [...groups.values()].map(group => group.pair);
   }
 
-  // One ordinary check per request. A failure wins over a pass. Critical
-  // failures are separate, and never compete with one another for a slot.
+  // One ordinary check per group of near copies. A critical failure always counts on its own.
   function tally(pairs, options = {}) {
     const groups = new Map(), scores = new Map();
     for (const pair of pairs) scores.set(pair, decide(pair, options));
     const ordinary = pairs.filter(pair => !scores.get(pair).critical && !pair.unresolved);
-    const selected = new Set(independent(ordinary, options.copies, pair =>
-      ({ fail: 2, unscored: 1, pass: 0 })[scores.get(pair).outcome]));
+    const selected = new Set(independent(ordinary, options.copies));
     for (const pair of pairs) {
       const { date, employee, team, task, currentModel, candidateModel } = pair;
       const key = JSON.stringify([date, employee, team, task, currentModel, candidateModel]);
