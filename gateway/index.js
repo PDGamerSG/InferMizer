@@ -83,7 +83,7 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   const changed = new Set();
   const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets, () => changed.add('scorecards.json'));
   const previous = readFile(file('costs.json'), []);
-  const ledger = costs(previous, (asked, served) => JSON.stringify([targets(asked, served), prices(config.models, asked, served)]));
+  const ledger = costs(previous, targets, (asked, served) => prices(config.models, asked, served));
   if (ledger.save().length !== previous.length) changed.add('costs.json');
   const past = fs.existsSync(file('rollouts.jsonl'))
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
