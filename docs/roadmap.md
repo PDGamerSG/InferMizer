@@ -10,6 +10,7 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 | Test a cheaper model | [Answer comparison](../compare.html), [judge](../judge/README.md) with a check against your own labels, [local models](../local/README.md) |
 | Decide | One approval rule that stays valid however often you look |
 | Switch and take back | [Gateway](../gateway/README.md) with gradual steps, automatic rollback and measured savings |
+| Notice problems | [Gateway alerts](../gateway/README.md#alerts) for automatic rollbacks, quality, savings, expiring prices, copy budgets and file errors. Read them locally or send them to a webhook. |
 | Keep the records | [Team storage](../server/README.md) for usage, decisions, switches and savings in Postgres, with private links for members and roles, and an optional Neo4j graph |
 
 ## Not proven yet
@@ -30,7 +31,6 @@ These come before new features, because each one can change the design.
 
 ## Later
 
-- Alerts when quality falls or a price changes.
 - Evidence reports for a security or finance review.
 - More languages in the judge checks, each with its own labels.
 

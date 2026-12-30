@@ -51,6 +51,7 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 | `rollout.recheck` | 0.02 | Share of requests that also go to the old model after a complete switch, to notice worse answers |
 | `policy.minimum`, `policy.threshold` | 40, 0.9 | Evidence needed for a promotion |
 | `policy.evidenceDays` | 30 | Supplied evidence counts for this long |
+| `alerts.webhook.urlEnv` | off | Name of the environment variable that holds the webhook address |
 
 Unknown settings are errors.
 
@@ -84,11 +85,48 @@ Set `INFERMIZER_ADMIN_TOKEN`, then use the command line:
 
 ```sh
 node gateway/ctl.js status
+node gateway/ctl.js alerts
 node gateway/ctl.js promote --task "Ticket routing" --current large --candidate small
 node gateway/ctl.js rollback --task "Ticket routing" --current large
 ```
 
 `status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. The cost of copies is shown separately. Use `--help` for the other commands.
+
+## Alerts
+
+Run `node gateway/ctl.js alerts` with the admin token. Add `--json` for all fields. The gateway lists open alerts first, then the last 200 it resolved. Each alert has an ID, a UTC time, a level, a kind and one sentence with a next step. It includes the task and model names when they apply.
+
+An open alert keeps its ID across restarts. The gateway sends it once when it opens. If the cause goes away and returns, the gateway opens a new alert.
+
+| Kind | When it opens and closes |
+| --- | --- |
+| rolled back | The guard or gateway ended a switch. A manual rollback does not count. Promoting the same task and model pair again closes it. |
+| critical failure | Reviewed evidence reports a critical failure. Use `clear` after you fix it. Good results alone cannot clear it. |
+| quality falling | Recent checks after a complete switch meet the rule below. The alert closes on recovery or when the route ends. |
+| no saving | A live switch saves zero or costs more. Both models need 20 priced answers each. The alert closes when savings turn positive, become unknown or the route ends. |
+| price ends | A model's last price day is at most seven UTC days away or has passed. Update the date or remove the offer and restart. A new date in the warning period gets its own alert. |
+| budget used | Spending reaches the daily cap or the remaining budget cannot cover a copy. Money held by other workers alone does not count. A new UTC day or a changed cap resets the alert. |
+| cannot write | The gateway failed to save a file. The alert closes after it can write each affected file again. |
+
+**Quality rule.** After each comparison, the gateway checks the newest 200 pairs for that switch. It checks for rollback first. If the route stays live, it warns when at least 100 pairs include at least 10 known failures and the failure rate reaches 90% of the allowed rate. At the default 90% pass target, this means 10 failures in 100 pairs or 18 in 200. Ungraded pairs stay in the total and never count as known failures. The warning does not move traffic.
+
+In 10,000 simulated runs of up to 200 independent checks each, 21 runs warned at a 97% pass rate. At 85%, 9,566 runs warned before rollback or the end of the run. These figures apply to the default target. Real checks may depend on each other.
+
+### Send alerts to a webhook
+
+Sending is off by default. Use [the setup form](../setup.html) or add this setting at the top level of the config.
+
+```json
+{
+  "alerts": { "webhook": { "urlEnv": "INFERMIZER_ALERT_URL" } }
+}
+```
+
+Set that variable in the gateway's environment. Keep the address secret. Use a separate variable from the provider keys and gateway tokens. Use HTTPS. Only `localhost`, `127.0.0.1` and `[::1]` can use HTTP.
+
+The gateway posts JSON with the alert fields, including `text`. The service sees task and model names. Keep sensitive data out of those names. Alerts omit prompts, answers, employee labels, keys and operator comments.
+
+One worker sends alerts in the background. It ignores redirects and stops each attempt after 10 seconds. After a failure, it waits one second before the second try and three seconds before the last try. Retries keep the same ID. The queue holds 100 waiting alerts in memory. Extra alerts stay local. Closing the gateway cancels delivery and clears the queue. A restart does not resend open alerts.
 
 ## Control API
 
@@ -96,7 +134,8 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/status` | Counters, copy spend, active routes, live cost and savings |
+| `GET /api/status` | Counters, copy spend, active routes, live cost, savings and the count `openAlerts` |
+| `GET /api/alerts` | An `alerts` list with `open` set to true or false for each entry |
 | `GET /api/scorecards` | Automatic results per task and model pair |
 | `GET /api/rollouts` | The last 200 log entries |
 | `POST /api/evidence` | `{task, current, candidate, cost, candidateCost, checked, passed, critical}`, with costs in USD micros |
@@ -121,9 +160,9 @@ A promotion needs evidence that passes the same rule as the dashboard. An `overr
 
 ## Files
 
-Everything is in `dataDir`: `budget.json`, `scorecards.json`, `costs.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted. Set `shadow.retentionDays` to delete old pairs.
+The gateway stores its files in `dataDir`. They include `alerts.json`, `budget.json`, `scorecards.json`, `costs.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted. Set `shadow.retentionDays` to delete old pairs.
 
-If the disk is full, traffic still moves back at once. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved.
+If the disk is full, traffic still moves back at once. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved. If the gateway cannot save the alerts file, it keeps changes in memory and tries again. A restart during that failure can lose alerts.
 
 ## Limits
 
@@ -133,5 +172,5 @@ If the disk is full, traffic still moves back at once. The gateway writes the mi
 - Automatic checks cannot grade free text, so a worse text after a switch is noticed only through supplied evidence. The status shows how many checks have no grade.
 - The daily cap covers copies, not live traffic. It assumes at most 4,096 output tokens when a request sets no limit.
 - A stream that breaks after it has started cannot fall back. The connection is closed, so the application sees an error.
-- Run one gateway per data folder. Live counts start again after a restart. Saved routes and spend remain. A crash can lose the last second of scorecards and costs.
+- Run one gateway per data folder. Live request counts start again after a restart. Saved routes, recent comparison results and spend remain. A crash can lose the last second of comparisons, scorecards and costs.
 - A sticky split is uneven when few people use a task.

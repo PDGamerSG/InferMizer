@@ -5,7 +5,7 @@ const sample = require('../gateway/example.json');
 const sarvam = require('../gateway/sarvam.json');
 const setup = require('../src/setup');
 
-const env = new Proxy({}, { get: () => 'stub' }); // Every environment variable is set.
+const env = new Proxy({}, { get: (_, name) => name === 'INFERMIZER_ALERT_URL' ? 'http://localhost/' : 'stub' }); // Every environment variable is set.
 const copy = value => JSON.parse(JSON.stringify(value));
 const accepted = config => { try { configure(config, env); return true; } catch (error) { assert.match(error.message, /^Gateway config: /); return false; } };
 const same = (config, note) => assert.equal(!setup.check(config).length, accepted(config), (note ?? '') + ' ' + JSON.stringify(config));
@@ -233,4 +233,27 @@ test('writes next steps that quote names safely and never hold a secret', () => 
   assert.deepEqual(steps.keys, [{ name: 'HOSTED_API_KEY', command: 'read -rs HOSTED_API_KEY && export HOSTED_API_KEY' }]);
   assert.equal(steps.status, 'node gateway/ctl.js status --port 9000');
   assert.equal(setup.nextSteps(setup.build(setup.example())).status, 'node gateway/ctl.js status');
+});
+
+test('webhook setup is optional and only accepts a variable name', () => {
+  const form = setup.example(), field = 'alerts.webhook.urlEnv';
+  assert.equal(setup.build(form).alerts, undefined);
+  form.values.webhook = true;
+  form.values[field] = 'ALERT_URL';
+  const config = setup.build(form);
+  assert.deepEqual(config.alerts, { webhook: { urlEnv: 'ALERT_URL' } });
+  assert.deepEqual(setup.problems(form), []);
+  assert.ok(configure(config, { HOSTED_API_KEY: 'stub', ALERT_URL: 'http://localhost/' }));
+  assert.equal(setup.nextSteps(config).webhook.name, 'ALERT_URL');
+  for (const alerts of [null, [], { surprise: true }, { webhook: { urlEnv: 'HOOK', extra: true } }, { webhook: { urlEnv: ['HOOK'] } }]) {
+    assert.ok(setup.check({ ...config, alerts }).length);
+  }
+  for (const value of ['', 'bad name', 'HOSTED_API_KEY', 'https://example.invalid/private']) {
+    form.values[field] = value;
+    assert.ok(setup.problems(form).some(item => item.field === field));
+  }
+  assert.ok(setup.looksLikeKey(field, form.values[field]));
+  form.values.webhook = false;
+  assert.deepEqual(setup.problems(form), []);
+  assert.equal(setup.build(form).alerts, undefined);
 });
