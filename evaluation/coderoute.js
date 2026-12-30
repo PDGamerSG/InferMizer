@@ -49,7 +49,7 @@ function choose(calibration, categories, candidates, reference, target) {
   const byCategory = group(calibration), everywhere = m => new Map(categories.map(name => [name, m]));
   const perTask = passes => new Map(categories.map(name => {
     const rows = byCategory.get(name) ?? [];
-    return [name, (rows.length && cheapest(rows, candidates.filter(m => passes(rows, m)))) ?? reference];
+    return [name, rows.length ? cheapest(rows, candidates.filter(m => passes(rows, m))) ?? reference : reference];
   }));
   const micros = (rows, m) => Math.round(sum(rows, row => row.cost[m]) * 1e6);
   const single = cheapest(calibration, candidates.filter(m => rate(calibration, m) >= target));

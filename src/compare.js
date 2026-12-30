@@ -118,7 +118,8 @@ const InferCompare = (() => {
         candidate: candidateModel, checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0, reasons: {} });
       const group = groups.get(key);
       const { outcome, basis, critical } = decide(pair, options);
-      if (outcome === 'unscored') { group.unscored++; continue; }
+      // `unresolved` marks a pair that must not count yet, whatever a rule or a judge says.
+      if (outcome === 'unscored' || (pair.unresolved && !critical)) { group.unscored++; continue; }
       if (pair.messages?.length) {
         const request = JSON.stringify([task, currentModel, candidateModel, pair.messages]);
         if (asked.has(request) && !critical) { group.repeated++; continue; }

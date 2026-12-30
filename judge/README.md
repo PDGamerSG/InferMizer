@@ -81,7 +81,7 @@ Open [judge.html](../judge.html) and select the graded file. Read the rubric bes
 
 Your labels replace the judge's grades for the same pairs. The CSV and gateway skip tasks whose rubric has too few labels or fails a check. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
-30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you or a fixed rule decided count as checked. Plan for about 100 labels.
+30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
 
 ## Send the result to the gateway
 

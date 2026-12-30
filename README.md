@@ -51,7 +51,7 @@ date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checke
 2026-12-01,User A,Support,Triage,Large,Small,220,28.30,7.55,100,99,0
 ```
 
-Checked counts are independent quality assessments of the candidate. Passed and critical failures are disjoint subsets of checked cases. Use zeroes when quality is unknown. Reports group by employee, team, task and model pair, anchored to the latest date in the input. The importer accepts single-line fields, 1–80 character labels, up to 50,000 rows and 8 MiB.
+Checked counts are independent quality assessments of the candidate. Passed and critical failures are disjoint subsets of checked cases. Use zeroes when quality is unknown. Reports group by employee, team, task and model pair, anchored to the latest date in the input. The period filter changes the spend that you see. The evidence always comes from all days. The importer accepts single-line fields, 1–80 character labels, up to 50,000 rows and 8 MiB.
 
 The workspace warns when a vendor stops one of your models or sends its requests to another one. The [list](src/retirements.js) covers OpenAI and Google. It is copied by hand from their pages, so check the linked page before you act on a date.
 

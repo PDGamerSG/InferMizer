@@ -53,6 +53,16 @@ const InferEngine = (() => {
     return high < limits.threshold ? 'Below quality target' : 'More samples needed';
   }
 
+  /**
+   * The person for whom the candidate clearly fails, or undefined. A good total can hide one: 1,010
+   * of 1,050 looks fine when 40 of the failures belong to one person's 50 requests. The 5% is split
+   * over all people, so that a large team does not lose a good model by chance.
+   */
+  function failing(people, limits = policy) {
+    const checked = people.filter(person => person.checked);
+    return checked.find(({ checked: total, passed }) => sequence(passed, total, 0.05 / checked.length).high < limits.threshold);
+  }
+
   function accumulate(map, id, info, row) {
     if (!map.has(id)) map.set(id, { ...info, requests: 0, cost: 0, savings: 0 });
     const total = map.get(id);
@@ -62,7 +72,11 @@ const InferEngine = (() => {
     return total;
   }
 
-  // Input is validated by the usage adapter. Date windows end on the last reported day.
+  /**
+   * Input is validated by the usage adapter. A period ends on the last reported day and chooses which
+   * spend to show. Quality always comes from all days: a shorter period could hide a critical failure,
+   * and every new period would be another chance to approve a bad model by luck.
+   */
   function analyze(rows, { days = 0, employee = '', limits = policy } = {}) {
     if (!rows.length) throw new Error('No usage records');
     const end = rows.reduce((d, row) => row.date > d ? row.date : d, '');
@@ -81,17 +95,23 @@ const InferEngine = (() => {
       found.names.add(row.candidate);
       found.stated = Math.max(found.stated, row.compared ?? 1);
     }
+    const quality = new Map();
     for (const row of rows) {
-      if (row.date < start || (employee && employee !== row.employee)) continue;
+      if (employee && employee !== row.employee) continue;
       const { employee: name, team, task, current, candidate } = row;
       const key = JSON.stringify([name, team, task, current, candidate]);
+      const evidence = quality.get(key) ?? { checked: 0, passed: 0, critical: 0 };
+      for (const field of ['checked', 'passed', 'critical']) evidence[field] += row[field];
+      quality.set(key, evidence);
+      if (row.date < start) continue;
       const group = accumulate(groups, key, { key, employee: name, team, task, current, candidate,
         checked: 0, passed: 0, critical: 0, candidateCost: 0 }, row);
-      for (const field of ['checked','passed','critical','candidateCost']) group[field] += row[field];
+      group.candidateCost += row.candidateCost;
       daily.push({ row, group });
     }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
+      Object.assign(item, quality.get(item.key));
       const others = tested.get(place(item));
       item.compared = others ? Math.max(others.names.size, others.stated) : 1;
       item.bound = lowerBound(item.passed, item.checked, item.compared);
@@ -122,6 +142,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, policy, sequence, lowerBound, redoCost, savesNothing, verdict };
+  return { analyze, policy, sequence, lowerBound, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

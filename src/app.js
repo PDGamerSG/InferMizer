@@ -59,7 +59,7 @@
     const figures = [['Spend', usd(result.cost), plural(result.series.length, 'day') + ' of usage'],
       ['Possible saving', usd(result.savings), percent(share) + ' of spend'],
       ['Ready workloads', count.toLocaleString('en-US'), 'of ' + entries.length.toLocaleString('en-US')],
-      ['Requests', result.requests.toLocaleString('en-US'), checked.toLocaleString('en-US') + ' answers checked']];
+      ['Requests', result.requests.toLocaleString('en-US'), checked.toLocaleString('en-US') + ' answers checked' + (options.days ? ' over all days' : '')]];
     $('stats').replaceChildren(...figures.map(([name, value, note]) => make('div', {},
       make('dt', {}, name), make('dd', { class: 'figure' }, value), make('dd', {}, note))));
     $('daily').replaceChildren(InferCharts.daily(result.series));

@@ -10,7 +10,7 @@ node evaluation/score.js --demo --report
 node --test evaluation/*.test.js
 ```
 
-Import `evaluation.csv` in the dashboard. The synthetic demo has three workloads of 100 requests each, costing $2.50 per workload on the current model and $0.50 on the candidate. Ticket routing passes 99 checks and qualifies for $2.00 in projected savings. Invoice extraction passes 90 and falls below the quality target. Account changes passes 99 but fails one critical case and is withheld. These are constructed examples, not measured model performance.
+Import `evaluation.csv` in the dashboard. The synthetic demo has three workloads of 100 requests each, costing $2.50 per workload on the current model and $0.50 on the candidate. Ticket routing passes 99 checks and qualifies for $2.00 in projected savings. Invoice extraction passes 90, which supports only 78.7%, so it is withheld and needs more samples. Account changes passes 99 but fails one critical case and is withheld. These are constructed examples, not measured model performance.
 
 ## Use local paired results
 

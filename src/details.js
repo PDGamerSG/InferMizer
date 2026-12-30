@@ -64,7 +64,7 @@ const InferDetails = (() => {
         InferCharts.evidence(item, limits),
         ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. Each one needs stronger evidence, because several models have several chances to look good by luck.')] : [])),
       make('dl', { class: 'stats' },
-        figure('Checked', item.checked.toLocaleString('en-US'), 'of ' + item.requests.toLocaleString('en-US')),
+        figure('Checked', item.checked.toLocaleString('en-US'), options.days ? 'over all days' : 'of ' + item.requests.toLocaleString('en-US')),
         figure('Passed', item.passed.toLocaleString('en-US')),
         figure('Critical failures', item.critical.toLocaleString('en-US')),
         figure('Cost now', usd(item.cost)),

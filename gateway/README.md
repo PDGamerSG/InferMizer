@@ -157,6 +157,13 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 | `POST /api/promote` | `{task, current, candidate}`, with optional `evidence`, `override` (a reason) and `split` |
 | `POST /api/rollback` | `{task, current}`, with an optional `reason` |
 
+Four things protect this evidence:
+
+- **No new start by time.** Quality counts from the first comparison of the two models and not only from the last 30 days, because each new start would be another chance to approve a bad model by luck. A clear drop in the last 30 days still blocks.
+- **No hidden person.** A switch moves a task for everybody. If the candidate clearly fails for one person, the task is not ready, however good the total is. The gateway stores a code for the person here, not the label.
+- **Enough prices.** At least 40 comparisons, and 80% of the answered ones, need a known cost on both sides. Otherwise the status is "Cost unknown".
+- **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
+
 A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence. The gateway counts them. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
 
 ## How it decides

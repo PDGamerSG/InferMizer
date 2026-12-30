@@ -20,7 +20,7 @@
 
 The [savings planner](../src/planner.js) estimates evaluation overhead and fallback costs. The [rollout module](../src/rollout.js) gives advice on gradual switches. These are projections. Actual post-switch costs require separate measurements.
 
-For example, 95 passes in 100 checks gives a lower bound of 88.8%, so the engine withholds the recommendation. A 99/100 result clears the threshold at 94.6%.
+For example, 95 passes in 100 checks support a pass rate of at least 86.5%, so the engine withholds the recommendation. 99 of 100 clear the threshold at 93.3%.
 
 **Main gap:** the evaluator counts regressions, but its CSV carries only candidate totals. The dashboard can therefore recommend a switch without showing what the candidate lost. The [answer log](../pairs.html) shows the lost cases, but on another page. No tool can tell whether the examples represent typical work. The [demo guide](demo.md) shows the current workflow.
 

@@ -5,6 +5,7 @@ const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
+const { failing } = require('../src/engine');
 const { decide, tally, nearCopies, copyWarning } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
@@ -124,15 +125,26 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
   return { stopped };
 }
 
-// One result per task and model pair, over all people and days.
+// One result per task and model pair, over all people and days. The gateway switches a task for
+// everybody, so a person for whom the candidate clearly fails stands for the whole task.
 function evidence(rows) {
-  const totals = new Map();
+  const totals = new Map(), people = new Map();
   for (const { task, current, candidate, ...row } of rows) {
     const key = JSON.stringify([task, current, candidate]);
     if (!totals.has(key)) totals.set(key, { task, current, candidate, ...(row.compared > 1 && { compared: row.compared }), cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
     for (const field of ['cost', 'candidateCost', 'checked', 'passed', 'critical']) totals.get(key)[field] += row[field];
+    if (!people.has(key)) people.set(key, new Map());
+    const person = people.get(key).get(row.employee) ?? { checked: 0, passed: 0 };
+    person.checked += row.checked;
+    person.passed += row.passed;
+    people.get(key).set(row.employee, person);
   }
-  return [...totals.values()];
+  return [...totals].map(([key, total]) => {
+    const weak = failing([...people.get(key).values()]);
+    if (!weak) return total;
+    console.log(total.task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). That result is sent for the whole task');
+    return { ...total, checked: weak.checked, passed: weak.passed, critical: Math.min(total.critical, weak.checked - weak.passed) };
+  });
 }
 
 async function sendEvidence(url, token, items, transport = fetch) {
@@ -249,7 +261,7 @@ async function main(args) {
   for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', ' + t.critical + ' critical'
     + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' repeated requests not counted' : ''));
   for (const item of judge.support(results, labels)) {
-    if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only answers that you or a fixed rule decided count'));
+    if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only the answers that you labelled count, and the same share of the answers that a fixed rule passed'));
   }
   for (const item of nearCopies(results)) if (copyWarning(item)) console.log(item.task + ', ' + item.candidate + ': ' + copyWarning(item));
   // IDs only. The answers stay in the file.
