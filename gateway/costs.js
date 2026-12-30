@@ -53,7 +53,10 @@ function costs(saved = [], targets, quote = () => undefined) {
     const lookup = served => total(rows.get(name({ task, asked: current, served })));
     return saving(lookup(candidate), lookup(current));
   }
-  return { add, lost, list, saving: measured, save: () => [...rows.values()] };
+  function forget(model) {
+    for (const [key, row] of rows) if (row.asked === model || row.served === model) rows.delete(key);
+  }
+  return { add, lost, forget, list, saving: measured, save: () => [...rows.values()] };
 }
 
 module.exports = { costs, saving };

@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -72,15 +73,20 @@ function usdPrice(price, name) {
   return { currency, usdPerUnit, ...Object.fromEntries(Object.entries(amounts).map(([field, value]) => [field, typeof value === 'number' ? value * usdPerUnit : value])), ...(until && { until }) };
 }
 
-// Keep the quote with the measurement, including terms that can change without changing the USD amount.
+// Settings can contain private text. Hash only what goes into the request, never the provider key.
+// Keep the quote separate so a change of price alone preserves the quality checks.
+function identity(model, version) {
+  if (!model) return {};
+  const { provider, upstream, settings, drop, limitField, price = {} } = model;
+  const request = [provider?.url, upstream, Object.entries(settings ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+    [...(drop ?? [])].sort(), limitField, version ?? upstream];
+  const target = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+  const { input, output, cachedInput, attachment, currency, usdPerUnit, until } = price;
+  return { target, quote: [input, output, cachedInput, attachment, currency, usdPerUnit, until] };
+}
+
 function prices(models, current, candidate) {
-  if (!models) return;
-  return JSON.stringify([current, candidate].map(name => {
-    const price = models.get(name)?.price;
-    if (!price) return null;
-    const { input, output, cachedInput, attachment, currency, usdPerUnit, until } = price;
-    return [input, output, cachedInput, attachment, currency, usdPerUnit, until];
-  }));
+  if (models) return JSON.stringify([current, candidate].map(name => identity(models.get(name)).quote));
 }
 
 /** Check a parsed config, fill in defaults and read each provider key from the environment. */
@@ -124,7 +130,8 @@ function configure(input, env = process.env, { requireKeys = true } = {}) {
     need(price.attachment === undefined || between(price.attachment, 0, 1e3), 'models.' + name + '.price.attachment must be the highest cost of one image, audio clip or file');
     const provider = providers.get(model.provider), upstream = model.model ?? name;
     // Results belong to the model that really answered. A name alone can later point to another one.
-    models.set(name, { name, upstream, target: provider.url + ' ' + upstream, provider, price, settings, drop, limitField });
+    const configured = { name, upstream, provider, price, settings, drop, limitField };
+    models.set(name, { ...configured, target: identity(configured).target });
   }
   need(models.size, 'add at least one model');
 
@@ -168,4 +175,4 @@ function load(file, env, options) {
   return configure(input, env, options);
 }
 
-module.exports = { configure, tokens, load, label, prices };
+module.exports = { configure, tokens, load, label, prices, identity };

@@ -75,7 +75,13 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   }
   const quietly = work => { try { return work(); } catch { /* A failed write was counted by track. */ } };
   const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
-  const targets = (current, candidate) => config.models.get(current)?.target + '\n' + config.models.get(candidate)?.target;
+  const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
+    live.forget(name);
+    ledger.forget(name);
+    changed.add('costs.json');
+    if (from) notices.modelChanged(name, from, to);
+  });
+  const { targets } = served;
   const addPair = journal(file('pairs.jsonl')), addEvent = journal(file('rollouts.jsonl'));
 
   const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())), {
@@ -89,10 +95,6 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
   // Recovery records belong in the journal. The rollout API lists routing decisions.
   const history = past.filter(entry => entry.action !== 'critical').slice(-200);
-  const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
-    live.forget(name);
-    notices.modelChanged(name, from, to);
-  });
   const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), targets, random, now,
     currentVersion: served.current, ended: notices.ended, checked: notices.quality,
     save: state => track('routes.json', () => writeFile(file('routes.json'), state)),
@@ -127,8 +129,9 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
       // One half can be older than a change of its model. Such a pair compares nothing that exists.
       if (!served.current(pair.currentModel, pair.current.version) || !served.current(pair.candidateModel, pair.candidate.version)) return;
       if (gradePair) {
+        const grading = live.stamp(), identity = targets(pair.currentModel, pair.candidateModel);
         pair = await gradePair(pair);
-        if (!live.accepts(pair, stamp)) return;
+        if (!live.accepts(pair, grading) || identity !== targets(pair.currentModel, pair.candidateModel)) return;
       }
       const counted = cards.add(pair);
       changed.add('scorecards.json');
