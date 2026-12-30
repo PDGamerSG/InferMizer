@@ -133,7 +133,8 @@ function evidence(rows) {
   const totals = new Map(), people = new Map();
   for (const { task, current, candidate, ...row } of rows) {
     const key = JSON.stringify([task, current, candidate]);
-    if (!totals.has(key)) totals.set(key, { task, current, candidate, ...(row.compared > 1 && { compared: row.compared }), cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
+    if (!totals.has(key)) totals.set(key, { task, current, candidate, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
+    if (row.compared > 1) totals.get(key).compared = Math.max(totals.get(key).compared ?? 1, row.compared);
     for (const field of ['cost', 'candidateCost', 'checked', 'passed', 'critical']) totals.get(key)[field] += row[field];
     if (!people.has(key)) people.set(key, new Map());
     const person = people.get(key).get(row.employee) ?? { checked: 0, passed: 0 };
@@ -173,7 +174,7 @@ async function sendEvidence(url, token, items, transport = fetch) {
   if (errors.length) throw new Error(errors.join('\n'));
 }
 
-const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined });
+const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined, compared: undefined });
 
 /**
  * Read an earlier output file. A pair is graded again if its answers or rubric changed, if grading
@@ -185,13 +186,23 @@ async function resume(file, pairs, rubrics, model) {
   let whole = text;
   try { if (text.slice(end).trim()) JSON.parse(text.slice(end)); } catch { whole = text.slice(0, end); }
   if (whole && !whole.endsWith('\n')) whole += '\n';
-  const saved = whole.trim() ? judge.parsePairs(whole) : [], now = new Map(pairs.map(pair => [pair.id, content(pair)]));
+  const saved = whole.trim() ? judge.parsePairs(whole) : [], now = new Map(pairs.map(pair => [pair.id, pair]));
   if (saved.some(pair => pair.judge && pair.judge.model !== model)) throw new Error('The output file was graded by another judge. Choose a new file');
-  const same = pair => !now.has(pair.id) || (now.get(pair.id) === content(pair) &&
+  const same = pair => !now.has(pair.id) || (content(now.get(pair.id)) === content(pair) &&
     (!pair.judge || pair.judge.rubric === (rubrics.get(pair.task) ?? judge.rubric).id));
+  let updated = false;
+  for (const pair of saved) {
+    const input = now.get(pair.id);
+    if (!input) continue;
+    const count = Math.max(input.compared ?? 1, pair.compared ?? 1);
+    if (count > 1) {
+      updated ||= pair.compared !== count;
+      input.compared = pair.compared = count;
+    }
+  }
   const kept = saved.filter(pair => same(pair) && !pair.judge?.error);
   await judge.verifyGrades(kept);
-  if (kept.length < saved.length || whole !== text) {
+  if (updated || kept.length < saved.length || whole !== text) {
     fs.writeFileSync(file + '.new', kept.map(pair => JSON.stringify(pair) + '\n').join(''), { mode: 0o600 });
     fs.renameSync(file + '.new', file);
   }
@@ -236,13 +247,8 @@ async function main(args) {
     if (!token) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
   }
 
-  const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8')), pairs = all.filter(pair => !options.candidate || pair.candidateModel === options.candidate);
-  // Choosing one of several candidates afterwards does not make the others unseen.
-  const tried = new Map();
-  for (const { task, currentModel, candidateModel } of all) {
-    const key = JSON.stringify([task, currentModel]);
-    tried.set(key, (tried.get(key) ?? new Set()).add(candidateModel));
-  }
+  const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
+  const pairs = judge.currentPairs(all, options.candidate, console.log);
   if (!pairs.length) throw new Error('No pair has that candidate model');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
@@ -298,8 +304,7 @@ async function main(args) {
     if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Confirmed critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const rows = (options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [])
-    .map(row => ({ ...row, compared: tried.get(JSON.stringify([row.task, row.current])).size }));
+  const rows = options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [];
   if (options.csv) {
     if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);

@@ -28,6 +28,10 @@ node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl -
 
 After you [checked the judge](#check-the-judge), add `--labels local-data/judge-labels.jsonl --csv local-data/usage.csv` to write a file for the dashboard. If several candidates were tested, choose one with `--candidate`.
 
+The command and page count only the latest version of each candidate model. They use the most recent date and the last record on that date. Keep records in order within a day. They report how many older answers they leave out. If some answers have a version, a missing version counts as a failed check. Files with no versions still work, but cannot show a version change.
+
+The graded file keeps the number of candidates tried for the task and current model, even with `--candidate`. The page carries it into the CSV. For a file filtered by an older command, run the command again on the full input to recover that number.
+
 Any service with an OpenAI-compatible chat API works. The key is read from the environment variable `OPENAI_API_KEY`, or the one named with `--key-env`. If a run stops, run the same command again and it continues. Answers that changed are graded again. The output lists the IDs of failed and critical pairs.
 
 ## Set a rubric for each task

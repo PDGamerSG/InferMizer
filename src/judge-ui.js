@@ -160,12 +160,14 @@
         if (/^\s*\{[^\n]*"choice"\s*:/.test(content) && !/^[^\n]*"currentModel"/.test(content)) nextLabels = InferJudge.parseLabels(content);
         else { nextPairs = InferJudge.parsePairs(content); if (files.length === 1) nextLabels = []; }
       }
+      const notes = [];
+      nextPairs = InferJudge.currentPairs(nextPairs, undefined, note => notes.push(note));
       await InferJudge.verifyGrades(nextPairs);
       nextLabels = InferJudge.matchingLabels(nextPairs, nextLabels);
       InferJudge.audit(nextPairs, nextLabels);
       InferCompare.tally(nextPairs);
       [pairs, labels] = [nextPairs, nextLabels];
-      $('source').textContent = 'Opened ' + plural(pairs.length, 'pair') + ' and ' + plural(labels.length, 'label') + '.';
+      $('source').textContent = 'Opened ' + plural(pairs.length, 'pair') + ' and ' + plural(labels.length, 'label') + '. ' + notes.join(' ');
       reset();
     } catch (error) { $('source').textContent = 'Could not open the file. ' + error.message + '. Your current data is unchanged.'; }
   });

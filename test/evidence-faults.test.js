@@ -176,3 +176,14 @@ test('a failing person cannot truncate a larger critical count', () => {
   assert.equal(item.critical, 50);
   assert.ok(item.checked >= item.passed + item.critical);
 });
+
+test('the judge selects versions by date before audit and keeps the largest comparison count', () => {
+  const version = (i, date, version) => pair(i, { date, candidate: { ...pair(i).candidate, version } });
+  const pairs = [version(1, '2026-12-10', 'z'), version(2, '2026-12-10', 'a'), version(3, '2026-12-02', 'z'),
+    pair(4, { compared: 5 }), pair(5, { candidate: { error: 'timeout' } })];
+  const notes = [], current = judge.currentPairs(pairs, 'small', note => notes.push(note));
+  assert.deepEqual(current.map(p => p.id), ['p2', 'p4', 'p5']);
+  assert.match(notes.join(' '), /2 answers from older/);
+  const [item] = evidence(judge.exportRows(pairs, []));
+  assert.deepEqual([item.checked, item.passed, item.compared], [3, 1, 5]);
+});

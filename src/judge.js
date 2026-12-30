@@ -422,7 +422,41 @@ Reply with one JSON object and nothing else:
     return ((value ^ value >>> 16) >>> 0) / 2 ** 32;
   }
 
+  // Count all alternatives before choosing one. Version names are opaque, so
+  // use the latest observation, breaking same-day ties by input order.
+  function currentPairs(all, candidate, tell = () => {}) {
+    const latest = new Map(), trials = new Map();
+    const key = pair => JSON.stringify([pair.task, pair.currentModel]);
+    for (const pair of all) {
+      const { candidateModel: name, date } = pair;
+      if (pair.candidate.version && date >= (latest.get(name)?.date ?? '')) latest.set(name, pair);
+      const trial = trials.get(key(pair)) ?? { names: new Set(), compared: 1 };
+      trial.names.add(name);
+      trial.compared = Math.max(trial.compared, pair.compared ?? 1, trial.names.size);
+      trials.set(key(pair), trial);
+    }
+    let excluded = 0, unknown = 0;
+    const pairs = [];
+    for (let pair of all) {
+      const name = pair.candidateModel;
+      if (candidate && candidate !== name) continue;
+      const version = latest.get(name)?.candidate.version;
+      if (version && pair.candidate.version && pair.candidate.version !== version) { excluded++; continue; }
+      // Do not select only the successful calls when errors have no version.
+      if (version && !pair.candidate.version && !pair.candidate.error) {
+        unknown++;
+        pair = { ...pair, candidate: { ...pair.candidate, error: 'Missing candidate version' } };
+      }
+      const { compared } = trials.get(key(pair));
+      pairs.push(compared > 1 ? { ...pair, compared } : pair);
+    }
+    if (excluded) tell('Left out ' + excluded + ' answers from older candidate versions.');
+    if (unknown) tell('Counted ' + unknown + ' answers without a candidate version as failed checks.');
+    return pairs;
+  }
+
   function exportRows(pairs, labels, options) {
+    pairs = currentPairs(pairs);
     return usageRows(trusted(pairs, labels, { ...options, forExport: true }), options);
   }
 
@@ -436,7 +470,11 @@ Reply with one JSON object and nothing else:
       if (!amounts.every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('Pair ' + pair.id + ' has no cost');
       const key = JSON.stringify([pair.date, pair.employee, pair.team, pair.task, pair.currentModel, pair.candidateModel]);
       const total = costs.get(key) || { requests: 0, cost: 0, candidateCost: 0 };
-      costs.set(key, { requests: total.requests + 1, cost: total.cost + amounts[0], candidateCost: total.candidateCost + amounts[1] });
+      if (pair.compared > 1) total.compared = Math.max(total.compared ?? 1, pair.compared);
+      total.requests++;
+      total.cost += amounts[0];
+      total.candidateCost += amounts[1];
+      costs.set(key, total);
     }
     return compare.tally(pairs, options).map(row => ({ ...row,
       ...costs.get(JSON.stringify([row.date, row.employee, row.team, row.task, row.current, row.candidate])) }));
@@ -447,7 +485,7 @@ Reply with one JSON object and nothing else:
     const usd = micros => Math.floor(micros / 1e6) + '.' + String(micros % 1e6).padStart(6, '0');
     const several = rows.some(row => row.compared > 1);
     return [several ? header + ',compared' : header, ...rows.map(row => [row.date, cell(row.employee), cell(row.team), cell(row.task), cell(row.current), cell(row.candidate),
-      row.requests, usd(row.cost), usd(row.candidateCost), row.checked, row.passed, row.critical, ...(several ? [row.compared] : [])].join(','))].join('\n') + '\n';
+      row.requests, usd(row.cost), usd(row.candidateCost), row.checked, row.passed, row.critical, ...(several ? [row.compared ?? 1] : [])].join(','))].join('\n') + '\n';
   }
 
   // Reads JSON lines. Errors name the line but never repeat its text, which can be private.
@@ -467,6 +505,9 @@ Reply with one JSON object and nothing else:
     pairs.forEach((pair, i) => {
       if (seen.has(pair.id)) throw new Error('Record ' + (i + 1) + ' repeats an id');
       seen.add(pair.id);
+      if (pair.compared !== undefined && (!Number.isInteger(pair.compared) || pair.compared < 1 || pair.compared > 100)) {
+        throw new Error('Record ' + (i + 1) + ' needs a comparison count from 1 to 100');
+      }
       if (!fields.every(field => typeof pair[field] === 'string' && pair[field]) || !pair.current || typeof pair.current !== 'object' ||
           !pair.candidate || typeof pair.candidate !== 'object' || (pair.messages !== undefined && !Array.isArray(pair.messages))) {
         throw new Error('Record ' + (i + 1) + ' is not an answer pair');
@@ -491,6 +532,6 @@ Reply with one JSON object and nothing else:
   }
 
   return { rubric, defaults, parseRubrics, messages, parseReply, combine, verifyGrades, needsJudge, addressesJudge, passes, audit, matchingLabels, applyLabels,
-    stratifiedLower, support, trusted, usageRows, exportRows, csv, parsePairs, parseLabels };
+    stratifiedLower, support, trusted, usageRows, currentPairs, exportRows, csv, parsePairs, parseLabels };
 })();
 if (typeof module !== 'undefined') module.exports = InferJudge;
