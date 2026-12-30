@@ -1,0 +1,113 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const engine = require('../src/engine');
+const { configure } = require('../gateway/config');
+const { createGateway } = require('../gateway/index');
+const { mockProvider } = require('../gateway/mock');
+const { routes } = require('../gateway/routes');
+const { scorecards } = require('../gateway/scorecards');
+
+const place = { task: 'Triage', current: 'large', candidate: 'small' };
+const result = (checked, passed = checked) => ({ ...place, cost: 1000, candidateCost: 100, checked, passed, critical: 0 });
+const policy = { ...engine.policy, evidenceDays: 30 };
+const pair = (candidate = {}, date = '2026-12-01') => ({ task: place.task, employee: 'A', currentModel: place.current, candidateModel: place.candidate,
+  date, current: { text: 'Yes', costMicros: 100 }, candidate: { text: 'Yes', costMicros: 10, ...candidate } });
+const ok = { ok: true, milliseconds: 1 };
+
+function live(options = {}) {
+  const cards = scorecards([], policy), log = [];
+  const settings = { steps: [0.1, 1], requests: 2, errorRate: 0.05, latencyRatio: 0, stepSeconds: 0, split: 'random' };
+  const gate = routes({ settings, policy, cards, random: () => 0, targets: () => 'same', save() {}, log: entry => log.push(entry), ...options });
+  return { gate, cards, log };
+}
+
+test('measured failures block a promotion with good supplied evidence', () => {
+  const { gate, cards } = live();
+  for (let i = 0; i < 100; i++) cards.add(pair({ error: 'Call failed' }));
+  assert.throws(() => gate.promote({ ...place, evidence: result(100) }), /below quality target/i);
+});
+
+test('new non-critical supplied failures end an override even at the same clock time', () => {
+  const { gate, log } = live({ now: () => Date.parse('2026-12-01') });
+  gate.promote({ ...place, override: 'Pilot' });
+  gate.supply(result(100, 50));
+  assert.equal(gate.list().length, 0);
+  assert.match(log.at(-1).reason, /below quality target/i);
+});
+
+test('more checks but fewer failures start a new batch', () => {
+  const { gate } = live();
+  gate.supply(result(40, 35));
+  assert.equal(gate.supply(result(45)).status, 'More samples needed');
+});
+
+test('a late result from the earlier step does not count at the next share', () => {
+  const { gate } = live();
+  gate.promote({ ...place, evidence: result(100) });
+  const first = gate.pick(place, place.current);
+  gate.record(first, 'candidate', ok);
+  gate.record(first, 'candidate', ok);
+  assert.equal(gate.list()[0].share, 1);
+  gate.record(first, 'candidate', { ok: false });
+  assert.equal(gate.list()[0].live.candidate.requests, 0);
+});
+
+test('forget clears both live windows during a step', () => {
+  const { gate } = live();
+  gate.promote({ ...place, evidence: result(100) });
+  const first = gate.pick(place, place.current);
+  for (const side of ['current', 'candidate']) gate.record(first, side, ok);
+  gate.forget(place.candidate);
+  assert.deepEqual(Object.values(gate.list()[0].live).map(side => side.requests), [0, 0]);
+});
+
+test('failed calls cannot make an expensive candidate look cheap', () => {
+  const cards = scorecards([], policy);
+  cards.add(pair({ costMicros: 120 }));
+  cards.add(pair({ error: 'Call failed', costMicros: 0 }));
+  const [card] = cards.list();
+  assert.deepEqual([card.failed, card.priced, card.cost, card.candidateCost], [1, 1, 100, 120]);
+});
+
+async function compare(t, reply) {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gateway-pairs-')), provider = await mockProvider(reply), pairs = [];
+  const model = { provider: 'mock', price: { input: 1, output: 2 } }, client = 'c'.repeat(32);
+  const config = configure({ port: 0, dataDir, providers: { mock: { url: provider.url } }, models: { large: model, small: model },
+    shadow: { sample: 1, candidates: { large: ['small'] } } }, {});
+  const gateway = createGateway(config, { client, admin: 'a'.repeat(32) }, { onPair: item => pairs.push(item) });
+  t.after(async () => { await gateway.close(); provider.close(); fs.rmSync(dataDir, { recursive: true }); });
+  const url = 'http://127.0.0.1:' + await gateway.listen() + '/v1/chat/completions';
+  return { pairs, settled: gateway.settled, async ask(content) {
+    const response = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer ' + client, 'content-type': 'application/json',
+      'x-infermizer-employee': 'A', 'x-infermizer-team': 'T', 'x-infermizer-task': place.task },
+    body: JSON.stringify({ model: 'large', messages: [{ role: 'user', content }] }) });
+    assert.equal(response.status, 200);
+    await response.text();
+  } };
+}
+
+test('cut copies fail even when the text looks like a match', async t => {
+  const g = await compare(t, ({ model }) => ({ text: 'Yes', finish: model === 'small' ? 'length' : 'stop' }));
+  await g.ask('Question');
+  await g.settled();
+  assert.match(g.pairs[0].candidate.error, /token limit/);
+});
+
+test('a pair waiting for its copy when the current model changes is discarded', async t => {
+  const waiting = Promise.withResolvers(), release = Promise.withResolvers();
+  const g = await compare(t, async ({ model, messages }) => {
+    const first = messages[0].content === 'First';
+    if (model === 'small' && first) { waiting.resolve(); await release.promise; }
+    return { text: 'Yes', version: model === 'small' ? 'small' : first ? 'old' : 'new' };
+  });
+  await g.ask('First');
+  await waiting.promise;
+  try { await g.ask('Second'); } finally { release.resolve(); }
+  await g.settled();
+  assert.deepEqual(g.pairs.map(item => item.current.version), ['new']);
+});
