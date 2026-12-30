@@ -170,7 +170,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     if (!critical && discarded?.checked === checked && discarded.passed === passed) {
       before.compared = compared;
       safely(persist);
-      return { status: blocked ? 'Critical failure' : discarded.reason };
+      return { status: blocked ? 'Critical failure' : discarded.reason + '. These counts equal the old ones, so they may be the same checks' };
     }
     const goesOn = !before || before.forgotten || (checked >= before.checked && passed >= before.passed && failed(input) >= failed(before));
     evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, discarded, ...(compared > 1 && { compared }), at: now(),
