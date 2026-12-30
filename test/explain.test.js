@@ -25,7 +25,7 @@ test('each sample workload gets one clear reason', () => {
   assert.equal(of('Refund replies').decision, 'Switch to Small, step by step');
   assert.match(of('Policy questions').reason, /^Small made 1 serious mistake in 160 checked answers\.$/);
   assert.match(of('Ticket tagging').reason, /would not be cheaper: \$9\.31 instead of \$2\.70/);
-  assert.match(of('Complex debugging').reason, /^Only 81 of 120 .* The goal is at least 9 of 10\.$/);
+  assert.match(of('Complex debugging').reason, /^Only 81 of 120 .* The goal is at least 9 of 10, and there are enough checks to see that Medium misses it\.$/);
   assert.match(of('Invoice extraction').reason, /newest answers were worse/);
   assert.equal(checks(of('Meeting notes')), 'About 40, if all of them are good enough');
   assert.equal(checks(of('Campaign briefs')), 'About 10 more, if they stay as good');
@@ -48,7 +48,7 @@ test('a model that ends is never the advice, and the text uses no statistics wor
 test('waiting and risk stay two honest facts', () => {
   const side = (checked, passed, more = {}) => caution({ ...item, checked, passed, ...more }, base, 30);
   const open = side(90, 86), ready = side(420, 409), none = side(0, 0);
-  assert.match(open.wait, /^Large cost \$900 more in these 30 days than Small would have\. It is a missed saving only if Small turns out to be good enough\.$/);
+  assert.match(open.wait, /^Large cost \$900 more in these 30 days than Small would have, by the costs in this file\. It is a missed saving only if Small turns out to be good enough\.$/);
   assert.ok(open.least <= 10 && open.most > 10);
   assert.match(open.risk, /More checks make this range smaller/);
   assert.ok(ready.most <= ready.limit, 'an approved model never shows a range over the limit');
@@ -63,4 +63,29 @@ test('the range on the page is never narrower than the rule', () => {
     const { low, high } = sequence(passed, checked), sides = caution({ ...item, checked, passed }, base, 1);
     assert.ok(sides.least <= (1 - high) * 100 + 1e-6 && sides.most >= (1 - low) * 100 - 1e-6);
   }
+});
+test('no sentence claims more than the checks show', () => {
+  const at = (checked, passed, more = {}, context) => explain({ ...item, checked, passed, ...more }, base, context);
+  // Under the goal, but far from proven: more checks could still show a good model.
+  assert.match(at(40, 35).reason, /^35 of 40 checked answers were good enough\. That is under the goal of 9 of 10, but too close or too few to be sure\.$/);
+  assert.match(checks(at(40, 35)), /^Nobody can say/);
+  assert.match(at(100, 90).reason, /exactly the goal/);
+  assert.match(at(10000, 9001).reason, /just above the goal/);
+  assert.match(at(1, 1).reason, /^1 of 1 checked answer was good enough/);
+  for (let checked = 1; checked <= 400; checked += 7) for (let bad = 0; bad <= checked; bad += Math.max(1, Math.floor(checked / 25))) {
+    const words = at(checked, checked - bad), status = verdict({ ...item, checked, passed: checked - bad });
+    assert.equal(/enough checks to see/.test(words.reason), status === 'Below quality target', checked + ' ' + bad);
+    assert.ok(!/undefined|NaN|null/.test(Object.values(words).join(' ')));
+  }
+});
+test('a model that ends is not simply kept', () => {
+  const ending = { current: notice('gpt-4.1', '2026-12-31') }, old = { current: 'gpt-4.1' };
+  const words = explain({ ...item, ...old, checked: 100, passed: 60 }, base, { ending });
+  assert.match(words.decision, /^gpt-4\.1 ends, and Small is not ready to replace it$/);
+  assert.match(words.reason, /14 January 2027.*Only 60 of 100/);
+  assert.match(words.changes, /Test gpt-6-luna or another model in time/);
+  assert.match(explain({ ...item, ...old, checked: 100, passed: 100 }, base, { ending }).decision, /^Switch to Small/);
+});
+test('a file without costs says so', () => {
+  assert.match(explain({ ...item, cost: 0, candidateCost: 0 }, base).reason, /shows no cost/);
 });
