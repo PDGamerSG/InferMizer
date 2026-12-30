@@ -5,7 +5,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { once } = require('node:events');
 const { createHash, timingSafeEqual } = require('node:crypto');
-const { load, tokens, label } = require('./config');
+const { load, tokens, label, prices } = require('./config');
 const { start, Failure, empty } = require('./upstream');
 const { budget, readFile, writeFile, journal, forget } = require('./budget');
 const { alerts } = require('./alerts');
@@ -82,7 +82,9 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
     write: (name, value) => track('budget.json', () => writeFile(name, value)), report: notices.budget });
   const changed = new Set();
   const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets, () => changed.add('scorecards.json'));
-  const ledger = costs(readFile(file('costs.json'), []), targets);
+  const previous = readFile(file('costs.json'), []);
+  const ledger = costs(previous, (asked, served) => JSON.stringify([targets(asked, served), prices(config.models, asked, served)]));
+  if (ledger.save().length !== previous.length) changed.add('costs.json');
   const past = fs.existsSync(file('rollouts.jsonl'))
     ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
   // Recovery records belong in the journal. The rollout API lists routing decisions.

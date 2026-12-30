@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash, randomUUID } = require('node:crypto');
+const { prices } = require('./config');
 const { guard } = require('../src/rollout');
 const engine = require('../src/engine');
 const { verdict } = engine;
@@ -62,6 +63,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
    */
   function check(models, logged, past = []) {
     configured = models;
+    cards.configure(models);
+    for (const item of evidence.values()) checkPrices(item);
     // The log can be newer than the state, or the only copy left. Never recover a positive verdict from it.
     const last = new Map();
     for (const entry of past) {
@@ -111,6 +114,15 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
       (pairs >= policy.minimum && engine.sequence(pairs - failed, pairs).high < policy.threshold));
   }
 
+  function checkPrices(item) {
+    const quote = prices(configured, item.current, item.candidate);
+    if (configured && item.prices !== quote) {
+      item.prices = quote;
+      item.repriced = true;
+      unsaved = true;
+    }
+  }
+
   function status(item, override = 0) {
     const penalty = penaltyOf(item), judged = row => verdict({ ...row, penalty }, policy);
     const card = cards.get(item.task, item.current, item.candidate, penalty), supplied = evidence.get(workload(item));
@@ -126,6 +138,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     if (card?.missed) return card.status;
     const today = new Date(now()).toISOString().slice(0, 10);
     if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today)) return 'Price expired';
+    if (supplied) checkPrices(supplied);
+    if (card?.repriced || (supplied?.repriced && !card?.measured)) return 'Cost unknown';
     // Costs of copied requests are measured. They count for more than the costs in supplied evidence.
     if (fresh) return judged(card?.measured ? { ...supplied, cost: card.cost, candidateCost: card.candidateCost } : supplied);
     if (card) return card.status;
@@ -163,6 +177,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
     }
     if (!(Number.isInteger(tried) && tried >= 1 && tried <= 100)) throw new Refused('compared must be the number of tested models, from 1 to 100', 400);
     const before = evidence.get(workload(input)), failed = item => item.checked - item.passed;
+    if (before) checkPrices(before);
     const blocked = critical ? sequence + 1 : before?.blocked;
     const compared = Math.max(tried, before?.compared ?? 1);
     // A new receipt time or price does not turn the same checks into new evidence.
@@ -173,7 +188,7 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, now =
       return { status: blocked ? 'Critical failure' : discarded.reason + '. These counts equal the old ones, so they may be the same checks' };
     }
     const goesOn = !before || before.forgotten || (checked >= before.checked && passed >= before.passed && failed(input) >= failed(before));
-    evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, discarded, ...(compared > 1 && { compared }), at: now(),
+    evidence.set(workload(input), { task, current, candidate, cost, candidateCost, checked, passed, critical, discarded, prices: prices(configured, current, candidate), repriced: before?.repriced, ...(compared > 1 && { compared }), at: now(),
       since: before?.since ?? new Date(now()).toISOString().slice(0, 10), starts: (before?.starts ?? 0) + (goesOn ? 0 : 1),
       targets: targets(current, candidate), sequence: ++sequence, ...(blocked && { blocked }) });
     if (critical) logCritical(evidence.get(workload(input)));
