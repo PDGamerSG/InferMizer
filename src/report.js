@@ -7,6 +7,7 @@ const InferReport = (() => {
   const drift = inPage ? InferDrift : require('./drift');
   const rollout = inPage ? InferRollout : require('./rollout');
   const { notice } = inPage ? InferRetirements : require('./retirements');
+  const { explain, checks, caution } = inPage ? InferExplain : require('./explain');
 
   const usd = micros => '$' + (micros / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2,
     maximumFractionDigits: micros && Math.abs(micros) < 1e6 ? 4 : 2 });
@@ -39,16 +40,19 @@ const InferReport = (() => {
     const proof = policy.evidence(item, limits);
     const change = drift.detectAll(rows).get(key);
     const ending = [item.current, item.candidate].map(model => notice(model, today)), gone = ending[1]?.urgent;
+    const words = explain(item, limits, { change, ending: { current: ending[0], candidate: ending[1] } });
     const [title, reason] = gone ? ['Choose another candidate', 'The vendor stops or replaces the candidate, so its evidence does not last.'] : decision(item, proof, change, limits);
     // Use this workload's own dates. Days without use still count towards its daily average.
     const dates = rows.filter(row => row.date >= result.start && row.employee === item.employee && row.team === item.team &&
       row.task === item.task && row.current === item.current && row.candidate === item.candidate).map(row => row.date).sort();
     const first = dates[0], last = dates.at(-1);
     const days = Math.round((Date.parse(last) - Date.parse(first)) / 86400000) + 1;
+    const sides = gone ? null : caution(item, limits, days);
     const share = part => percent(part.passed / part.checked) + ' of ' + part.checked;
 
     const lines = ['# ' + safe(item.task) + ': ' + title, '',
       safe(item.employee) + ', ' + safe(item.team) + '. ' + (days > 1 ? first + ' to ' + last : first) + '.', '', reason, '',
+      '**In plain words:** ' + safe(words.decision) + '. ' + safe(words.reason), '', '- What would change it: ' + safe(words.changes), '- More checks needed: ' + safe(checks(words)), ...(sides ? ['- Waiting: ' + safe(sides.wait), '- Risk: ' + safe(sides.risk)] : []), '',
       '| Measure | Current | Candidate |', '| --- | --- | --- |',
       '| Model | ' + safe(item.current) + ' | ' + safe(item.candidate) + ' |',
       '| Cost of ' + count(item.requests, 'request') + ' | ' + usd(item.cost) + ' | ' + usd(item.candidateCost) + ' |',

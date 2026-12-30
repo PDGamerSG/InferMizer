@@ -128,6 +128,21 @@ tbody tr.selected { background: var(--current-soft); }
 .details section > p > .button { margin-top: .35rem; }
 .details .chart { margin-top: 0; }
 .verdict { display: grid; gap: .5rem; }
+.decision { display: grid; gap: 1rem; padding: 1.1rem 1.25rem 1.25rem; border: 1.5px solid var(--field); border-radius: var(--radius-small); background: var(--well); }
+.decision-title { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
+.decision dl { display: grid; gap: .85rem; }
+.decision dt { color: var(--quiet); font-size: .9375rem; }
+.decision dd { margin-top: .1rem; }
+.decision.go { border-color: var(--ready); background: var(--saved-soft); }
+.decision.stop { border-color: var(--stop); background: var(--stop-soft); }
+.numbers > :not(summary) { margin-top: .75rem; }
+.risk { position: relative; height: 1.5rem; margin-top: .5rem; border-radius: 4px; background: var(--well); border: 1px solid var(--line); }
+.risk i { position: absolute; inset-block: 0; border-radius: 3px; background: var(--promising); }
+.risk i.ok { background: var(--saved); }
+.risk i.bad { background: var(--stop); }
+.risk b { position: absolute; inset-block: -.35rem; border-left: 2px solid var(--ink); }
+.risk-ends { position: relative; display: flex; justify-content: space-between; color: var(--quiet); font-size: .875rem; }
+.risk-ends :nth-child(2) { position: absolute; transform: translateX(-50%); }
 .verdict .falling { margin-left: .4rem; }
 .ending { display: grid; gap: .25rem; padding: .75rem 1rem; border: 1.5px solid var(--field); border-radius: var(--radius-small); }
 .ending.urgent { border-color: var(--stop); background: var(--stop-soft); }
@@ -185,5 +200,6 @@ footer { margin-top: 3.5rem; padding-top: 1.25rem; border-top: 1px solid var(--l
   .people button { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 1rem; }
   .people .length { grid-area: 2 / 1 / auto / -1; }
   .details .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .details .stats > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media print { .data .files, .filters, .tools, .more { display: none; } }

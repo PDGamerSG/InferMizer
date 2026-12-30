@@ -18,23 +18,31 @@ InferMizer proves, task by task, whether a cheaper model is good enough, and mov
 
 ## Not proven yet
 
-- No connector has been used with a real vendor account.
-- The gateway has been tested with one hosted provider, Sarvam, on invented tasks only. No real switch has been made.
-- OpenAI and Neo4j Aura have not been tried with real accounts.
-- No company has used the product on its own traffic.
-- The benchmark uses invented rates. The replay converter still needs a check on the real archive.
+In order of importance. Each line says what would settle it.
 
-These come before new features, because each one can change the design.
+| | What is unproven | Why it matters | What would settle it |
+|---|---|---|---|
+| 1 | That a company saves money with a switch made by InferMizer | It is the reason for the product. All savings so far are invented samples or estimates | One task of one company from copies to 100%, compared with the vendor's invoice |
+| 2 | That the rule decides well on real models | The error rates are calculated and simulated. They assume checks that are independent of each other. In a [first test](local-study.md#result) on invented office tasks the rule approved neither of two small local models, which does not show whether it approves a good one in time | [The planned test](coderoute-plan.md) on 2,000 public coding requests, and one good model checked long enough to know its real rate |
+| 3 | That people accept the decision and understand its reason | The words were written without a test reader | Five people who do not know the project, each with one minute and one question |
+| 4 | That a judge checked with 30 to 100 labels is good enough on real work | No real judge model has been measured against people here | One task with 200 labels from two people, compared with each other and with the judge |
+| 5 | That the numbers match an invoice | No connector has been used with a real vendor account | One real account for each connector, for the same days |
+| 6 | That the gateway holds in daily use | It has been tested with one hosted provider, Sarvam, on invented tasks, and on one computer | A month of real traffic with a restart, a full disk and a provider failure |
+| 7 | That near copies in other words are rare enough | The rule sees only copies that differ in numbers, spaces and capitals | The share of such copies in one real log |
+| 8 | OpenAI and Neo4j Aura with real accounts, Safari and Firefox on phones | Untested parts can fail at the first use | One try of each |
 
 ## Next
 
-1. **One real account per connector.** Compare the result with the vendor's invoice for the same days.
-2. **One real switch.** Take one task from copies to 100% on a real provider, and compare the measured saving with the estimate.
-3. **Shared use.** Sign-in through a company account, one gateway for several computers, and a view of teams without single people.
+1. **One real switch** in one company, with the invoice beside it. This settles lines 1, 5 and 6.
+2. **The planned test on real models.** This settles line 2.
+3. **Five first-time readers.** This settles line 3.
+4. **Fewer labels for the judge.** Choose which answers a person labels, as [recent work](https://arxiv.org/abs/2611.29416) does.
+5. **Shared use.** Sign-in through a company account, one gateway for several computers, and a view of teams without single people.
 
 ## Later
 
 - Evidence reports for a security or finance review.
+- Images and whole agent runs with several calls.
 - More languages in the judge checks, each with its own labels.
 
 ## Rules that stay
