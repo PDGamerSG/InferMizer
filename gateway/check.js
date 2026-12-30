@@ -8,7 +8,7 @@ const { randomBytes } = require('node:crypto');
 const { parseArgs } = require('node:util');
 const { configure } = require('./config');
 const { createGateway } = require('./index');
-const { start, prepare } = require('./upstream');
+const { start, highest } = require('./upstream');
 const { readTasks, correct } = require('../local/run');
 
 const help = `Usage: node gateway/check.js CONFIG [options]
@@ -46,12 +46,6 @@ function askHidden(question, { input = process.stdin, output = process.stderr } 
     };
     input.on('data', read);
   });
-}
-
-// The highest likely cost of one call. One token is at least one byte.
-function highest(model, body) {
-  const sent = prepare(model, body), output = Math.max(sent.max_completion_tokens ?? 0, sent.max_tokens ?? 0) || 4096;
-  return Math.ceil(Buffer.byteLength(JSON.stringify(sent)) * model.price.input + output * model.price.output);
 }
 
 const request = item => ({ messages: [{ role: 'user', content: item.prompt }],

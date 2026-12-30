@@ -104,6 +104,12 @@ function prepare({ settings = {}, upstream }, body) {
   return sent;
 }
 
+// The highest likely cost of one call. One token is at least one byte.
+function highest(model, body) {
+  const sent = prepare(model, body), output = Math.max(sent.max_completion_tokens ?? 0, sent.max_tokens ?? 0) || 4096;
+  return Math.ceil(Buffer.byteLength(JSON.stringify(sent)) * Math.max(model.price.input, model.price.cachedInput ?? 0) + output * model.price.output);
+}
+
 /**
  * Start one call. It resolves only when the reply is known to be usable: a whole JSON
  * reply, or the first real event of a stream. Until then the caller can try another model.
@@ -207,4 +213,4 @@ async function start(model, body, { signal, timeout, hideUsage = false, needed =
   }
 }
 
-module.exports = { start, prepare, Failure, cost, flatten, events, empty };
+module.exports = { start, prepare, highest, Failure, cost, flatten, events, empty };

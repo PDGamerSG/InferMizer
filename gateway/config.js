@@ -52,7 +52,7 @@ function usdPrice(price, name) {
 }
 
 /** Check a parsed config, fill in defaults and read each provider key from the environment. */
-function configure(input, env = process.env) {
+function configure(input, env = process.env, { requireKeys = true } = {}) {
   object(input, 'config', ['port', 'dataDir', 'timeoutSeconds', 'providers', 'models', 'shadow', 'rollout', 'policy']);
   const result = { ...defaults, ...input };
   for (const part of ['shadow', 'rollout', 'policy']) {
@@ -68,10 +68,10 @@ function configure(input, env = process.env) {
     const { keyEnv, streamUsage = true } = provider;
     need(keyEnv === undefined || /^[A-Z][A-Z0-9_]*$/.test(keyEnv), 'providers.' + name + '.keyEnv must be the name of an environment variable');
     need(typeof streamUsage === 'boolean', 'providers.' + name + '.streamUsage must be true or false');
-    need(!keyEnv || env[keyEnv], 'set the environment variable ' + keyEnv + ' for provider ' + name);
+    need(!requireKeys || !keyEnv || env[keyEnv], 'set the environment variable ' + keyEnv + ' for provider ' + name);
     // Not enumerable, so that a printed or serialized config cannot reveal the key.
     providers.set(name, Object.defineProperty({ url: providerURL(provider.url, 'providers.' + name), streamUsage },
-      'key', { value: keyEnv ? env[keyEnv] : '' }));
+      'key', { value: keyEnv ? env[keyEnv] || undefined : '' }));
   }
   for (const [name, model] of Object.entries(object(input.models, 'models'))) {
     object(model, 'models.' + name, ['provider', 'model', 'price', 'settings']);
@@ -122,11 +122,11 @@ function tokens(env = process.env) {
   return { client, admin };
 }
 
-function load(file, env) {
+function load(file, env, options) {
   let input;
   try { input = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8')); }
   catch (error) { throw new Error('Gateway config: cannot read ' + file + (error instanceof SyntaxError ? ' as JSON' : '')); }
-  return configure(input, env);
+  return configure(input, env, options);
 }
 
 module.exports = { configure, tokens, load, label };
