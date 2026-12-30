@@ -25,6 +25,7 @@ html.lenis { height: auto; }
 .hero-title .narrow { font-stretch: 75%; letter-spacing: -.02em; }
 .hero-copy .lead { max-width: 34rem; text-wrap: pretty; }
 .hero-note { color: rgb(247 242 248 / .78); }
+.hero-note a { display: inline-block; padding-block: .5rem; color: #fff; font-size: 1rem; font-weight: 600; }
 .hero :focus-visible, .closing :focus-visible { outline-color: var(--lit); }
 .hero .button, .closing .button { min-height: 3rem; padding-inline: 1.3rem; }
 .hero .button.primary, .closing .button.primary { color: var(--ink); background: #fff; border-color: #fff; padding-right: 2.1rem; }

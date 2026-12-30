@@ -14,8 +14,9 @@ const InferUI = (() => {
     return node;
   }
 
+  // An amount under half a cent keeps two digits, because $0.00 would read as free.
   const usd = micros => (micros / 1e6).toLocaleString('en-US', { style: 'currency', currency: 'USD',
-    maximumFractionDigits: Math.abs(micros) >= 1e8 ? 0 : 2 });
+    ...(micros && Math.abs(micros) < 5000 ? { minimumFractionDigits: 0, maximumSignificantDigits: 2 } : { maximumFractionDigits: Math.abs(micros) >= 1e8 ? 0 : 2 }) });
   const percent = (value, digits = 0) => (value * 100).toFixed(digits) + '%';
   const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
   const slug = stage => stage.toLowerCase().replaceAll(' ', '-');

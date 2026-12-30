@@ -26,12 +26,12 @@ A regression is a case the current model got right and the candidate got wrong.
 Open [app.html](../app.html) directly in a browser. It starts with separate built-in sample data. Choose **Open usage CSV** and select `evaluation.csv`. With the default policy (90% target, 40 checks), expect:
 
 > **1 workload can move to a smaller model**
-> That would have saved $2.00 of $7.50 on 2026-12-01.
+> That would have saved $2.00 of $7.50 on 1 Dec.
 
 | Task | Stage shown | Decision in the export | Why |
 | --- | --- | --- | --- |
 | Ticket routing | Ready | Recommend | The evidence supports a pass rate of at least 93.3%. Saves $2.00. |
-| Invoice extraction | Promising | More samples needed | The evidence supports only 80.2%, but 91 of 100 passed, so the question is still open. |
+| Invoice extraction | Not ready | More samples needed | 90 of 100 passed. That supports only 78.7%, and more checks at this rate would never prove 90%. |
 | Account changes | Not ready | Critical failure | One critical miss blocks the switch, despite 99 passes. |
 
 Select a task name to see its explanation. **Download decisions** exports the decision column.
@@ -39,10 +39,10 @@ Select a task name to see its explanation. **Download decisions** exports the de
 ## 3. Test the policy
 
 - Move **Quality target** to 95%. Ticket routing becomes Promising and no workload is ready.
-- Move it to 80%. Invoice extraction becomes Ready and projected savings rise to $4.00, even though it has nine regressions. Agree on the target before looking at savings.
+- Move it to 80%. Invoice extraction becomes Promising, because more checks could now be enough. The field does not go lower. At 78%, the workload would be Ready and the saving $4.00, even though it has nine regressions. Agree on the target before looking at savings.
 - Account changes stays blocked at every target.
 
-Select **Reset** to restore the defaults.
+Select **Use standard policy** to restore the defaults.
 
 ## Use your own results
 
