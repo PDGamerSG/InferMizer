@@ -211,7 +211,7 @@
     }
     showCurrentLink();
     render();
-    const name = [...$('views').children][views.indexOf(route.view)].firstChild.textContent.trim();
+    const name = [...$('views').children].find(link => link.hash === '#' + route.view).firstChild.textContent.trim();
     document.title = (route.number ? $('detailsTitle').textContent : name) + ' | InferMizer';
     if (!moveFocus) return;
     if (route.view !== before.view) (route.number ? $('split') : wide.matches ? document.body : $('filters')).scrollIntoView();
@@ -226,10 +226,10 @@
   }
 
   // Replace the data in one step. Filters reset because people and dates can differ.
-  function load(next, label, sample, note = 'The file stays on this device.') {
+  function load(next, label, sample, note = 'The file stays on this device.', sameWorkloads = false) {
     rows = next;
     drift = InferDrift.detectAll(rows);
-    analyzed = swept = '';
+    analyzed = swept = detailed = '';
     shownPeople = page;
     resetList();
     const dates = rows.map(r => r.date).sort(), days = day(dates[0]) + (dates[0] === dates.at(-1) ? '' : ' to ' + day(dates.at(-1)));
@@ -237,13 +237,14 @@
       : plural(rows.length, 'daily record') + ', ' + days + '. ' + note));
     $('source').classList.toggle('sample', sample);
     $('sample').hidden = sample;
+    $('vendors').hidden = !sample;
     $('problem').hidden = true;
     $('person').replaceChildren(make('option', { value: '' }, 'Everyone'),
       ...[...new Set(rows.map(r => r.employee))].sort().map(name => make('option', { value: name }, name)));
     $('days').value = '0';
     InferPlanner.reset();
     // A workload number belongs to the file it came from.
-    if (route.number) history.replaceState(null, '', '#workloads');
+    if (route.number && !sameWorkloads) history.replaceState(null, '', '#workloads');
     navigate(false);
   }
   const loadSample = () => load(InferSample.rows(), 'Sample data', true);
@@ -260,6 +261,28 @@
     }
   }
 
+  // The checks join the open usage, so spend stays the real bill and only the evidence changes.
+  async function openChecks(file) {
+    if (!file) return;
+    try {
+      if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
+      const added = InferUsage.addChecks(rows, InferUsage.parse(await file.text()));
+      const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
+      if (!added.checks && !added.critical) throw Error(text.replace(/\.$/, ''));
+      load(added.rows, $('source').firstChild.textContent, sample, text, true);
+      if (sample) $('source').lastChild.textContent = text;
+    } catch (error) {
+      $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message + '.';
+      $('problem').hidden = false;
+      $('problem').scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  $('checks').addEventListener('change', event => {
+    const [file] = event.target.files;
+    event.target.value = '';
+    openChecks(file);
+  });
   $('file').addEventListener('change', event => {
     const [file] = event.target.files;
     event.target.value = '';

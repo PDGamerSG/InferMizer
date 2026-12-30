@@ -61,6 +61,21 @@ const InferWorkloads = (() => {
     return 'Keep the current model. More checks at this rate would not change the result.';
   }
 
+  /** The setup page, filled in for this workload. Null when testing or switching it makes no sense. */
+  function setupLink({ item, proof, falling }) {
+    if (item.critical || falling || item.candidateCost >= item.cost || proof.stage === 'Not ready') return null;
+    return 'setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate });
+  }
+
+  /** What happened to a file of checks, in words. `added` comes from InferUsage.addChecks. */
+  function explainAdded({ workloads, checks, already, critical, unknown }) {
+    return [workloads && 'Added ' + plural(checks, 'check') + ' to ' + plural(workloads, 'workload') + '. They stay in this page until you close it.',
+      critical && plural(critical, 'critical failure') + ' found.',
+      already && plural(already, 'workload') + ' already had checks, so ' + (already === 1 ? 'it was' : 'they were') + ' not counted again.',
+      unknown && plural(unknown, 'check') + ' ' + (unknown === 1 ? 'belongs' : 'belong') + ' to a person, task or pair of models that is not in this usage.']
+      .filter(Boolean).join(' ') || 'The file has no checked answers.';
+  }
+
   const rate = part => percent(part.passed / part.checked, 1);
 
   function explainDrift({ status, recent, before }) {
@@ -92,6 +107,6 @@ const InferWorkloads = (() => {
     ].filter(Boolean).slice(0, 4);
   }
 
-  return { route, list, search, sort, totals, verdict, advice, explainDrift, actions, views, stages };
+  return { route, list, search, sort, totals, verdict, advice, setupLink, explainAdded, explainDrift, actions, views, stages };
 })();
 if (typeof module !== 'undefined') module.exports = InferWorkloads;

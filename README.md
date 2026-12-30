@@ -2,7 +2,7 @@
 
 InferMizer helps teams decide when a smaller language model can handle an employee's recurring task. It compares the cost of the same workload on two models and requires evidence of acceptable quality before recommending a switch.
 
-Open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
+Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
 - [Compare approaches to model selection](docs/market.md) and review the remaining product gaps.
@@ -17,6 +17,14 @@ Open [app.html](app.html) from the local checkout in a browser. The workspace ru
 - [Score local paired results](evaluation/README.md) or [convert usage into daily costs](proxy/README.md). The optional proxy requires separate credentials for live API traffic.
 
 Run `npm test` with Node.js 22 or newer. No dependency installation is required.
+
+## From spend to a switch
+
+1. Open a usage CSV in the workspace. The workloads with the most spend and no checks appear under "What to do next".
+2. Open one of them and choose **Set up the gateway for this task**. The setup page opens with the task and both models filled in.
+3. Collect copies of real requests. Grade written answers with the judge.
+4. Choose **Add checks** in the workspace and open the CSV from the judge. The checks join your usage and the spend stays as it is. Checks for a workload that already has some are not counted again, but a new critical failure always counts.
+5. When the workload is ready, start the switch with the last command on the setup page.
 
 ## Usage data
 

@@ -31,7 +31,7 @@ test('the curve uses the engine and rises with more checks', () => {
 test('the sample tasks on the page still end in four different ways', () => {
   const { workloads } = engine.analyze(sample.rows());
   const find = task => workloads.find(item => item.task === task);
-  assert.equal(policy.evidence(find('Customer FAQs')).stage, 'Ready');
+  assert.equal(policy.evidence(find('Refund replies')).stage, 'Ready');
   assert.equal(policy.evidence(find('Code documentation')).stage, 'Promising');
   assert.equal(policy.evidence(find('Complex debugging')).status, 'Below quality target');
   assert.equal(policy.evidence(find('Policy questions')).status, 'Critical failure');
