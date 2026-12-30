@@ -5,8 +5,7 @@ const { prices } = require('./config');
 const { guard } = require('../src/rollout');
 const engine = require('../src/engine');
 const { verdict } = engine;
-const { penaltyFor } = require('./scorecards');
-const { decide } = require('../src/compare');
+const { penaltyFor, outcomeOf } = require('./scorecards');
 
 class Refused extends Error {
   constructor(message, status = 409) { super(message); this.status = status; }
@@ -27,7 +26,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   const modelChanged = 'Model changed. Send new checks';
   const unlogged = [];
   let configured, broken = false;
-  cards.epochs(item => evidence.get(workload(item))?.epoch);
+  cards.observe(item => evidence.get(workload(item))?.epoch, expire, now);
   for (const item of saved.evidence ?? []) {
     item.seen ??= [];
     item.starts ??= 0;
@@ -115,8 +114,16 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   /** How much stronger the evidence must be, over all candidates from copies and from supplied evidence. */
   function penaltyOf({ task, current, candidate }) {
-    const same = [...evidence.values()].filter(item => item.task === task && item.current === current);
-    return penaltyFor([...cards.candidates(task, current), ...same], candidate, policy.threshold);
+    const item = evidence.get(workload({ task, current, candidate }));
+    const route = find(task, current);
+    if (route?.candidate === candidate && route.penalty) return Math.max(route.penalty, item?.penalty ?? 1);
+    return penaltyNow(item ?? { task, current, candidate, since: today() });
+  }
+
+  function penaltyNow(item) {
+    const { task, current, candidate } = item;
+    const same = [...evidence.values()].filter(other => other.task === task && other.current === current && other.candidate !== candidate);
+    return penaltyFor([...cards.candidates(task, current), ...same, item], candidate, policy.threshold);
   }
 
   function worseSince(card, before) {
@@ -132,7 +139,9 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   function checkPrices(item) {
     const quote = prices(configured, item.current, item.candidate);
     if (configured && item.prices !== quote) {
-      update('price', { ...item, prices: quote, repriced: true }, { reason: 'Price changed' });
+      const card = cards.raw(item), copy = item.copy && randomUUID();
+      update('price', { ...item, copy, prices: quote, priceDay: today(), repriced: true }, { reason: 'Price changed' });
+      if (card && copy) card.event = copy;
     }
   }
 
@@ -143,25 +152,31 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (!(now() - item.at < policy.evidenceDays * 86400000)) return 'Evidence expired. Send new checks';
   }
 
+  function expire(place) {
+    const item = evidence.get(workload(place)), card = cards.raw(place);
+    const reason = expired(item) || (card?.all.pairs && expired({ checked: card.all.pairs, at: card.newest }));
+    if (reason) retire(place, reason, false, reason.startsWith('Candidate version') ? 'reset' : 'expire');
+  }
+
   function status(item, override = 0) {
+    expire(item);
     let supplied = evidence.get(workload(item));
-    const reason = expired(supplied);
-    if (reason) {
-      supplied = retire(item, reason);
-    }
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
     // The end of the evidence ends the override too, so an older block applies again.
-    if (supplied?.blocked && (supplied.blocked > override || supplied.epoch > override)) return 'Critical failure';
+    if (supplied?.blocked && (supplied.blocked > override || supplied.cancelled > override)) return 'Critical failure';
     if (supplied) { checkPrices(supplied); supplied = evidence.get(workload(item)); }
     const fresh = supplied?.checked !== undefined && !supplied.forgotten;
     // Only the checks already known when the operator gave the reason are covered.
-    if (override && !(supplied?.epoch > override)) {
+    if (override && !(supplied?.cancelled > override)) {
       if (card && worseSince(card, item.accepted)) return 'Below quality target';
       if (!fresh || supplied.sequence <= override) return;
+      if (supplied.hold) return 'On hold';
+      if (verdict(supplied, policy) === 'No savings') return 'No savings';
+      return;
     }
     if (card?.missed) {
       // Keep a proven miss visible and keep sparing copies. It can veto a switch, never support one.
-      if (!supplied?.failed && !find(item.task, item.current)) {
+      if (!supplied?.failed && find(item.task, item.current)?.candidate !== item.candidate) {
         retire(item, 'Below quality target', true);
       }
       return 'Below quality target';
@@ -169,8 +184,9 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (supplied?.failed) {
       return retire(item, 'Answers got worse. Send new checks').forgotten;
     }
+    if (fresh && supplied.hold) return 'On hold';
     if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today())) return 'Price expired';
-    if (card?.repriced || (supplied?.repriced && !card?.measured)) return 'Cost unknown';
+    if (!card?.measured && (supplied?.repriced || (card?.repriced && !(fresh && supplied.priceDay < supplied.newest)))) return 'Cost unknown';
     if (fresh) {
       const measured = card?.measured ? { cost: card.cost, candidateCost: card.candidateCost } : {};
       return verdict({ ...supplied, ...measured, penalty }, policy);
@@ -180,15 +196,17 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   // Counts behind a promotion decision, including supplied checks and any price measured on copies.
   function decisions() {
+    for (const route of active.values()) allowed(route);
     const all = new Map([...cards.save(), ...evidence.values()].map(item => [workload(item), item]));
     return [...all.values()].map(({ task, current, candidate }) => {
       const place = { task, current, candidate }, result = status(place), penalty = penaltyOf(place);
       const card = cards.get(task, current, candidate, penalty), item = evidence.get(workload(place));
       const supplied = item?.checked !== undefined && !item.forgotten && !card?.missed ? item : null;
-      const costs = card?.measured || card?.repriced || item?.repriced ? card : supplied ?? card;
+      const costs = card?.measured || item?.repriced ? card : supplied ?? card;
       return { ...place, status: result, checked: supplied?.checked ?? card?.pairs ?? 0, passed: supplied?.passed ?? card?.passed ?? 0,
         cost: costs?.cost, candidateCost: costs?.candidateCost, penalty,
-        ...(result === 'More samples needed' && item?.reason && { reason: item.reason }) };
+        ...(item?.hold && { hold: item.hold, reason: item.hold }),
+        ...(result === 'More samples needed' && item?.forgotten && item.reason && { reason: item.reason }) };
     });
   }
 
@@ -206,6 +224,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   function update(action, next, fields = {}, stop = false) {
     const { seen, ...item } = next, previous = evidence.get(workload(item));
+    // Charge the field of candidates when this pair supplies new evidence.
+    if (action === 'copy' || action === 'evidence' || item.compared !== previous?.compared) item.penalty = penaltyNow(item);
     const remember = seen.slice(previous?.seen.length ?? 0);
     commit(event(action, item, { ...fields, item, ...(remember.length && { remember }) }), stop);
     return evidence.get(workload(item));
@@ -214,7 +234,11 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   function copy(place, totals) {
     const item = recordFor(place);
     const copy = randomUUID();
-    update('copy', { ...item, copy, totals });
+    try { update('copy', { ...item, copy, totals }); }
+    catch (error) {
+      retire(item, 'Cannot log a comparison. Send new checks');
+      throw error;
+    }
     return copy;
   }
 
@@ -225,7 +249,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       throw new Refused('Evidence needs whole numbers for cost and candidateCost (USD micros), checked, passed and critical', 400);
     }
     if (!(Number.isInteger(tried) && tried >= 1 && tried <= 100)) throw new Refused('compared must be the number of tested models, from 1 to 100', 400);
-    const { newest, version } = input;
+    const { newest, version, hold } = input;
+    if (hold !== undefined && (typeof hold !== 'string' || !hold.trim() || hold.length > 200)) throw new Refused('hold needs 1 to 200 characters', 400);
     if (newest !== undefined && (typeof newest !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(newest) ||
         !Number.isFinite(Date.parse(newest)) || new Date(newest).toISOString().slice(0, 10) !== newest)) {
       throw new Refused('newest must be a date such as 2026-12-31', 400);
@@ -233,41 +258,47 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (version !== undefined && (typeof version !== 'string' || !version.trim())) throw new Refused('version must name the candidate version', 400);
     if (input.digest !== undefined && (typeof input.digest !== 'string' || !/^[a-f0-9]{64}$/i.test(input.digest))) throw new Refused('digest must be a SHA-256 hex string', 400);
     const digest = input.digest?.toLowerCase();
+    expire(input);
+    checkPrices(recordFor(input));
     let item = recordFor(input);
-    const stale = expired(item);
-    if (stale) item = retire(item, stale);
-    checkPrices(item);
-    item = recordFor(input);
-    item.compared = Math.max(tried, item.compared ?? 1);
-    const batch = { checked, passed, cost, candidateCost, critical, digest, version, newest, at: newest ? Date.parse(newest) : now() };
-    const repeated = remember(item, batch);
+    const batch = { checked, passed, cost, candidateCost, critical, digest, version, newest, hold, at: newest ? Date.parse(newest) : now() };
     let refusal = expired({ ...batch, candidate });
-    if (newest && newest <= item.through) refusal = 'Checks predate the last reset. Send newer checks';
+    // A reset seen while the clock was ahead cannot set a limit in the future.
+    const through = journal.resets.get(workload(item))?.findLast(day => day <= today());
+    if (newest && newest <= through) refusal = 'Checks predate the last reset. Send newer checks';
+    const repeated = !refusal && remember(item, batch);
+    if (!refusal) item.compared = Math.max(tried, item.compared ?? 1);
     if (critical) {
-      item.blocked = journal.sequence + 1;
-      item = retire(item, 'Critical failure', false, 'critical', { report: batch, critical });
+      item.hold = hold;
+      item = block(item, { report: batch, critical });
+    } else if (refusal) {
+      if (item.checked === undefined && !item.forgotten) item.forgotten = refusal;
+      update('decline', item, { report: batch, reason: refusal });
     } else if (repeated) {
-      // A repeat can take away an approval, never grant one or extend its lifetime.
-      if (item.forgotten || item.checked !== checked || item.passed !== passed || item.digest !== digest) {
-        refusal ??= (item.reason ?? 'Evidence already seen') + '. Send different checks';
-        if (status(item) === 'Recommend' && verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend') {
-          item = retire(item, refusal);
-        }
-      }
-    } else if (!refusal) {
+      // Repeats may strengthen a restriction, never refresh or grant permission.
+      const same = !item.forgotten && item.checked === checked && item.passed === passed && item.digest === digest;
+      if (!same) refusal = (item.reason ?? 'Evidence already seen') + '. Send different checks';
+      if (hold && !item.hold) { item.hold = hold; item.sequence = journal.sequence + 1; }
+      const fields = { report: batch, reason: refusal ?? 'Evidence already seen' };
+      if (!same && status(item) === 'Recommend' && (hold || verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend')) {
+        item = retire(item, refusal, false, 'repeat', fields);
+      } else item = update('repeat', item, fields);
+    } else {
       if (!item.forgotten && item.checked !== undefined && (passed < item.passed || checked - passed < item.checked - item.passed)) item.starts++;
       Object.assign(item, batch, { sequence: journal.sequence + 1, forgotten: undefined });
+      if (item.priceDay) item.repriced = !(item.priceDay < newest);
       if (checked >= policy.minimum && engine.sequence(passed, checked).high < policy.threshold) {
         item = retire(item, 'Below quality target', false, 'evidence', { report: batch });
-      }
-    }
-    if (refusal && item.checked === undefined && !item.forgotten) item.forgotten = refusal;
-    if (item !== evidence.get(workload(item))) {
-      item = update(refusal ? 'decline' : repeated ? 'repeat' : 'evidence', item, { report: batch, reason: refusal });
+      } else item = update('evidence', item, { report: batch }, Boolean(hold));
     }
     const route = find(task, current);
-    if (route) review(route);
-    return { status: item.blocked ? 'Critical failure' : refusal ?? status(item) };
+    if (route?.candidate === candidate) review(route);
+    return { status: item.blocked ? 'Critical failure' : refusal ?? status(item), ...(hold && { hold }) };
+  }
+
+  function block(item, fields) {
+    item.blocked = journal.sequence + 1;
+    return retire(item, 'Critical failure', false, 'critical', fields);
   }
 
   function recordFor({ task, current, candidate }) {
@@ -294,9 +325,11 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (card || item.totals) remember(item, item.totals ?? { checked: card.pairs, passed: card.passed });
     if (!failed && (!item.forgotten || card || item.copy)) item.starts++;
     const sequence = journal.sequence + 1;
-    Object.assign(item, { failed, forgotten: reason, reason, through: [today(), item.through ?? ''].sort().at(-1),
+    Object.assign(item, { failed, forgotten: reason, reason, through: today(),
       sequence, epoch: sequence, targets: targets(item.current, item.candidate) });
+    if (action !== 'expire') item.cancelled = sequence;
     if (!failed) { delete item.copy; delete item.totals; }
+    if (reason === modelChanged || action === 'clear') delete item.hold;
     if (action === 'roll back') {
       item.forgotten = 'More samples needed';
       item.reason = 'Automatic rollback. New checks needed. ' + reason;
@@ -330,9 +363,11 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       const { pairs = 0, failed = 0, missed = false } = cards.get(task, current, candidate) ?? {};
       route.accepted = { pairs, failed, missed };
     }
+    const basis = evidence.get(workload(route));
+    if (!override) route.penalty = penaltyOf(route);
     const details = { by: 'operator', evidence: result, ...(override && { override }) };
     if (result !== 'Recommend' && !override) {
-      const detail = result === 'More samples needed' && evidence.get(workload(route))?.reason;
+      const detail = basis?.hold || (result === 'More samples needed' && basis?.reason);
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase() + (detail ? '. ' + detail : '');
       commit(event('refuse', route, { ...details, reason, share: 0 }));
       throw new Refused(reason);
@@ -382,12 +417,17 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
    */
   function compared(pair) {
     const route = find(pair.task, pair.currentModel);
+    if (pair.review?.critical === true) {
+      block(recordFor({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel }), { critical: 1, by: 'grade' });
+      if (route?.candidate === pair.candidateModel) review(route);
+      return;
+    }
     if (route?.candidate !== pair.candidateModel) {
       status({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel });
       return;
     }
     if (route.paused || route.state !== 'complete') return review(route);
-    commit(event('check', route, { outcome: decide(pair).outcome }));
+    commit(event('check', route, { outcome: outcomeOf(pair) }));
     const list = checks.get(route.id);
     const counts = quality(route.id), bad = counts.failed;
     if (list.length >= 20 && engine.sequence(list.length - bad, list.length).high < policy.threshold) {

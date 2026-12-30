@@ -13,7 +13,7 @@ const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
 const { shadow, attachments } = require('./shadow');
 const { routes, Refused } = require('./routes');
-const { workload, visible, readLog, imported, apply } = require('./log');
+const { workload, readLog, imported, apply } = require('./log');
 const { versions } = require('./versions');
 
 const maxChat = 4 * 1024 * 1024, maxAdmin = 64 * 1024;
@@ -150,9 +150,9 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
       if (gradePair) {
         const grading = live.stamp(), identity = targets(pair.currentModel, pair.candidateModel);
         pair = await gradePair(pair);
-        if (!live.accepts(pair, grading) || identity !== targets(pair.currentModel, pair.candidateModel)) return;
+        if (!pair.review?.critical && (!live.accepts(pair, grading) || identity !== targets(pair.currentModel, pair.candidateModel))) return;
       }
-      const counted = cards.add(pair);
+      const counted = !pair.review?.critical && cards.add(pair);
       changed.add('scorecards.json');
       quietly(() => live.compared(pair));
       onPair?.(pair, counted);
@@ -255,11 +255,15 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
 
   async function admin(req, res, url) {
     if (req.method === 'GET') {
+      const decisions = url === '/api/status' && live.decisions();
       if (url === '/api/status' || url === '/api/alerts') notices.refresh(live, ledger, spend);
       if (url === '/api/alerts') return send(res, 200, { alerts: notices.list() });
-      if (url === '/api/status') return send(res, 200, { ...counts, logWritable: live.writable(), openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions: live.decisions(), routes: live.list(), costs: ledger.list() });
-      if (url === '/api/scorecards') return send(res, 200, { scorecards: cards.list() });
-      if (url === '/api/rollouts') return send(res, 200, { rollouts: [...book.history, ...live.unwritten().filter(visible)] });
+      if (url === '/api/status') return send(res, 200, { ...counts, logWritable: live.writable(), openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions, routes: live.list(), costs: ledger.list() });
+      if (url === '/api/scorecards') {
+        live.decisions();
+        return send(res, 200, { scorecards: cards.list() });
+      }
+      if (url === '/api/rollouts') return send(res, 200, { rollouts: book.history });
     }
     const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply, '/api/clear': live.clear };
     if (req.method !== 'POST' || !Object.hasOwn(actions, url)) throw new Refused('Unsupported route', 404);

@@ -6,7 +6,7 @@ const workload = ({ task, current, candidate }) => JSON.stringify([task, current
 const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
 
 function state() {
-  return { active: new Map(), evidence: new Map(), checks: new Map(), windows: new Map(), sequence: 0,
+  return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
     versions: new Map(), costs: new Map(), history: [], legacy: new Map() };
 }
 
@@ -28,6 +28,11 @@ function apply(s, entry) {
   }
   if (item) {
     const key = workload(item), seen = s.evidence.get(key)?.seen ?? [];
+    if (item.epoch && item.epoch !== s.evidence.get(key)?.epoch) {
+      const days = s.resets.get(key) ?? [];
+      if (days.at(-1) !== item.through) days.push(item.through);
+      s.resets.set(key, days);
+    }
     seen.push(...(entry.remember ?? []));
     s.evidence.set(key, { ...item, seen });
     s.sequence = Math.max(s.sequence, item.sequence ?? 0);
@@ -105,7 +110,7 @@ function readLog(file) {
       while ((end = bytes.indexOf(10, start)) !== -1) {
         line++;
         const entry = JSON.parse(decoder.decode(bytes.subarray(start, end)));
-        if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'price', 'copy',
+        if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',
           'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
         apply(s, entry);
         start = end + 1;
