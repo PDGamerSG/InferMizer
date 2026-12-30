@@ -89,8 +89,46 @@ rule('a label adds to the others in any order, and only a person who read the an
   assert.equal(judge.assess(checks, [warning]).decisions[0].status, 'Critical failure');
 });
 
-rule('page, headline, chart, list of decisions and report agree', ({ checks, bill }) => {
-  const rows = open(bill, [file(checks)]), result = engine.analyze(rows, { today });
+// Daily totals near every border: a drop, a thin margin, a failing start, a small saving.
+function daily(r) {
+  const days = 2 + r.below(4), rate = r.pick([0.9, 0.94, 0.97, 1]), last = r.pick([rate, rate, 0.8, 0.9]), price = r.pick([0.1, 0.1, 0.93]);
+  const lines = Array.from({ length: days }, (_, i) => {
+    const checked = r.pick([20, 50, 120, 300]), passed = Math.min(checked, Math.round(checked * (i === days - 1 ? last : rate)) + r.below(3));
+    return ['2026-12-0' + (i + 1), 'A', 'T', 'Triage', 'large', 'small', 5000, 5, 5 * price, checked, passed, 0];
+  });
+  return { lines, rows: change => usage.parse([usage.header, ...(change?.(lines.map(line => [...line])) ?? lines).map(line => line.join())].join('\n')) };
+}
+
+rule('a failure on any day never lifts a hold or earns an approval', ({ r }) => {
+  const { lines, rows } = daily(r), status = data => engine.analyze(data, { today }).workloads[0].status, before = status(rows());
+  if (before === 'Recommend') return;
+  for (let i = 0; i < lines.length; i++) for (const more of [1, 5]) {
+    const after = status(rows(all => { all[i][10] = Math.max(0, all[i][10] - more); return all; }));
+    assert.notEqual(after, 'Recommend', before + ' before ' + more + ' more failures on day ' + (i + 1) + ' of ' + JSON.stringify(lines));
+  }
+});
+
+rule('answers of an older version never help the present one', ({ checks, bill }) => {
+  const last = checks.reduce((found, item) => item.candidate.version && item.date >= (found?.date ?? '') ? item : found, null)?.candidate.version;
+  if (!last) return;
+  const present = checks.filter(item => item.candidate.version === last), [all] = judge.assess(checks).decisions, [own] = judge.assess(present).decisions;
+  if (own.status !== 'Recommend') assert.notEqual(all.status, 'Recommend', own.status + ' for ' + last + ' alone');
+  const page = statuses(open(bill, [file(checks)])), alone = statuses(open(bill, [file(present)]));
+  for (const [name, item] of alone) if (item.status !== 'Recommend') assert.notEqual(page.get(name).status, 'Recommend');
+});
+
+rule('many good answers for others never hide a person for whom the candidate fails', ({ r, checks }) => {
+  const make = (n, name, near) => Array.from({ length: n }, (_, i) => ({ ...checks[0], id: name + i, employee: name, review: undefined, candidate: { text: 'Yes', costMicros: 100 },
+    messages: [{ role: 'user', content: near ? 'Where is order ' + i + '?' : name + ' asks ' + word(i) }] }));
+  const [item] = judge.assess(r.shuffle([...make(1000, 'Many'), ...make(40 + r.below(20), 'One', r.next() < 0.5).map(spoil)])).decisions;
+  assert.equal(item.status, 'Below quality target');
+});
+
+rule('page, headline, chart, list of decisions and report agree', ({ r, checks, bill }) => {
+  for (const rows of [open(bill, [file(checks)]), daily(r).rows()]) agree(rows);
+});
+function agree(rows) {
+  const result = engine.analyze(rows, { today });
   assert.equal(sweep(totals(result), [engine.policy.threshold], { base: engine.policy })[0].savings, result.savings);
   assert.equal(result.workloads.reduce((sum, item) => sum + item.savings, 0), result.savings);
   const sheet = usage.exportReport(result.workloads).split('\r\n').slice(1);
@@ -102,7 +140,7 @@ rule('page, headline, chart, list of decisions and report agree', ({ checks, bil
     assert.ok(report.includes(item.status));
     assert.equal(/Switch gradually to/.test(report), item.status === 'Recommend');
   }
-});
+}
 
 rule('judge and replay give one status, and the gateway gets nothing easier', ({ checks }) => {
   const { decisions: [item], rows } = judge.assess(checks), text = [];
@@ -115,5 +153,6 @@ rule('judge and replay give one status, and the gateway gets nothing easier', ({
 test('the search sees approvals, holds and rejections', () => {
   const seen = new Set();
   for (let seed = 1; seed <= 60; seed++) for (const item of statuses(open(world(seed).bill, [file(world(seed).checks)])).values()) seen.add(item.status);
-  for (const status of ['Recommend', 'More samples needed', 'Critical failure']) assert.ok(seen.has(status), [...seen].join());
+  for (let seed = 1; seed <= 60; seed++) seen.add(engine.analyze(daily(random(seed)).rows(), { today }).workloads[0].status);
+  for (const status of ['Recommend', 'More samples needed', 'Critical failure', 'No savings', 'Quality fell', 'Review recent failures']) assert.ok(seen.has(status), [...seen].join());
 });
