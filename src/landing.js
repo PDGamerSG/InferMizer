@@ -15,8 +15,8 @@
   function verdict(item, proof) {
     if (item.critical) return 'Keep ' + item.current + '. ' + (item.critical === 1 ? 'One critical failure blocks' : item.critical + ' critical failures block') + ' the switch, however high the pass rate.';
     if (proof.stage === 'Ready') return 'Start moving this task to ' + item.candidate + '. The evidence clears the target.';
-    if (proof.stage === 'Promising') return 'Not yet. Check about ' + proof.needed + ' more answers at this pass rate to be sure.';
-    return 'Keep ' + item.current + '. More checks at this pass rate would not change the result.';
+    if (proof.stage === 'Promising') return 'Not yet. Check about ' + proof.needed + ' more answers at this pass rate to clear the quality target.';
+    return 'Keep ' + item.current + '. It would take many good answers to change this result.';
   }
 
   function showSample(item, animate) {
@@ -41,7 +41,7 @@
     drawCut($('demoCut'), possible / item.cost, { possible: proof.stage !== 'Ready', animate });
     if (proof.stage !== 'Promising') $('demoCut').querySelector('.cut-mark')?.remove();
     $('demoKept').textContent = usd(item.cost - item.savings) + ' still spent';
-    $('demoSaved').textContent = item.savings ? usd(item.savings) + ' saved'
+    $('demoSaved').textContent = item.savings ? usd(item.savings) + ' estimated before retries'
       : proof.stage === 'Promising' ? usd(possible) + ' possible, not proved' : 'No saving';
   }
   $('demoChoice').append(...samples.map(item => make('button', { type: 'button', onclick: () => showSample(item, true) }, item.task)));
@@ -102,7 +102,7 @@
     badge($('proofBadge'), proof.stage);
     $('proofText').textContent = proof.stage === 'Ready' ? 'Even the low estimate is at or above ' + target + '. This task can start to move.'
       : proof.stage === 'Promising' ? 'Check about ' + plural(proof.needed, 'more answer') + ' at the same pass rate to be ready.'
-      : 'The measured rate is not above the ' + target + ' target. More checks at this rate would not help.';
+      : 'The checks do not support the target yet.';
     const width = $('proofChart').clientWidth;
     if (width) $('proofChart').replaceChildren(boundChart(width, { checks, ...proof }));
   }
@@ -125,7 +125,7 @@
     drawCut($('savingsCut'), result && result.cost ? result.saving / result.cost : 0);
     $('savingsCut').hidden = !result;
     $('savingsKept').textContent = result ? usd(result.kept) + ' still spent' : '';
-    $('savingsSaved').textContent = result ? usd(result.saving) + ' saved' : '';
+    $('savingsSaved').textContent = result ? usd(result.saving) + ' estimated before retries' : '';
   }
   $('savingsForm').addEventListener('input', showSavings);
   $('caseFile').addEventListener('click', () => {

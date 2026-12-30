@@ -66,18 +66,19 @@ const InferCharts = (() => {
     if (critical) return { kind: 'critical', total: null,
       caption: plural(critical, 'critical failure') + ' in ' + plural(checked, 'check') + (critical === 1 ? ' blocks' : ' block') + ' this workload at any target, whatever the pass rate.' };
     if (!checked) {
-      const best = policy().checksNeeded({ passed: 1, checked: 1 }, limits);
+      const best = policy().checksNeeded({ passed: 1, checked: 1, penalty }, limits);
       return { kind: 'empty', total: null, caption: 'No answers have been checked yet'
         + (best === null ? '.' : '; if every answer passed, ' + plural(best + 1, 'check') + ' would be enough for the ' + target + '.') };
     }
-    const rate = passed / checked, bound = engine().lowerBound(passed, checked, penalty), needed = policy().checksNeeded(item, limits);
-    const end = item.candidateCost >= item.cost ? ', but the other model would not cost less.' : engine().savesNothing(item, { minimum, threshold }) ? ', but redoing the failed answers would cost more than the switch saves.' : '.';
+    const { rate, bound, reason, cheaper, position, supported } = policy().evidence(item, limits);
+    const needed = policy().checksNeeded(item, limits);
+    const end = !cheaper ? ', but the other model would not cost less.' : reason === 'retry' ? ', but redoing the failed share would use up at least the whole saving.' : '.';
     if (needed === 0) return { kind: 'past', total: null, caption: passed.toLocaleString('en-US') + ' of ' + plural(checked, 'check')
       + ' passed, which supports a pass rate of at least ' + percent(bound, 1) + ' against the ' + target + end };
-    if (needed === null) return { kind: 'never', total: null, caption: rate <= threshold
+    if (needed === null) return { kind: 'never', total: null, caption: position !== 'just above'
       ? 'The pass rate of ' + percent(rate, 1) + ' is no higher than the ' + target + ', so more checks at this rate would not help.'
       : 'The pass rate of ' + percent(rate, 1) + ' is so close to the ' + target + ' that even 100,000 checks would not be enough.' };
-    return { kind: 'later', total: checked + needed, caption: bound >= threshold
+    return { kind: 'later', total: checked + needed, caption: supported
       ? 'The evidence is already above the ' + target + ', and ' + plural(needed, 'more check') + ' would reach the minimum of ' + minimum + end
       : 'At the current pass rate of ' + percent(rate, 1) + ', about ' + plural(needed, 'more check') + ' (' + (checked + needed).toLocaleString('en-US') + ' in total) would clear the ' + target + end };
   }

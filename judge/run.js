@@ -5,7 +5,7 @@ const { parseArgs } = require('node:util');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
-const { failing } = require('../src/engine');
+const { createHash } = require('node:crypto');
 const { decide, tally } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
@@ -129,23 +129,20 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
 
 // One result per task and model pair, over all people and days. The gateway switches a task for
 // everybody, so a person for whom the candidate clearly fails stands for the whole task.
+const digest = hashes => createHash('sha256').update([...hashes].sort().join('')).digest('hex');
+
 function evidence(rows) {
-  const totals = new Map(), people = new Map();
-  for (const { task, current, candidate, ...row } of rows) {
-    const key = JSON.stringify([task, current, candidate]);
-    if (!totals.has(key)) totals.set(key, { task, current, candidate, cost: 0, candidateCost: 0, checked: 0, passed: 0, critical: 0 });
-    if (row.compared > 1) totals.get(key).compared = Math.max(totals.get(key).compared ?? 1, row.compared);
-    for (const field of ['cost', 'candidateCost', 'checked', 'passed', 'critical']) totals.get(key)[field] += row[field];
-    if (!people.has(key)) people.set(key, new Map());
-    const person = people.get(key).get(row.employee) ?? { checked: 0, passed: 0 };
-    person.checked += row.checked;
-    person.passed += row.passed;
-    people.get(key).set(row.employee, person);
-  }
-  return [...totals].map(([key, total]) => {
-    const weak = failing([...people.get(key).values()]);
-    if (!weak) return total;
-    return failingResult(total, weak, 'one person (' + weak.passed + ' of ' + weak.checked + ')');
+  return judge.decisions(rows).map(item => {
+    const { task, current, candidate, checked, passed, critical, cost, candidateCost, compared, newest, version, hashes, weak } = item;
+    const total = { task, current, candidate, checked, passed, critical, cost, candidateCost,
+      ...(compared > 1 && { compared }), ...(newest && { newest }), ...(version && { version }),
+      ...(hashes.length && { digest: digest(hashes) }) };
+    if (weak) return failingResult(total, weak, 'one person (' + weak.passed + ' of ' + weak.checked + ')');
+    if (['drop', 'recent', 'ending'].includes(item.reason)) {
+      console.log(task + ': ' + item.status + '. Withholding passes from the gateway.');
+      total.passed = 0;
+    }
+    return total;
   });
 }
 
@@ -154,7 +151,11 @@ function evidence(rows) {
 function failingResult(total, weak, reason) {
   console.log(total.task + ' fails for ' + reason + (total.critical
     ? '. Sending the whole task to include all critical failures' : '. That result is sent for the whole task'));
-  return total.critical ? total : { ...total, checked: weak.checked, passed: weak.passed };
+  if (total.critical) return total;
+  const result = { ...total, checked: weak.checked, passed: weak.passed };
+  if (weak.hashes?.length) result.digest = digest(weak.hashes);
+  else delete result.digest;
+  return result;
 }
 
 // The gateway answers with a status, or says why the result does not count.
@@ -251,7 +252,7 @@ async function main(args) {
   }
 
   const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
-  const pairs = judge.currentPairs(all, options.candidate, console.log);
+  const pairs = judge.currentPairs(all, options.candidate, console.log, savedLabels);
   if (!pairs.length) throw new Error('No pair has that candidate model');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
@@ -272,12 +273,10 @@ async function main(args) {
   console.log(results.length + ' of ' + pairs.length + ' pairs finished' + (price.input || price.output ? ', $' + money.spent.toFixed(4) + ' spent in this run' : ''));
   if (!results.length) throw new Error(stopped || 'Nothing was graded');
 
-  const labels = judge.matchingLabels(results, savedLabels);
+  const labels = judge.matchingLabels(results, savedLabels, false, console.log);
   const legacy = savedLabels.filter(label => !label.hash).length;
   if (legacy) console.log(legacy + ' old labels have no answer hash. Only critical warnings count. Open the original grades and labels on judge.html to confirm them.');
-  const skipped = savedLabels.filter(label => label.hash).length - labels.filter(label => label.hash).length;
-  if (skipped) console.log('Ignored ' + skipped + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
-  const report = judge.audit(results, labels), decided = judge.applyLabels(results, labels);
+  const report = judge.audit(results, labels, { copies }), decided = judge.applyLabels(results, labels);
   const scripts = byScript(decided);
   const tasks = new Map();
   // A skipped rubric can still have a diagnostic count even if its costs are missing.
@@ -288,7 +287,7 @@ async function main(args) {
   }
   for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', ' + t.critical + ' critical'
     + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' near copies not counted' : ''));
-  for (const item of judge.support(results, labels)) {
+  for (const item of judge.support(results, labels, { copies })) {
     if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only the answers that you labelled count, and the same share of the answers that a fixed rule passed'));
   }
   // IDs only. The answers stay in the file.
@@ -309,10 +308,13 @@ async function main(args) {
     const general = report.reports.length === 1 && part.id === judge.rubric.id;
     console.log((general ? 'Judge' : 'Judge for ' + part.id) + ': ' + part.status);
     for (const check of part.checks) console.log('  ' + check.name + ': ' + check.text);
-    if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Confirmed critical failures still count.');
+    if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const rows = options.csv || options.gateway ? judge.exportRows(results, labels, { copies }) : [];
+  const { rows, decisions } = judge.assess(results, labels, { copies });
+  for (const item of decisions) console.log(item.task + ', ' + item.candidate + ': ' + item.status +
+    (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.');
+  if (rows.some(row => row.unknownCost && !row.critical)) throw new Error('Some pairs have no cost');
   if (options.csv) {
     if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
@@ -321,8 +323,8 @@ async function main(args) {
     console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
   }
   if (options.gateway) {
-    if (!rows.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
-    const items = evidence(rows);
+    if (!rows.some(row => row.checked)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    const items = evidence(rows).filter(item => item.checked);
     for (const item of items) {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
         other.task === item.task && other.current === item.current && other.candidate === item.candidate);

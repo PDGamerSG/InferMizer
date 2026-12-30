@@ -34,6 +34,7 @@ const InferEngine = (() => {
     return { low: passed ? end(0) : 0, high: failed ? end(1) : 1 };
   }
 
+  const supports = (bound, threshold) => bound >= threshold;
   const lowerBound = (passed, total, penalty = 1) => sequence(passed, total, 0.05 / penalty).low;
 
   /**
@@ -61,18 +62,101 @@ const InferEngine = (() => {
 
   // What it costs to answer the failed share of all requests again with the current model.
   const redoCost = row => row.checked ? Math.round(row.cost * (row.checked - row.passed) / row.checked) : 0;
-  // A cheap model that fails often can cost more than the model it replaces.
-  const savesNothing = (row, limits = policy) => row.candidateCost >= row.cost ||
-    (row.checked >= limits.minimum && row.candidateCost + redoCost(row) >= row.cost);
+  /**
+   * Further checks needed if the pass rate stays where it is. Returns 0 when the evidence
+   * is already sufficient, and null when no realistic amount would be: the measured rate
+   * is at or below the target, or the total would exceed 100,000 checks.
+   */
+  function checksNeeded({ passed, checked, compared, penalty = compared }, limits) {
+    const { minimum, threshold } = limits;
+    if (!checked) return null;
+    const rate = passed / checked;
+    const clears = total => lowerBound(rate * total, total, penalty) >= threshold;
+    if (checked >= minimum && clears(checked)) return 0;
+    if (rate <= threshold || !clears(100000)) return null;
+    let low = Math.max(checked, minimum), high = 100000;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (clears(middle)) high = middle; else low = middle + 1;
+    }
+    return low - checked;
+  }
 
-  function verdict(row, limits = policy) {
-    if (row.critical) return 'Critical failure';
-    if (savesNothing(row, limits)) return 'No savings';
-    if (row.checked < limits.minimum) return 'More samples needed';
-    const { low, high } = sequence(row.passed, row.checked, (limits.alpha ?? 0.05) / (row.penalty ?? row.compared ?? 1));
-    if (low >= limits.threshold) return 'Recommend';
-    // Only a range that lies completely under the target shows a miss. Otherwise it is still open.
-    return high < limits.threshold ? 'Below quality target' : 'More samples needed';
+  // Dates and counts enter here once. A policy sweep can reuse the two windows,
+  // but must recalculate the allowance for later candidates at each target.
+  function decide(row, limits = policy) {
+    const { checked, passed, candidateCost, cost, tested, people, checkDays, ending } = row;
+    const rank = tested ? standing(tested, row.candidate, limits.threshold) : {};
+    const stated = tested ? tested.reduce((n, item) => Math.max(n, item.stated ?? 1), 1) : row.compared ?? 1;
+    const penalty = tested ? Math.max(rank.penalty, stated) : row.penalty ?? stated;
+    const compared = Math.max(rank.compared ?? 1, stated);
+    const { low, high } = sequence(passed, checked, (limits.alpha ?? 0.05) / penalty);
+    const change = row.change ?? (checkDays && drift().detect(checkDays));
+    const weak = people && failing(people, limits);
+    const rate = checked ? passed / checked : null;
+    const price = candidateCost >= cost;
+    const retry = candidateCost + redoCost(row) - cost;
+    const evidence = { ...rank, compared, penalty, bound: low, high, rate, change, weak,
+      position: rate > limits.threshold ? 'just above' : rate === limits.threshold ? 'exactly' : 'under',
+      supported: low >= limits.threshold, cheaper: !price, equal: retry === 0 };
+    const result = (status, reason) => ({ ...evidence, status, reason, savings: status === 'Recommend' ? cost - candidateCost : 0 });
+    if (row.critical) return result('Critical failure', 'critical');
+    if (row.unmatched) return result('Critical failure', 'unmatched');
+    if (ending?.candidate?.urgent) return result('Model ending', 'ending');
+    if (weak) return result('Below quality target', 'person');
+    if (row.noGrades) return result('Judge not checked', 'judge');
+    if (row.unknownCost) return result('Cost unknown', 'cost');
+    if (price) return result('No savings', cost ? 'price' : 'free');
+    if (checked >= limits.minimum && retry >= 0) return result('No savings', 'retry');
+    if (checked < limits.minimum) return result('More samples needed', checked ? 'minimum' : 'empty');
+    if (low < limits.threshold) {
+      const best = row.pending ? sequence(passed + row.pending, checked, (limits.alpha ?? 0.05) / penalty).high : high;
+      return best < limits.threshold ? result('Below quality target', 'low') : result('More samples needed', 'uncertain');
+    }
+    if (change?.status === 'Worse') return result('Quality fell', 'drop');
+    if (change?.sensitive) return result('Review recent failures', 'recent');
+    if (row.overlap) return result('Check overlapping totals', 'overlap');
+    return result('Recommend', 'ready');
+  }
+
+  const verdict = (row, limits) => decide(row, limits).status;
+  const savesNothing = (row, limits) => verdict({ ...row, critical: 0 }, limits) === 'No savings';
+  const drift = () => typeof InferDrift !== 'undefined' ? InferDrift : require('./drift');
+  function notices(current, candidate, today = new Date().toISOString().slice(0, 10)) {
+    const { notice } = typeof InferRetirements !== 'undefined' ? InferRetirements : require('./retirements');
+    return { current: notice(current, today), candidate: notice(candidate, today) };
+  }
+
+  function proof(row, limits) {
+    const answer = decide(row, limits);
+    const needed = answer.status === 'Recommend' ? 0 : answer.status === 'More samples needed'
+      ? checksNeeded({ ...row, penalty: answer.penalty }, limits) : null;
+    const stage = needed === 0 ? 'Ready' : needed > 0 ? 'Promising' : answer.reason === 'empty' ? 'Not tested' : 'Not ready';
+    return { ...answer, stage, needed };
+  }
+
+  function reconsider(items, limits) {
+    const workloads = items.map(item => ({ ...item, ...decide(item, limits) })).sort(bySavings);
+    const recommendations = workloads.filter(item => item.savings);
+    return { workloads, recommendations, savings: recommendations.reduce((n, item) => n + item.savings, 0) };
+  }
+
+  // Versions are opaque. Use the first name in code point order for a same-day tie.
+  // Unknown answers can never supply passes once a version is known.
+  function versions(records) {
+    const latest = new Map();
+    const name = row => row.candidateModel ?? row.candidate;
+    const version = row => row.candidateModel ? row.candidate.version : row.version;
+    for (const row of records) {
+      const id = version(row), old = latest.get(name(row));
+      if (id && (!old || row.date > old.date || (row.date === old.date && id < old.id))) {
+        latest.set(name(row), { date: row.date, id });
+      }
+    }
+    return row => {
+      const id = latest.get(name(row))?.id;
+      return !id || version(row) === id ? 'current' : version(row) ? 'older' : 'unknown';
+    };
   }
 
   /**
@@ -83,6 +167,16 @@ const InferEngine = (() => {
   function failing(people, limits = policy) {
     const checked = people.filter(person => person.checked);
     return checked.find(({ checked: total, passed }) => sequence(passed, total, 0.05 / checked.length).high < limits.threshold);
+  }
+
+  const bySavings = (a, b) => b.savings - a.savings || b.cost - a.cost;
+
+  // A script is a diagnostic subgroup, independent of cost.
+  function quality(row, limits, compared) {
+    const { low, high } = sequence(row.passed, row.checked, 0.05 / compared);
+    const state = row.critical || high < limits.threshold ? 'failing'
+      : row.checked >= limits.minimum && low >= limits.threshold ? 'supported' : 'unproven';
+    return { bound: low, state };
   }
 
   function accumulate(map, id, info, row) {
@@ -99,7 +193,7 @@ const InferEngine = (() => {
    * spend to show. Quality always comes from all days: a shorter period could hide a critical failure,
    * and every new period would be another chance to approve a bad model by luck.
    */
-  function analyze(rows, { days = 0, employee = '', limits = policy } = {}) {
+  function analyze(rows, { days = 0, employee = '', limits = policy, today } = {}) {
     if (!rows.length) throw new Error('No usage records');
     const end = rows.reduce((d, row) => row.date > d ? row.date : d, '');
     const start = days ? new Date(Date.parse(end) - (days - 1) * 86400000).toISOString().slice(0, 10) : '';
@@ -108,43 +202,50 @@ const InferEngine = (() => {
     const people = new Map();
     const models = new Map();
     const daily = [];
-    // Count the candidates over all days, so that a filter cannot hide a comparison.
-    const tested = new Map(), place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
+    // A period or person filter must never select an old version or hide a comparison.
+    const tested = new Map(), quality = new Map();
+    const place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
+    const checks = rows.flatMap(row => row.checkDays ?? (row.checked || row.version ? [row] : []));
+    const version = versions(checks);
+    const unmatched = rows[0].unmatched ?? [];
     for (const row of rows) {
-      if (!row.checked) continue;
-      if (!tested.has(place(row))) tested.set(place(row), new Map());
-      const since = row.checkDays?.[0]?.date ?? row.date;
-      const found = tested.get(place(row)), known = found.get(row.candidate) ?? { candidate: row.candidate, since, stated: 1 };
-      if (since < known.since) known.since = since;
-      known.stated = Math.max(known.stated, row.compared ?? 1);
-      found.set(row.candidate, known);
-    }
-    const quality = new Map();
-    for (const row of rows) {
-      if (employee && employee !== row.employee) continue;
       const { employee: name, team, task, current, candidate } = row;
       const key = JSON.stringify([name, team, task, current, candidate]);
-      const evidence = quality.get(key) ?? { checked: 0, passed: 0, critical: 0 };
-      for (const field of ['checked', 'passed', 'critical']) evidence[field] += row[field];
+      const evidence = quality.get(key) ?? { checked: 0, passed: 0, critical: 0, checkDays: [], excluded: 0, unknown: 0 };
       quality.set(key, evidence);
-      if (row.date < start) continue;
-      const group = accumulate(groups, key, { key, employee: name, team, task, current, candidate,
-        checked: 0, passed: 0, critical: 0, candidateCost: 0 }, row);
+      for (const day of row.checkDays ?? [row]) {
+        if (!day.checked && !day.version) continue;
+        const state = version(day);
+        if (state === 'current' && day.version) evidence.version = day.version;
+        if (state === 'older') evidence.excluded += day.checked - day.critical;
+        if (state === 'unknown') evidence.unknown += day.checked;
+        const checked = state === 'older' ? day.critical : day.checked;
+        if (!checked) continue;
+        const passed = state === 'current' ? day.passed : 0;
+        evidence.checked += checked;
+        evidence.passed += passed;
+        evidence.critical += day.critical;
+        if (day.overlap) evidence.overlap = true;
+        evidence.checkDays.push({ date: day.date, checked, passed, critical: day.critical });
+        if (!tested.has(place(row))) tested.set(place(row), new Map());
+        const found = tested.get(place(row)), known = found.get(candidate) ?? { candidate, since: day.date, stated: 1 };
+        if (day.date < known.since) known.since = day.date;
+        known.stated = Math.max(known.stated, day.compared ?? 1, row.compared ?? 1);
+        found.set(candidate, known);
+      }
+      if (row.date < start || employee && employee !== name) continue;
+      const group = accumulate(groups, key, { key, employee: name, team, task, current, candidate, candidateCost: 0 }, row);
       group.candidateCost += row.candidateCost;
       daily.push({ row, group });
     }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
       Object.assign(item, quality.get(item.key));
-      const all = [...(tested.get(place(item))?.values() ?? [])];
-      Object.assign(item, standing(all, item.candidate, limits.threshold));
-      // A file can state that more candidates were compared than it holds.
-      const stated = Math.max(1, ...all.map(other => other.stated));
-      item.compared = Math.max(item.compared, stated);
-      item.penalty = Math.max(item.penalty, stated);
-      item.bound = lowerBound(item.passed, item.checked, item.penalty);
-      item.status = verdict(item, limits);
-      item.savings = item.status === 'Recommend' ? item.cost - item.candidateCost : 0;
+      item.tested = [...(tested.get(place(item))?.values() ?? [])];
+      item.unmatched = unmatched.reduce((count, row) => count + (row.task === item.task && row.current === item.current && row.candidate === item.candidate ? row.critical : 0), 0);
+      item.ending = notices(item.current, item.candidate, today);
+      Object.assign(item, decide(item, limits));
+      delete item.checkDays;
       const person = accumulate(people, item.employee, {
         employee: item.employee, team: item.team, suggested: 0, workloads: 0
       }, item);
@@ -159,10 +260,9 @@ const InferEngine = (() => {
       const day = accumulate(daysMap, row.date, { date: row.date }, row);
       if (group.savings) day.savings += row.cost - row.candidateCost;
     }
-    const bySavings = (a, b) => b.savings - a.savings || b.cost - a.cost;
     const workloads = [...groups.values()].sort(bySavings);
     return {
-      cost, savings, projected: cost - savings, requests, end, start,
+      unmatched, cost, savings, projected: cost - savings, requests, end, start,
       workloads, recommendations: workloads.filter(x => x.savings > 0),
       people: [...people.values()].sort(bySavings),
       models: [...models.values()].sort((a,b) => b.cost - a.cost),
@@ -170,6 +270,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;
