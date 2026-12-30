@@ -11,7 +11,7 @@ const { budget, readFile, writeFile, journal, forget } = require('./budget');
 const { alerts } = require('./alerts');
 const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
-const { shadow } = require('./shadow');
+const { shadow, attachments } = require('./shadow');
 const { routes, Refused } = require('./routes');
 const { versions } = require('./versions');
 
@@ -161,7 +161,8 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
     const gone = new AbortController();
     res.once('close', () => { if (!res.writableFinished) gone.abort(); });
     const wantsCopy = tags && req.headers['x-infermizer-shadow']?.trim().toLowerCase() !== 'off';
-    const choice = tags && live.pick(tags, model.name);
+    // Text comparisons cannot justify moving private requests, attachments or multiple choices.
+    const choice = wantsCopy && (body.n ?? 1) === 1 && !attachments(body.messages) && live.pick(tags, model.name);
     const observe = (side, result) => { if (choice && !closing) quietly(() => live.record(choice, side, result)); };
     // Token counts of a stream arrive only on request. Ask for them, and hide the extra event from the user.
     const ask = (target, needed) => {

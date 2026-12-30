@@ -30,7 +30,7 @@ Point an OpenAI-compatible client at `http://127.0.0.1:8788/v1`, with the gatewa
 | `x-infermizer-employee`, `x-infermizer-team`, `x-infermizer-task` | Labels of up to 80 characters. Send all three or none. Use pseudonyms. Percent-encode text that is not plain English letters. |
 | `x-infermizer-shadow: off` | Do not copy this request. |
 
-Requests without labels are only forwarded. The reply header `x-infermizer-model` names the model that answered. `GET /v1/models` lists the configured names.
+Requests without labels stay on the current model. So do requests with copies turned off, attachments such as images, or more than one answer. This also applies after a full switch. A price for attachments lets the gateway copy them, but the text checks cannot judge the attachment itself. The reply header `x-infermizer-model` names the model that answered. `GET /v1/models` lists the configured names.
 
 ## Settings
 
@@ -169,7 +169,7 @@ A promotion needs evidence that passes the same rule as the dashboard. When seve
 
 ## How it decides
 
-- Automatic checks see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
+- Automatic checks count a candidate answer cut off at the token limit as a failure, including after a full switch. They also see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
 - The same question asked again is one check, even with other spaces or capital letters.
 - A critical failure stays until an operator clears it. Newer good results do not undo it.
 - Results belong to a provider address and model ID. If you change what a model name means, its evidence is discarded and its switch ends.
