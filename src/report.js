@@ -51,7 +51,7 @@ const InferReport = (() => {
     const share = part => percent(part.passed / part.checked) + ' of ' + part.checked;
 
     const lines = ['# ' + safe(item.task) + ': ' + title, '',
-      safe(item.employee) + ', ' + safe(item.team) + '. ' + (days > 1 ? first + ' to ' + last : first) + '.', '', reason, '',
+      safe(item.employee) + ', ' + safe(item.team) + '. ' + (days > 1 ? first + ' to ' + last : first) + '.', '', '> Made by a prototype. A person must read the answers and decide.', '', reason, '',
       '**In plain words:** ' + safe(words.decision) + '. ' + safe(words.reason), '', '- What would change it: ' + safe(words.changes), '- More checks needed: ' + safe(checks(words)), ...(sides ? ['- Waiting: ' + safe(sides.wait), '- Risk: ' + safe(sides.risk)] : []), '',
       '| Measure | Current | Candidate |', '| --- | --- | --- |',
       '| Model | ' + safe(item.current) + ' | ' + safe(item.candidate) + ' |',
