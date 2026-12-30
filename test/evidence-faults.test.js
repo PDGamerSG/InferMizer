@@ -111,3 +111,24 @@ test('advice for more checks includes the comparison penalty', () => {
     assert.equal(status(needed), 'Recommend');
   }
 });
+
+test('exact matches keep long JSON numbers apart in answers and tool arguments', () => {
+  const { decide } = require('../src/compare');
+  for (const answer of [text => ({ text }), text => ({ tools: [{ name: 'lookup', arguments: text }] })]) {
+    const result = (a, b) => decide({ current: answer('{"id":' + a + '}'), candidate: answer('{"id":' + b + '}') }).outcome;
+    assert.equal(result('1', '1.0'), 'pass');
+    assert.equal(result('12345678901234567', '12345678901234567'), 'pass');
+    assert.notEqual(result('1.00000000000000001', '1'), 'pass');
+    assert.notEqual(result('12345678901234567', '12345678901234568'), 'pass');
+  }
+});
+
+test('a grade or label cannot pass empty answers and tool calls still count', () => {
+  const { decide } = require('../src/compare');
+  const empty = pair(1, { current: { text: '' }, candidate: { text: ' ' }, review: { current: 8, candidate: 8, decision: 'pass' } });
+  assert.equal(judge.needsJudge(empty), false);
+  assert.notEqual(decide(empty).outcome, 'pass');
+  assert.equal(decide({ ...empty, review: { critical: true } }).outcome, 'fail');
+  const call = { tools: [{ name: 'read', arguments: '{}' }] };
+  assert.equal(decide({ current: call, candidate: call }).outcome, 'pass');
+});

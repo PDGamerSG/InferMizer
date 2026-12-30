@@ -145,7 +145,7 @@ Reply with one JSON object and nothing else:
   }
 
   // Failed calls, wrong tools, broken structure and exact matches need no judge.
-  const needsJudge = pair => compare.decide({ ...pair, review: undefined }).basis === 'no signal';
+  const needsJudge = pair => !(compare.empty(pair.current) && compare.empty(pair.candidate)) && compare.decide({ ...pair, review: undefined }).basis === 'no signal';
 
   // Check the saved definition once per version. Rebuild the decision from both orders
   // so an imported summary cannot override a missing criterion or pose as a label.
