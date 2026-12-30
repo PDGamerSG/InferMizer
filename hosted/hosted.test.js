@@ -9,7 +9,7 @@ const later = milliseconds => new Promise(resolve => setTimeout(resolve, millise
 
 test('serve only the public pages, with their security headers', async () => {
   const demo = { state: async () => ({}), act: async () => ({ ok: true }), pairs: () => [{ id: 'a' }, { id: 'b' }], close() {} };
-  const app = await createServer({ demo, origins: ['https://site.example'] });
+  const app = await createServer({ demo, now: () => 0, origins: ['https://site.example'] });
   const base = 'http://127.0.0.1:' + await app.listen();
   try {
     for (const url of ['/', '/app.html', '/src/engine.js', '/assets/icon.svg', '/healthz']) assert.equal((await fetch(base + url)).status, 200, url);
@@ -42,7 +42,7 @@ test('the limits apply per address and in total, and end after a minute', () => 
 });
 
 test('the demo limits each person, and one invented address after another still meets a limit', async () => {
-  const demo = { state: async () => ({}), act: async () => ({ ok: true }), pairs: () => [], close() {} }, app = await createServer({ demo, addressHeader: 'cf-connecting-ip' });
+  const demo = { state: async () => ({}), act: async () => ({ ok: true }), pairs: () => [], close() {} }, app = await createServer({ demo, now: () => 0, addressHeader: 'cf-connecting-ip' });
   const base = 'http://127.0.0.1:' + await app.listen(), act = (person, address) => fetch(base + '/api/live/act', { method: 'POST', body: '{}', headers: { 'x-forwarded-for': person + ', 10.9.9.9', 'cf-connecting-ip': address } }).then(response => response.status);
   try {
     const last = async (count, person, address) => { let status; for (let i = 0; i < count; i++) status = await act(person(i), address); return status; };
@@ -51,7 +51,7 @@ test('the demo limits each person, and one invented address after another still 
     assert.equal(await last(101, i => '198.51.' + i + '.7', '203.0.113.2'), 429);
     assert.equal(await act('198.51.100.3', '203.0.113.3'), 200);
   } finally { await app.close(); }
-  await assert.rejects(createServer({ demo, addressHeader: 'x-real-ip' }), /ADDRESS_HEADER/);
+  await assert.rejects(createServer({ demo, now: () => 0, addressHeader: 'x-real-ip' }), /ADDRESS_HEADER/);
 });
 
 test('all addresses of one IPv6 network share a limit', () => {
@@ -85,20 +85,23 @@ test('a visitor sees a refusal, a switch and an automatic rollback', { timeout: 
   try {
     const { demo } = app;
     const find = async name => (await demo.state()).tasks.find(item => item.task === name);
-    assert.deepEqual((await demo.state()).tasks.map(item => item.checked), [120, 120, 120]);
+    const first = (await demo.state()).tasks;
+    assert.deepEqual([first[0].checked, first[0].status, first[2].checked], [120, 'Recommend', 120]);
+    // The gateway spares copies after a clear miss. If good answers follow, it starts the evidence again.
+    assert.ok(first[1].checked <= 120 && first[1].status !== 'Recommend', first[1].checked + ' checks, ' + first[1].status);
     assert.equal((await demo.act({ action: 'break' })).ok, false, 'nothing live can fail yet');
     assert.match((await demo.act({ action: 'promote', task: 'Refund records' })).error, /Not enough evidence/);
     for (const bad of [{ action: 'promote', task: 'constructor' }, { action: 'erase', task: 'Ticket routing' }, {}]) assert.equal((await demo.act(bad)).ok, false);
 
-    assert.equal((await demo.act({ action: 'force', task: 'Ticket routing' })).ok, true);
+    assert.equal((await demo.act({ action: 'promote', task: 'Ticket routing' })).ok, true);
     assert.equal((await find('Ticket routing')).route.share, 0.1);
-    const before = (await find('Ticket routing')).passed;
     assert.equal((await demo.act({ action: 'break' })).ok, true);
     while ((await find('Ticket routing')).route) { await demo.tick(); await later(50); }
     const { log, tasks, failed } = await demo.state(), item = tasks.find(row => row.task === 'Ticket routing');
     assert.deepEqual([log[0].action, log[0].by, failed], ['roll back', 'guard', 0]);
-    // Copies stop during the incident, so nothing from it enters the evidence.
-    assert.ok(item.passed >= before && item.checked - item.passed <= 5);
+    assert.deepEqual([item.checked, item.passed, item.status], [0, 0, 'More samples needed']);
+    assert.match(item.reason, /rollback.*new checks/i);
+    assert.match((await demo.act({ action: 'promote', task: item.task })).error, /new checks/i);
     assert.equal((await demo.act({ action: 'repair' })).ok, true);
     assert.equal((await demo.state()).incident, 0);
     assert.ok(demo.pairs().some(pair => pair.review && pair.judge.model === 'sample-judge'));

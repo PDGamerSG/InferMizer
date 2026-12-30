@@ -115,12 +115,13 @@
           </li>
           <li>
             <h3 class="step-title">Prove quality</h3>
-            <p>A task is ready only when it meets all four conditions. One critical failure blocks it, however high the pass rate.</p>
+            <p>A task is ready only when it meets all these conditions. One critical failure blocks it, however high the pass rate.</p>
             <ul class="conditions">
               <li>At least 40 checked answers</li>
               <li>No critical failures</li>
               <li>95% lower bound of 90% or more</li>
-              <li>Lower cost for the same work</li>
+              <li>Lower cost even with estimated retries</li>
+              <li>No hold for recent quality or an ending candidate</li>
             </ul>
           </li>
           <li>
@@ -246,6 +247,8 @@
     </div>
   </footer>
 
+  <script src="src/drift.js"></script>
+  <script src="src/retirements.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/policy.js"></script>
   <script src="src/sample.js"></script>

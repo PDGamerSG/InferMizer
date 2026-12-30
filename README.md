@@ -42,7 +42,7 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 1. Open a usage CSV in the workspace. The workloads with the most spend and no checks appear under "What to do next".
 2. Open one of them and choose **Set up the gateway for this task**. The setup page opens with the task and both models filled in.
 3. Collect copies of real requests. Grade written answers with the judge.
-4. Choose **Add checks** in the workspace and open the CSV from the judge. The checks join your usage and the spend stays as it is. Checks for a workload that already has some are not counted again, but a new critical failure always counts.
+4. Choose **Add checks** in the workspace and open the CSV from the judge. The checks join your usage and the spend stays as it is. Checks from other days add up. For a day that already has checks, the worse numbers stay. A critical failure always counts.
 5. When the workload is ready, start the switch with the last command on the setup page.
 
 ## Usage data
@@ -58,6 +58,6 @@ Checked counts are independent quality assessments of the candidate. Passed and 
 
 The workspace warns when a vendor stops one of your models or sends its requests to another one. The [list](src/retirements.js) covers OpenAI and Google. It is copied by hand from their pages, so check the linked page before you act on a date.
 
-The estimated `candidate_usd` usually assumes equal token counts. When you add checks with at least 20 compared requests, the workspace replaces it with the measured cost, which includes longer answers and reasoning. A file from a comparison of several models has one more column, `compared`, with their number.
+The estimated `candidate_usd` usually assumes equal token counts. When you add checks with at least 20 compared requests, the workspace replaces it with the measured cost, which includes longer answers and reasoning. A file from a comparison of several models has one more column, `compared`, with their number. A file from the judge can also have `version`, the version of the candidate that answered. Only the newest version counts.
 
 Savings count only if the candidate costs less, also after its failed share is answered again by the current model, has zero critical failures, at least 40 checks and evidence for a pass rate of 90% or higher. The evidence rule is a 95% confidence range that stays valid however often you look at the results. A workload is "below quality target" only when the whole range lies under the target. Otherwise it needs more samples. The [evaluation guide](evaluation/README.md) explains the rule. This is a screening rule. Biased or correlated samples can still mislead. Treat the estimate as potential savings on the recorded workload, before additional evaluation costs.

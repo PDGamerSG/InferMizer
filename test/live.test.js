@@ -58,6 +58,6 @@ test('the recorded run agrees with the current rule and tells the whole story', 
   // After a change to the rule, record again with: node hosted/record.js
   for (const { state } of frames) for (const item of state.tasks) {
     assert.equal(item.status, engine.verdict({ ...item, critical: 0 }));
-    assert.ok(Math.abs(item.bound - engine.lowerBound(item.passed, item.checked)) < 1e-3);
+    assert.ok(Math.abs(item.bound - engine.lowerBound(item.passed, item.checked, item.penalty)) < 1e-3);
   }
 });

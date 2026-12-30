@@ -68,8 +68,19 @@ function usdPrice(price, name) {
   need(/^[A-Z]{3}$/.test(currency), name + '.currency must be a code such as INR');
   need((currency === 'USD') === (price.usdPerUnit === undefined), name + '.usdPerUnit is needed for a currency other than USD, and only then');
   need(between(usdPerUnit, 1e-6, 1e4), name + '.usdPerUnit must be the value of one unit in USD');
-  need(until === undefined || (/^\d{4}-\d{2}-\d{2}$/.test(until) && Number.isFinite(Date.parse(until))), name + '.until must be a date such as 2026-12-31');
-  return { ...Object.fromEntries(Object.entries(amounts).map(([field, value]) => [field, typeof value === 'number' ? value * usdPerUnit : value])), ...(until && { until }) };
+  need(until === undefined || (/^\d{4}-\d{2}-\d{2}$/.test(until) && Number.isFinite(Date.parse(until)) && new Date(until).toISOString().slice(0, 10) === until), name + '.until must be a date such as 2026-12-31');
+  return { currency, usdPerUnit, ...Object.fromEntries(Object.entries(amounts).map(([field, value]) => [field, typeof value === 'number' ? value * usdPerUnit : value])), ...(until && { until }) };
+}
+
+// Keep the quote with the measurement, including terms that can change without changing the USD amount.
+function prices(models, current, candidate) {
+  if (!models) return;
+  return JSON.stringify([current, candidate].map(name => {
+    const price = models.get(name)?.price;
+    if (!price) return null;
+    const { input, output, cachedInput, attachment, currency, usdPerUnit, until } = price;
+    return [input, output, cachedInput, attachment, currency, usdPerUnit, until];
+  }));
 }
 
 /** Check a parsed config, fill in defaults and read each provider key from the environment. */
@@ -157,4 +168,4 @@ function load(file, env, options) {
   return configure(input, env, options);
 }
 
-module.exports = { configure, tokens, load, label };
+module.exports = { configure, tokens, load, label, prices };

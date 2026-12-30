@@ -8,16 +8,19 @@ const keep = 30, most = 2000; // Days of history, and the largest number of rows
  */
 const saving = (own, old) => own.priced >= 20 && old?.priced >= 20 ? Math.round(old.costMicros / old.priced * own.priced - own.costMicros) : null;
 
-/** What live answers really cost, for each task, requested model and model that answered. */
-function costs(saved = [], targets) {
+/**
+ * What live answers really cost, for each task, requested model and model that answered. `quote` names
+ * the prices behind a pair of models. The team storage reads the model versions from `targets`.
+ */
+function costs(saved = [], targets, quote = () => undefined) {
   const name = row => JSON.stringify([row.task, row.asked, row.served]);
-  const rows = new Map(saved.filter(row => row.targets === targets(row.asked, row.served)).map(row => [name(row), row]));
+  const rows = new Map(saved.filter(row => row.targets === targets(row.asked, row.served) && row.prices === quote(row.asked, row.served)).map(row => [name(row), row]));
 
   function add({ task, asked, served, costMicros, date }) {
     const key = name({ task, asked, served });
     if (!rows.has(key)) {
       if (rows.size >= most) rows.delete(rows.keys().next().value);
-      rows.set(key, { task, asked, served, targets: targets(asked, served), days: {} });
+      rows.set(key, { task, asked, served, targets: targets(asked, served), prices: quote(asked, served), days: {} });
     }
     const { days } = rows.get(key), day = days[date] ??= { requests: 0, priced: 0, costMicros: 0 };
     day.requests++;

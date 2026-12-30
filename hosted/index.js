@@ -32,13 +32,13 @@ function securityHeaders() {
   return url => Object.fromEntries(rules.filter(rule => rule.pattern.test(url)).flatMap(rule => rule.headers.map(({ key, value }) => [key.toLowerCase(), value])));
 }
 
-async function createServer({ origins = [], demo, addressHeader } = {}) {
+async function createServer({ origins = [], demo, addressHeader, now } = {}) {
   if (addressHeader && !headers.includes(addressHeader)) throw new Error('ADDRESS_HEADER must be one of ' + headers.join(', '));
   demo ??= await createDemo({ log: message => console.error(message) });
   const files = pages(), secure = securityHeaders();
   // All visitors of a site that forwards to this one arrive from few addresses. So each address may
   // send for many people, and the first forwarded address, which can be invented, gets a lower limit.
-  const pair = (most, address, person) => { const shared = limiter(most, address), own = limiter(Infinity, person); return req => own(req.headers['x-forwarded-for']?.split(',')[0].trim() || visitor(req)) && shared(visitor(req, addressHeader)); };
+  const pair = (most, address, person) => { const shared = limiter(most, address, now), own = limiter(Infinity, person, now); return req => own(req.headers['x-forwarded-for']?.split(',')[0].trim() || visitor(req)) && shared(visitor(req, addressHeader)); };
   const reads = pair(6000, 1500, 120), writes = pair(300, 100, 30);
   const json = (res, status, value) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }); res.end(JSON.stringify(value)); };
 

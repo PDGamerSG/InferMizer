@@ -551,6 +551,8 @@ test('evidence expires', async t => {
   time += 31 * 86400000;
   assert.equal((await g.admin('promote', route)).status, 409);
   await g.admin('evidence', { ...route, ...good });
+  assert.equal((await g.admin('promote', route)).status, 409, 'the same checks are still expired');
+  await g.admin('evidence', { ...route, ...good, checked: 101, passed: 101 });
   assert.equal((await g.admin('promote', route)).status, 200);
 });
 
@@ -564,7 +566,8 @@ test('only an operator can clear a critical failure', async t => {
   assert.equal((await g.admin('clear', route)).status, 400);
   assert.equal((await g.admin('clear', { ...route, reason: 'Prompt fixed' })).body.status, 'More samples needed');
   assert.equal((await g.admin('clear', { ...route, reason: 'Again' })).status, 404);
-  assert.equal((await g.admin('promote', { ...route, evidence: good })).status, 200);
+  assert.equal((await g.admin('promote', { ...route, evidence: good })).status, 409, 'clear also retired the good checks');
+  assert.equal((await g.admin('promote', { ...route, evidence: { ...good, checked: 101, passed: 101 } })).status, 200);
 });
 
 test('a critical failure ends an override even when the clock stands still or moves back', async t => {
@@ -682,7 +685,7 @@ test('after a complete switch, bad answers cause a rollback', async t => {
   assert.equal(g.provider.seen.length, before + 1);
   bad = true;
   for (let i = 0; i < 40 && await active(g); i++) { await (await g.chat()).text(); await g.settled(); }
-  assert.match((await lastEntry(g)).reason, /Answers got worse after the switch/);
+  assert.match((await lastEntry(g)).reason, /Answers got worse after the switch|below quality target/);
 });
 
 test('a failure of the old model after the switch says nothing about the new one', async t => {

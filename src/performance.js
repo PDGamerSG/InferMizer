@@ -32,13 +32,13 @@ const InferPerformance = (() => {
       groups.get(key).list.push(pair);
     }
     return [...groups.values()].map(({ list, ...names }) => {
-      const answered = list.filter(pair => !pair.current.error && !pair.candidate.error);
+      const answered = list.filter(pair => !pair.current.error && !pair.current.cut && !pair.candidate.error && !pair.candidate.cut);
       const timed = answered.filter(pair => known(pair.current.milliseconds) && known(pair.candidate.milliseconds));
       const priced = answered.filter(pair => known(pair.current.costMicros) && known(pair.candidate.costMicros));
       const side = name => {
         const times = timed.map(pair => pair[name].milliseconds);
         const cost = priced.reduce((sum, pair) => sum + pair[name].costMicros, 0);
-        return { failed: list.filter(pair => pair[name].error).length, p50: percentile(times, 0.5), p95: percentile(times, 0.95),
+        return { failed: list.filter(pair => pair[name].error || pair[name].cut).length, p50: percentile(times, 0.5), p95: percentile(times, 0.95),
           costPerThousand: priced.length ? cost / priced.length * 1000 : null };
       };
       const current = side('current'), candidate = side('candidate');

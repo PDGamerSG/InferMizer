@@ -1,6 +1,6 @@
 # Roadmap
 
-InferMizer proves, task by task, whether a cheaper model is good enough, and moves traffic only when the proof holds. This page lists what exists, what comes next and what is still unproven.
+InferMizer collects evidence, task by task, on whether a cheaper model is good enough, and holds a switch back until there is enough. An operator can override it with a reason. It is a prototype: reviews still find faults, and it must not approve a real switch by itself. This page lists what exists, what comes next and what is still unproven.
 
 ## Works today
 

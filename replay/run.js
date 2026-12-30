@@ -8,11 +8,8 @@ const { load, label } = require('../gateway/config');
 const { budget, journal } = require('../gateway/budget');
 const { start, prepare, highest } = require('../gateway/upstream');
 const { transcript } = require('../gateway/shadow');
-const { parsePairs } = require('../src/judge');
-const { tally } = require('../src/compare');
-const { failing } = require('../src/engine');
+const { parsePairs, assess } = require('../src/judge');
 const { summarize, difference } = require('../src/performance');
-const { decision } = require('../gateway/scorecards');
 const { read, formats, unsafe } = require('./traces');
 const { preflight } = require('./preflight');
 
@@ -173,7 +170,7 @@ async function run(out, jobs, cap, config, secrets) {
   } finally { fs.unlinkSync(out + '.lock'); }
 }
 
-function report(pairs, jobs, models, policy, print, copies = 'one') {
+function report(pairs, jobs, models, policy, print, copies = 'one', labels = []) {
   const groups = new Map(), comparisons = new Map();
   for (const { record: { task, model } } of jobs) {
     const key = JSON.stringify([task, model]);
@@ -181,41 +178,31 @@ function report(pairs, jobs, models, policy, print, copies = 'one') {
     groups.set(key, { task, model, list: [] });
     comparisons.set(task, (comparisons.get(task) ?? 0) + models.length);
   }
-  for (const pair of pairs) groups.get(JSON.stringify([pair.task, pair.currentModel])).list.push(pair);
+  const { currentPairs } = require('../src/judge');
+  for (const pair of currentPairs(pairs, undefined, print, labels)) groups.get(JSON.stringify([pair.task, pair.currentModel])).list.push(pair);
   let needsGrade = false;
   for (const { task, model, list } of groups.values()) {
     print(task + ' (recorded on ' + model + ')');
-    const limits = limitsFor(policy, comparisons.get(task));
+    const { decisions } = assess(list, labels, { limits: policy, planned: comparisons.get(task), copies });
     const ranked = models.map(({ name }) => {
       const items = list.filter(p => p.candidateModel === name);
-      const rows = tally(items, { copies }), sum = key => rows.reduce((n, row) => n + row[key], 0);
-      const checked = sum('checked'), passed = sum('passed'), ungraded = sum('unscored');
-      // Like the gateway, only known failures can prove a miss for one person.
-      const people = new Map();
-      for (const row of rows) {
-        const person = people.get(row.employee) ?? { checked: 0, passed: 0 };
-        person.checked += row.checked + row.unscored;
-        person.passed += row.passed + row.unscored;
-        people.set(row.employee, person);
-      }
-      const weak = failing([...people.values()], limits);
+      const item = decisions.find(row => row.candidate === name);
+      if (!item) return { approved: false, saving: null, repeated: 0, text: name + ' — No calls' };
+      const { passed, checked, pending, weak, status, repeated, savings } = item;
       const [stats] = summarize(items);
-      const cost = stats?.currentStats.costPerThousand ?? null, candidateCost = stats?.candidateStats.costPerThousand ?? null;
-      const median = difference(items.filter(p => !p.candidate.error).map(p => p.candidate.milliseconds).filter(Number.isFinite)).median;
-      const known = stats?.priced > 0 && stats.priced + stats.candidateStats.failed === items.length;
-      const status = !items.length ? 'No calls' : weak ? 'Below quality target for one person (' + weak.passed + ' of ' + weak.checked + ' at best)' :
-        !known ? 'Cost unknown' :
-        decision({ cost, candidateCost, pairs: checked + ungraded, passed, failed: checked - passed, critical: sum('critical') }, limits).status;
-      needsGrade ||= ungraded > 0;
-      const saving = known ? cost - candidateCost : null;
-      return { approved: status === 'Recommend', repeated: sum('repeated'), saving, text: name + ' — ' + passed + ' of ' + (checked + ungraded) + ' passed, ' + (checked - passed) + ' failed, ' + ungraded +
-        ' need a grade. ' + status + '. Per 1,000 requests ' + usd(candidateCost) + ' vs ' + usd(cost) + ' recorded, difference ' + usd(saving) +
-        '. Median ' + (median === null ? 'unknown' : median + ' ms') + '. Failed calls ' + (stats?.candidateStats.failed ?? 0) };
+      const median = difference(items.filter(p => !p.candidate.error && !p.candidate.cut).map(p => p.candidate.milliseconds).filter(Number.isFinite)).median;
+      const per = value => item.unknownCost || item.noGrades ? null : value * 1000 / items.length;
+      const saving = per(savings);
+      needsGrade ||= pending > 0;
+      const problem = item.reason === 'person' ? ' for one person (' + weak.passed + ' of ' + weak.checked + ' at best)' : '';
+      return { approved: status === 'Recommend', repeated, saving, text: name + ' — ' + passed + ' of ' + checked + ' passed, ' + (checked - passed - pending) + ' failed, ' + pending +
+        ' need a grade. ' + status + problem + '. ' + item.critical + ' critical. Per 1,000 requests ' + usd(per(item.candidateCost)) + ' vs ' + usd(per(item.cost)) + ' recorded, saving ' + usd(saving) +
+        '. Median ' + (median === null ? 'unknown' : median + ' ms') + '. Failed calls ' + stats.candidateStats.failed };
     });
     ranked.sort((a, b) => b.approved - a.approved || (b.saving ?? -Infinity) - (a.saving ?? -Infinity));
     ranked.forEach((row, i) => print((i + 1) + '. ' + row.text));
     const copied = Math.max(...ranked.map(row => row.repeated));
-    if (copied) print(copied + ' requests differ from another one only in numbers and do not count again. Use --count-copies if the number is the point of the task.');
+    if (copied) print(copied + ' near copies did not add independent checks. Failures still count against the person who received them. Use --count-copies if the number is the point of the task.');
   }
   if (needsGrade) print('Answers that need a grade differ from the recorded ones. Until a judge or a person decides, they count as not passed.');
 }
