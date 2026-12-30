@@ -4,7 +4,7 @@
 
 `decide` in [engine.js](engine.js) makes every decision: status, reason and the savings that count now. The page, the chart, the downloaded list, the report, the judge and the replay only show its answer. If you add a place that shows a result, call `decide` there. Do not compare a rate or a cost with a limit anywhere else.
 
-A workload is on hold, with no savings, when recent answers got worse. It is also on hold when the newest checks have so many failures that they would show a drop after a perfect start ("Review recent failures"). Otherwise a worse start could lift the hold. This often holds a good model by chance. [What the hold costs](../docs/benchmark.md#what-the-hold-costs) has the measurement.
+A workload is on hold, with no savings, when recent answers got worse. It is also on hold when the newest checks have so many failures that they would show a drop after a perfect start ("Review recent failures"). The aim is that a worse start cannot lift the hold. In rare cases an added failure still does. The rule often holds a good model by chance. [What the hold costs](../docs/benchmark.md#what-the-hold-costs) has the measurement.
 
 ## Versions
 

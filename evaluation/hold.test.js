@@ -2,16 +2,24 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { steady, noticed } = require('./hold');
+const { steady, falls, breaks, edge } = require('./hold');
 
-test('the hold because of recent failures depends on the number of checks a day', () => {
-  const [few, many] = [20, 100].map(perDay => steady(0.95, perDay, { runs: 200 }).held);
-  assert.ok(few > 0.08 && few < 0.22, few);
+const pick = (result, start) => result[Object.keys(result).find(name => name.startsWith(start))];
+
+test('the rule in use holds a good model often, and more often with many checks a day', () => {
+  const [few, many] = [20, 100].map(perDay => pick(steady(0.95, perDay, { runs: 150 }), 'A').looks);
+  assert.ok(few > 0.08 && few < 0.25, few);
   assert.ok(many > 0.35 && many < 0.65, many);
-  assert.ok(steady(0.99, 20, { runs: 200 }).held < 0.01);
 });
-test('it notices a fall, and often holds a model that did not fall', () => {
-  assert.ok(noticed(0.97, 0.85, 20, { runs: 200 }).now > 0.95);
-  const { now, fell } = noticed(0.95, 0.95, 20, { runs: 200 });
-  assert.ok(now > 0.5 && fell < 0.25, now + ' ' + fell);
+test('a count against the goal rarely holds a good model and notices a fall soon', () => {
+  assert.ok(pick(steady(0.95, 20, { runs: 150 }), 'D1').looks < 0.03);
+  const found = falls(0.95, 0.85, 20, { runs: 150 });
+  assert.ok(pick(found, 'D1').median <= 100 && pick(found, 'C3').median >= 100);
+});
+test('proof against the goal keeps its 5% over all looks', () => {
+  assert.ok(pick(edge(0.9, 1000, { runs: 150 }), 'C3') <= 0.05);
+});
+test('worse evidence never lifts a hold that only counts the newest checks', () => {
+  const found = breaks({ cases: 4000 });
+  for (const start of ['C1', 'C2', 'D1', 'D2']) { const { holds, ...ways } = pick(found, start); assert.ok(holds > 10); assert.deepEqual(Object.values(ways), [0, 0, 0], start); }
 });
