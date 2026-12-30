@@ -103,6 +103,8 @@ const InferPairs = (() => {
 
   /** Why a pair passed, failed or has no decision, in words. */
   function reason({ pair, result }) {
+    if (pair.candidate.cut) return 'The candidate answer was cut short. This counts as a failure.';
+    if (pair.current.cut) return 'The reference was cut short. This pair cannot support a pass.';
     const own = {
       person: () => 'A person ' + (result.outcome === 'pass' ? 'accepted' : 'rejected') + " the smaller model's answer." + (result.critical ? ' It is also marked as a critical failure.' : ''),
       'not graded': () => 'The judge could not grade this pair, so it counts as a failed check.' + (result.critical ? ' It is also marked as a critical failure.' : ''),

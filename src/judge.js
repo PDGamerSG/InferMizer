@@ -2,7 +2,8 @@
 // Everything here is pure. judge/run.js makes the calls and judge.html shows the results.
 const InferJudge = (() => {
   const inPage = typeof InferEngine !== 'undefined';
-  const { policy, failing } = inPage ? InferEngine : require('./engine');
+  const engine = inPage ? InferEngine : require('./engine');
+  const { policy, failing } = engine;
   const compare = inPage ? InferCompare : require('./compare');
   const { interval } = inPage ? InferDrift : require('./drift');
 
@@ -146,7 +147,7 @@ Reply with one JSON object and nothing else:
 
   // Failed calls, wrong tools, broken structure and exact matches need no judge.
   const bothEmpty = pair => compare.empty(pair.current) && compare.empty(pair.candidate);
-  const needsJudge = pair => !bothEmpty(pair) && compare.decide({ ...pair, review: undefined }).basis === 'no signal';
+  const needsJudge = pair => !pair.current.cut && !bothEmpty(pair) && compare.decide({ ...pair, review: undefined }).basis === 'no signal';
 
   // Check the saved definition once per version. Rebuild the decision from both orders
   // so an imported summary cannot override a missing criterion or pose as a label.
@@ -258,14 +259,25 @@ Reply with one JSON object and nothing else:
 
   // Old choices can be previewed against the original grades before a person
   // confirms them. Only a critical warning survives without confirmation.
-  function matchingLabels(pairs, labels, preview = false) {
+  function matchingLabels(pairs, labels, preview = false, tell = () => {}) {
     const ids = new Map(pairs.map(pair => [pair.id, pair]));
-    return labels.filter(label => {
+    const matches = labels.filter(label => {
       const pair = ids.get(label.id);
       if (!pair || (pair.judge?.rubric ?? rubric.id) !== (label.rubric ?? rubric.id)) return false;
       if (label.hash === undefined) return label.critical === true || (preview && !label.unconfirmed);
       return label.hash === answerHash(pair);
     });
+    const unique = new Map();
+    const rank = label => (label.critical ? 8 : 0) + ({ candidate: 0, same: 2, current: 4 })[label.choice] + Number(Boolean(label.hash));
+    let conflicts = 0;
+    for (const label of matches) {
+      const old = unique.get(label.id);
+      if (old && (old.choice !== label.choice || Boolean(old.critical) !== Boolean(label.critical))) conflicts++;
+      if (!old || rank(label) > rank(old)) unique.set(label.id, label);
+    }
+    if (conflicts) tell('Conflicting labels for the same answers. Kept the stricter choice, including every critical warning.');
+    if (matches.length < labels.length) tell('Ignored ' + (labels.length - matches.length) + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
+    return [...unique.values()];
   }
 
   // Neither the CSV nor the gateway can distinguish two versions of one task.
@@ -303,12 +315,22 @@ Reply with one JSON object and nothing else:
     return { reports, usable, status: usable ? 'See each rubric' : 'Do not use' };
   }
 
+  // Use the strictest labelled example in each family for both calibration
+  // and support. A rejected example outranks an accepted one.
+  function examples(pairs, byId, options) {
+    return compare.independent(pairs, options?.copies, pair => {
+      const label = byId.get(pair.id);
+      return (label?.critical ? 8 : label && !accepted(label) ? 4 : label ? 2 : 0)
+        + Number(compare.decide(pair, options).outcome === 'fail');
+    });
+  }
+
   function auditOne(pairs, byId, options) {
     const limits = { ...defaults, ...options };
     const graded = pairs.filter(pair => pair.judge?.orders && pair.review && !bothEmpty(pair));
     const failed = pairs.filter(pair => pair.judge?.error).length, attempts = graded.length + failed;
     const order = orderEffect(graded, limits.tolerance), length = lengthEffect(graded);
-    const people = calibrate(graded, byId, limits.tolerance);
+    const people = calibrate(examples(graded, byId, options), byId, limits.tolerance);
     const models = [...new Set(pairs.flatMap(pair => pair.judge ? [pair.judge.model] : []))];
     const judged = [...new Set(pairs.filter(pair => pair.judge).flatMap(pair => [pair.currentModel, pair.candidateModel]))];
     const same = judged.filter(model => models.includes(model));
@@ -317,7 +339,7 @@ Reply with one JSON object and nothing else:
     const checks = [];
     const add = (name, state, text) => checks.push({ name, state, text });
 
-    if (people.labels < limits.labels || !people.judgePass) add('Agreement with a person', 'unknown', people.labels + ' of ' + limits.labels + ' pairs labelled by a person.');
+    if (people.labels < limits.labels || !people.judgePass) add('Agreement with a person', 'unknown', people.labels + ' of ' + limits.labels + ' independent pairs labelled by a person.');
     else add('Agreement with a person', people.falsePassRate > limits.falsePass ? 'bad' : people.falsePassHigh > limits.falsePass ? 'warn' : 'good',
       'A person rejected ' + people.falsePass + ' of ' + people.judgePass + ' answers that the judge accepted. The true share could be up to ' + pct(people.falsePassHigh) + '.');
 
@@ -354,7 +376,7 @@ Reply with one JSON object and nothing else:
     const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label]));
     return pairs.map(pair => {
       const label = byId.get(pair.id);
-      return label ? { ...pair, review: { ...pair.review, decision: accepted(label) ? 'pass' : 'fail', critical: label.critical === true } } : pair;
+      return label ? { ...pair, review: { ...pair.review, decision: accepted(label) ? 'pass' : 'fail', critical: pair.review?.critical === true || label.critical === true } } : pair;
     });
   }
 
@@ -379,11 +401,8 @@ Reply with one JSON object and nothing else:
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
   function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold, copies } = {}) {
     const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map();
-    const asked = new Set();
-    for (const pair of consistent(pairs)) {
-      const key = workload(pair), request = pair.messages?.length ? key + compare.requestKey(pair.messages, copies) : '';
-      if (request && asked.has(request) && !byId.has(pair.id)) continue; // A near copy proves nothing new.
-      asked.add(request);
+    for (const pair of examples(consistent(pairs), byId, { copies, tolerance })) {
+      const key = workload(pair);
       if (!tasks.has(key)) tasks.set(key, { task: pair.task, current: pair.currentModel, candidate: pair.candidateModel, judged: 0,
         pass: { size: 0, passed: 0, labels: 0 }, fail: { size: 0, passed: 0, labels: 0 }, rules: { size: 0, passed: 0, labels: 0 } });
       const item = tasks.get(key), label = byId.get(pair.id);
@@ -398,7 +417,7 @@ Reply with one JSON object and nothing else:
     }
     return [...tasks.values()].map(({ pass, fail, rules, ...item }) => {
       const { low } = stratifiedLower([pass, fail, rules]);
-      return { ...item, low, proven: !item.judged || low >= threshold };
+      return { ...item, low, proven: !item.judged || engine.supports(low, threshold) };
     });
   }
 
@@ -415,14 +434,14 @@ Reply with one JSON object and nothing else:
       const usable = new Set(reports.filter(r => r.usable).flatMap(r => r.tasks));
       const critical = new Set(matchingLabels(pairs, labels).filter(label => label.critical).map(label => label.id));
       // A confirmed failure stands on its own, even with too few labels or mixed rubrics.
-      pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical.has(pair.id)
+      pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical.has(pair.id) || pair.review?.critical
         ? [{ ...pair, judge: undefined, review: { decision: 'fail', critical: true } }] : []);
     }
     const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
     // Easy answers match word for word, and hard ones need a judge. If only the labelled part of the
     // hard ones counts, the same part of the easy ones may count, or the easy ones hide the hard ones.
-    const labelled = new Set(matchingLabels(pairs, labels, true).map(label => label.id)), judged = new Map();
-    for (const pair of pairs) if (pair.judge?.orders) {
+    const labelled = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), judged = new Map();
+    for (const pair of examples(pairs, labelled, options)) if (pair.judge?.orders) {
       const total = judged.get(workload(pair)) ?? { all: 0, known: 0 };
       total.all++;
       if (labelled.has(pair.id)) total.known++;
@@ -444,33 +463,27 @@ Reply with one JSON object and nothing else:
     return ((value ^ value >>> 16) >>> 0) / 2 ** 32;
   }
 
-  // Count all alternatives before choosing one. Version names are opaque, so
-  // use the latest observation, breaking same-day ties by input order.
-  function currentPairs(all, candidate, tell = () => {}) {
-    const latest = new Map(), trials = new Map();
+  // Keep the answers exactly as the person read them. A missing version
+  // affects scoring, never the hash. An old critical warning still applies.
+  function currentPairs(all, candidate, tell = () => {}, labels = []) {
+    const state = engine.versions(all), trials = new Map();
+    const critical = new Set(matchingLabels(all, labels).filter(label => label.critical).map(label => label.id));
     const key = pair => JSON.stringify([pair.task, pair.currentModel]);
     for (const pair of all) {
-      const { candidateModel: name, date } = pair;
-      if (pair.candidate.version && date >= (latest.get(name)?.date ?? '')) latest.set(name, pair);
       const trial = trials.get(key(pair)) ?? { names: new Set(), compared: 1 };
-      trial.names.add(name);
+      trial.names.add(pair.candidateModel);
       trial.compared = Math.max(trial.compared, pair.compared ?? 1, trial.names.size);
       trials.set(key(pair), trial);
     }
     let excluded = 0, unknown = 0;
     const pairs = [];
-    for (let pair of all) {
-      const name = pair.candidateModel;
-      if (candidate && candidate !== name) continue;
-      const version = latest.get(name)?.candidate.version;
-      if (version && pair.candidate.version && pair.candidate.version !== version) { excluded++; continue; }
-      // Do not select only the successful calls when errors have no version.
-      if (version && !pair.candidate.version && !pair.candidate.error) {
-        unknown++;
-        pair = { ...pair, candidate: { ...pair.candidate, error: 'Missing candidate version' } };
-      }
+    for (const pair of all) {
+      if (candidate && candidate !== pair.candidateModel) continue;
+      const version = state(pair);
+      if (version === 'older' && !critical.has(pair.id) && !pair.review?.critical) { excluded++; continue; }
+      if (version === 'unknown') unknown++;
       const { compared } = trials.get(key(pair));
-      pairs.push(compared > 1 ? { ...pair, compared } : pair);
+      pairs.push({ ...pair, ...(compared > 1 && { compared }), ...(version === 'unknown' && { unknownVersion: true }) });
     }
     if (excluded) tell('Left out ' + excluded + ' answers from older candidate versions.');
     if (unknown) tell('Counted ' + unknown + ' answers without a candidate version as failed checks.');
@@ -478,10 +491,17 @@ Reply with one JSON object and nothing else:
   }
 
   function exportRows(pairs, labels, options) {
-    pairs = currentPairs(pairs);
+    pairs = currentPairs(pairs, undefined, options?.tell, labels);
     const verified = matchingLabels(pairs, labels);
     const ready = trusted(pairs, verified, { ...options, forExport: true });
     const rows = usageRows(ready, options);
+    // A file full of repeated labels can look complete. Show the independent
+    // labelled checks alone if too few remain even to reach the minimum.
+    if (!rows.length && verified.length >= defaults.labels) {
+      const labelled = new Map(verified.map(label => [label.id, label]));
+      const few = examples(pairs.filter(pair => labelled.has(pair.id)), labelled, options);
+      if (few.length < defaults.labels) return usageRows(applyLabels(few, verified), options);
+    }
     // A provisional result can still show a clear rejection. Give every old
     // choice the benefit of the doubt, but never use it to qualify a task.
     if (!labels.some(label => !label.hash && !label.critical && !label.unconfirmed)) return rows;
@@ -502,22 +522,24 @@ Reply with one JSON object and nothing else:
       if (!amounts.every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('Pair ' + pair.id + ' has no cost');
       const key = JSON.stringify([pair.date, pair.employee, pair.team, pair.task, pair.currentModel, pair.candidateModel]);
       const total = costs.get(key) || { requests: 0, cost: 0, candidateCost: 0 };
+      if (pair.candidate.version && (!total.version || pair.candidate.version < total.version)) total.version = pair.candidate.version;
       if (pair.compared > 1) total.compared = Math.max(total.compared ?? 1, pair.compared);
       total.requests++;
       total.cost += amounts[0];
       total.candidateCost += amounts[1];
       costs.set(key, total);
     }
-    return compare.tally(pairs, options).map(row => ({ ...row,
+    const counted = (row, pair) => (row.hashes ??= []).push(answerHash(pair));
+    return compare.tally(pairs, { ...options, counted }).map(row => ({ ...row,
       ...costs.get(JSON.stringify([row.date, row.employee, row.team, row.task, row.current, row.candidate])) }));
   }
 
   function csv(rows, header) {
     const cell = value => /[",]/.test(value) ? '"' + String(value).replaceAll('"', '""') + '"' : value;
     const usd = micros => Math.floor(micros / 1e6) + '.' + String(micros % 1e6).padStart(6, '0');
-    const several = rows.some(row => row.compared > 1);
-    return [several ? header + ',compared' : header, ...rows.map(row => [row.date, cell(row.employee), cell(row.team), cell(row.task), cell(row.current), cell(row.candidate),
-      row.requests, usd(row.cost), usd(row.candidateCost), row.checked, row.passed, row.critical, ...(several ? [row.compared ?? 1] : [])].join(','))].join('\n') + '\n';
+    const versioned = rows.some(row => row.version), several = versioned || rows.some(row => row.compared > 1);
+    return [header + (several ? ',compared' : '') + (versioned ? ',version' : ''), ...rows.map(row => [row.date, cell(row.employee), cell(row.team), cell(row.task), cell(row.current), cell(row.candidate),
+      row.requests, usd(row.cost), usd(row.candidateCost), row.checked, row.passed, row.critical, ...(several ? [row.compared ?? 1] : []), ...(versioned ? [cell(row.version ?? '')] : [])].join(','))].join('\n') + '\n';
   }
 
   // Reads JSON lines. Errors name the line but never repeat its text, which can be private.

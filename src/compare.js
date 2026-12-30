@@ -97,7 +97,8 @@ const InferCompare = (() => {
     const { current = {}, candidate = {}, review } = pair;
     const critical = review?.critical === true;
     const result = (outcome, basis) => ({ outcome: critical ? 'fail' : outcome, basis, critical });
-    if (candidate.error) return result('fail', 'call failed');
+    if (candidate.cut || candidate.error || pair.unknownVersion) return result('fail', 'call failed');
+    if (current.cut) return result('unscored', 'no signal');
     const tools = toolDifference(current, candidate);
     if (tools && !['different arguments', 'different wording'].includes(tools)) return result('fail', 'tool choice');
     if (empty(candidate) && empty(current)) return result('unscored', 'no signal');
@@ -122,27 +123,39 @@ const InferCompare = (() => {
     return result('unscored', 'no signal');
   }
 
-  /**
-   * Count outcomes per day, person, task and model pair. Unscored pairs are reported but
-   * never counted as checked, so they cannot raise or lower the measured quality. Near
-   * copies of a request count once per task, see `requestKey`. A critical failure always counts.
-   */
-  function tally(pairs, options) {
-    const groups = new Map(), asked = new Set();
+  // Choose once per task and model pair, independently of file order. Resolve
+  // ties by date and id. The caller sets the priority for labels or quality.
+  function independent(pairs, copies, priority) {
+    const groups = new Map();
+    for (const pair of pairs) {
+      const key = pair.messages?.length
+        ? JSON.stringify([pair.task, pair.currentModel, pair.candidateModel, requestKey(pair.messages, copies)]) : pair;
+      const old = groups.get(key);
+      const rank = priority(pair), order = JSON.stringify([pair.date, pair.id, pair.employee, pair.messages]);
+      if (!old || rank > old.rank || rank === old.rank && order < old.order) groups.set(key, { pair, rank, order });
+    }
+    return [...groups.values()].map(group => group.pair);
+  }
+
+  // One ordinary check per request. A failure wins over a pass. Critical
+  // failures are separate, and never compete with one another for a slot.
+  function tally(pairs, options = {}) {
+    const groups = new Map(), scores = new Map();
+    for (const pair of pairs) scores.set(pair, decide(pair, options));
+    const ordinary = pairs.filter(pair => !scores.get(pair).critical && !pair.unresolved);
+    const selected = new Set(independent(ordinary, options.copies, pair =>
+      ({ fail: 2, unscored: 1, pass: 0 })[scores.get(pair).outcome]));
     for (const pair of pairs) {
       const { date, employee, team, task, currentModel, candidateModel } = pair;
       const key = JSON.stringify([date, employee, team, task, currentModel, candidateModel]);
       if (!groups.has(key)) groups.set(key, { date, employee, team, task, current: currentModel,
         candidate: candidateModel, checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0, reasons: {} });
       const group = groups.get(key);
-      const { outcome, basis, critical } = decide(pair, options);
-      // `unresolved` marks a pair that must not count yet, whatever a rule or a judge says.
-      if (outcome === 'unscored' || (pair.unresolved && !critical)) { group.unscored++; continue; }
-      if (pair.messages?.length) {
-        const request = JSON.stringify([task, currentModel, candidateModel, requestKey(pair.messages, options?.copies)]);
-        if (asked.has(request) && !critical) { group.repeated++; continue; }
-        asked.add(request);
-      }
+      const { outcome, basis, critical } = scores.get(pair);
+      if (pair.unresolved && !critical) { group.unscored++; continue; }
+      if (!critical && !selected.has(pair)) { group.repeated++; continue; }
+      if (outcome === 'unscored') { group.unscored++; continue; }
+      options.counted?.(group, pair);
       group.checked++;
       if (outcome === 'pass') group.passed++;
       else group.reasons[basis] = (group.reasons[basis] || 0) + 1;
@@ -151,18 +164,12 @@ const InferCompare = (() => {
     return [...groups.values()];
   }
 
-  /**
-   * Requests with the same key count as one unit of evidence. Spaces, capitals and numbers do not
-   * make a request new: a ticket text with another ID or date tends to pass or fail like the first
-   * one, and the rule needs units that pass or fail on their own. Only the first of a group counts.
-   * It is chosen before anybody knows its result. `copies: 'each'` is for tasks where the number is
-   * the point, such as a conversion of amounts.
-   */
+  // Numbers distinguish requests only when the caller chose that rule in advance.
   function requestKey(messages, copies = 'one') {
     const text = JSON.stringify(messages).toLowerCase().replace(/(\\[nrt]|\s)+/g, ' ');
     return copies === 'each' ? text : text.replace(/\d+([.,:/-]\d+)*/g, '0');
   }
 
-  return { requestKey, empty, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
+  return { requestKey, independent, empty, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferCompare;

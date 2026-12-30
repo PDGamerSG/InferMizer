@@ -9,7 +9,7 @@
     'Use with care': ['Use with care', 'The judge is usable, but read the points marked below.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
     Checked: ['The judge agrees with you', 'Check it again when the judge, the tasks or the models change.'] };
-  let pairs = InferJudgeSample.pairs(), labels = [], queue = [], shown;
+  let original = InferJudgeSample.pairs(), pairs = original, labels = [], queue = [], shown;
 
   // A fixed but arbitrary order. It makes the labelled pairs a fair sample and hides which side is which.
   function hash(text) {
@@ -57,7 +57,7 @@
     $('advice').hidden = Boolean(visible.length);
     $('checks').replaceChildren(...visible.map(({ id, tasks, status, checks, usable }) => make('section', {},
       make('h3', {}, (id || tasks.join(', ')) + ' — ' + advice[status][0]),
-      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + ' except for confirmed critical failures.')),
+      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + ' except for critical failures.')),
       make('dl', { class: 'panel soft checks' }, ...checks.map(({ name, state, text: detail }) => make('div', {}, make('dt', {}, name),
         make('dd', {}, make('span', { class: 'badge ' + states[state][0] }, states[state][1])), make('dd', {}, detail)))))));
 
@@ -121,14 +121,14 @@
       make('td', {}, t.critical), make('td', {}, percent(InferEngine.lowerBound(t.passed, t.checked), 1)),
       make('td', {}, counts.get(task) < need ? 'Needs ' + plural(need - counts.get(task), 'more label') : percent(Math.min(...support.filter(item => item.task === task).map(item => item.low)), 1)))));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
-      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for confirmed critical failures. Check each rubric above.' : '';
+      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for critical failures. Check each rubric above.' : '';
     const legacy = labels.filter(label => !label.hash).length;
     $('legacy').hidden = !legacy;
     $('legacy').textContent = legacy ? legacy + ' old labels have no answer hash. These results are a preview. Confirm only if you opened the original answers you read. Otherwise open the grades alone and label them again.' : '';
     $('saveLabels').textContent = legacy ? 'Confirm original answers and download labels' : 'Download labels';
     $('saveUsage').textContent = legacy ? 'Confirm original answers and download usage CSV' : 'Download usage CSV';
     $('saveLabels').disabled = !labels.length;
-    $('saveUsage').disabled = !pairs.length || (!report.usable && !labels.some(label => label.critical));
+    $('saveUsage').disabled = !pairs.length || (!report.usable && !labels.some(label => label.critical) && !pairs.some(pair => pair.review?.critical));
   }
 
   function save(name, content) {
@@ -150,31 +150,32 @@
   $('undo').addEventListener('click', () => {
     const pair = pairs.find(({ id }) => id === labels.at(-1).id);
     labels.pop();
-    if (pair?.judge?.orders) queue.unshift(pair);
+    pairs = InferJudge.currentPairs(original, undefined, undefined, labels);
+    if (pair?.judge?.orders && pairs.some(p => p.id === pair.id)) queue.unshift(pair);
     render();
   });
   $('files').addEventListener('change', async event => {
     const files = [...event.target.files];
     event.target.value = '';
     try {
-      let nextPairs = pairs, nextLabels = labels;
+      const notes = [], incoming = [], answers = [];
       for (const file of files) {
         if (file.size > 64 * 1024 * 1024) throw new Error('The file is larger than 64 MB');
         const content = await file.text();
-        // A label has a choice. An answer pair does not.
-        if (/^\s*\{[^\n]*"choice"\s*:/.test(content) && !/^[^\n]*"currentModel"/.test(content)) nextLabels = InferJudge.parseLabels(content, { preview: true });
-        else { nextPairs = InferJudge.parsePairs(content); if (files.length === 1) nextLabels = []; }
+        if (/^\s*\{[^\n]*"choice"\s*:/.test(content) && !/^[^\n]*"currentModel"/.test(content)) {
+          incoming.push(...InferJudge.parseLabels(content, { preview: true }));
+        } else answers.push(content);
       }
-      const notes = [];
-      nextPairs = InferJudge.currentPairs(nextPairs, undefined, note => notes.push(note));
-      await InferJudge.verifyGrades(nextPairs);
-      const count = nextLabels.length;
-      nextLabels = InferJudge.matchingLabels(nextPairs, nextLabels, true);
-      if (nextLabels.some(label => !label.hash)) notes.push('Old labels are a preview. Confirm the original answers before downloading.');
-      if (nextLabels.length < count) notes.push('Ignored ' + (count - nextLabels.length) + ' labels with a different id, rubric, request or answer. Label changed pairs again.');
-      InferJudge.audit(nextPairs, nextLabels);
+      const next = answers.length ? InferJudge.parsePairs(answers.join('\n')) : original;
+      if (answers.length) await InferJudge.verifyGrades(next);
+      const tell = note => notes.push(note);
+      const nextLabels = InferJudge.matchingLabels(next, answers.length ? incoming : labels.concat(incoming), true, tell);
+      const nextPairs = InferJudge.currentPairs(next, undefined, tell, nextLabels);
+      const kept = InferJudge.matchingLabels(nextPairs, nextLabels, true);
+      if (kept.some(label => !label.hash)) notes.push('Old labels are a preview. Confirm the original answers before downloading.');
+      InferJudge.audit(nextPairs, kept);
       InferCompare.tally(nextPairs);
-      [pairs, labels] = [nextPairs, nextLabels];
+      [original, pairs, labels] = [next, nextPairs, kept];
       $('source').textContent = 'Opened ' + plural(pairs.length, 'pair') + ' and ' + plural(labels.length, 'label') + '. ' + notes.join(' ');
       reset();
     } catch (error) { $('source').textContent = 'Could not open the file. ' + error.message + '. Your current data is unchanged.'; }
