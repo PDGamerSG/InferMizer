@@ -87,7 +87,8 @@ test('a visitor sees a refusal, a switch and an automatic rollback', { timeout: 
     const find = async name => (await demo.state()).tasks.find(item => item.task === name);
     const first = (await demo.state()).tasks;
     assert.deepEqual([first[0].checked, first[0].status, first[2].checked], [120, 'Recommend', 120]);
-    assert.ok(first[1].checked >= 40 && first[1].checked <= 120, 'the gateway spares copies after a clear miss');
+    // The gateway spares copies after a clear miss. If good answers follow, it starts the evidence again.
+    assert.ok(first[1].checked <= 120 && first[1].status !== 'Recommend', first[1].checked + ' checks, ' + first[1].status);
     assert.equal((await demo.act({ action: 'break' })).ok, false, 'nothing live can fail yet');
     assert.match((await demo.act({ action: 'promote', task: 'Refund records' })).error, /Not enough evidence/);
     for (const bad of [{ action: 'promote', task: 'constructor' }, { action: 'erase', task: 'Ticket routing' }, {}]) assert.equal((await demo.act(bad)).ok, false);
