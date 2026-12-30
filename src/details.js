@@ -1,7 +1,7 @@
 // The panel for one workload: verdict, evidence, figures, next step, report and plan.
 const InferDetails = (() => {
   const { make, usd, slug } = InferUI;
-  const { verdict, advice, explainDrift } = InferWorkloads;
+  const { verdict, advice, setupLink, explainDrift } = InferWorkloads;
 
   function save(name, text, type) {
     const link = make('a', { download: name, href: URL.createObjectURL(new Blob([text], { type })) });
@@ -28,6 +28,18 @@ const InferDetails = (() => {
         make('button', { class: 'button', type: 'button', onclick: () => save(name, text(), 'text/markdown') }, 'Download report')), status);
   }
 
+  // The way from advice to the tool that does it.
+  function route(entry) {
+    const href = setupLink(entry);
+    if (!href) return [];
+    const link = make('p', {}, make('a', { class: 'button', href }, 'Set up the gateway for this task'));
+    if (entry.proof.stage === 'Ready') return [link, make('p', { class: 'note' }, 'The gateway moves the task in steps and takes it back if it fails.')];
+    return [link, make('ol', { class: 'route' },
+      make('li', {}, 'The gateway sends copies of real requests to ' + entry.item.candidate + '. Users still get the answer from ' + entry.item.current + '.'),
+      make('li', {}, 'A ', make('a', { href: 'judge.html' }, 'judge that you check'), ' grades written answers. Fixed answers need no judge.'),
+      make('li', {}, 'Save the result as a CSV file and open it here with “Add checks”.'))];
+  }
+
   const head = (title, onclose) => make('header', { class: 'panel-head' },
     make('h2', { class: 'heading', id: 'detailsTitle', tabindex: -1 }, title),
     make('button', { class: 'button close', type: 'button', onclick: onclose }, 'Close'));
@@ -52,7 +64,7 @@ const InferDetails = (() => {
         figure('Cost now', usd(item.cost)),
         figure('Cost after', usd(item.candidateCost)),
         figure('Saving', usd(item.savings), item.savings ? '' : 'Counted only when ready')),
-      make('div', { class: 'panel-body' }, part('Next step', make('p', {}, advice(entry, limits))),
+      make('div', { class: 'panel-body' }, part('Next step', make('p', {}, advice(entry, limits)), ...route(entry)),
         part('Quality over time', make('p', {}, explainDrift(change))), report(item, rows, options)),
       ...(plan ? [make('div', { class: 'panel-body plan' }, plan)] : [])];
   }
