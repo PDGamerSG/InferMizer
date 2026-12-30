@@ -22,9 +22,9 @@ const attachments = messages => messages.reduce((sum, message) => sum +
  * complete, a small sample goes the other way, to the old model. The queue and the number of
  * workers are fixed. When the queue is full, the copy is dropped.
  */
-function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random = Math.random, now = () => new Date() }) {
+function shadow({ settings, recheck = 0, hopeless = () => false, models, timeout, budget, onPair, random = Math.random, now = () => new Date() }) {
   const queue = [], stop = new AbortController(), idle = [];
-  const counts = { sampled: 0, completed: 0, failed: 0, dropped: 0, overBudget: 0, tooLarge: 0, unpriced: 0, setupErrors: 0 };
+  const counts = { sampled: 0, completed: 0, failed: 0, dropped: 0, overBudget: 0, tooLarge: 0, unpriced: 0, spared: 0, setupErrors: 0 };
   let running = 0, problem;
 
   // One choice per request only: a second choice has no partner to compare with.
@@ -38,6 +38,8 @@ function shadow({ settings, recheck = 0, models, timeout, budget, onPair, random
     const size = JSON.stringify(request).length;
     if (size > largest || JSON.stringify(answer).length > largest) { counts.tooLarge++; return; }
     for (const candidate of served ? [served] : settings.candidates[model]) {
+      // Its share of the daily cap goes to the others. One copy in twenty still shows a better version.
+      if (!served && hopeless(tags.task, model, candidate) && random() >= 0.05) { counts.spared++; continue; }
       if (queue.length >= settings.queue || stop.signal.aborted) { counts.dropped++; continue; }
       queue.push({ tags, request, model, candidate, answer, back: Boolean(served) });
     }

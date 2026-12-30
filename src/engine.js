@@ -15,8 +15,7 @@ const InferEngine = (() => {
    * all looks together, so a team can read it after every check. An ordinary interval cannot:
    * it is wrong more often the more often somebody looks. (Beta-binomial confidence sequence
    * with a Beta(19, 1) weight, which is narrowest near a pass rate of 95%.)
-   * Whoever tests several candidates for one task has several chances of a wrong approval, so
-   * each candidate gets an equal part of the 5%.
+   * Several candidates for one task share the 5%, see `standing`.
    */
   function sequence(passed, total, alpha = 0.05) {
     if (!total) return { low: 0, high: 1 };
@@ -35,7 +34,30 @@ const InferEngine = (() => {
     return { low: passed ? end(0) : 0, high: failed ? end(1) : 1 };
   }
 
-  const lowerBound = (passed, total, compared = 1) => sequence(passed, total, 0.05 / compared).low;
+  const lowerBound = (passed, total, penalty = 1) => sequence(passed, total, 0.05 / penalty).low;
+
+  /**
+   * How much stronger the evidence for one candidate must be, so that the chance of any wrong
+   * approval for a task stays under 5%, however many candidates come, and whenever they come.
+   * `since` is the day of the first check of a candidate. Those of the first day were chosen
+   * together and share the first part of the 5% equally. Each later day gets a part of the rest.
+   *
+   * The first part costs less than 5%. The weight Beta(19, 1) lies above the target t only by
+   * 1 - t^19. An approval needs a measured rate above t, where every rate below t explains the
+   * results worse than t itself. So the part below t adds at most t^19 to the evidence, and
+   * "evidence of 20" is really at least (20 - t^19) / (1 - t^19) from the part above t. That part
+   * grows on average for no true rate up to t, so Ville's inequality bounds its error by the inverse.
+   */
+  function standing(tested, candidate, threshold = policy.threshold) {
+    const days = [...new Set(tested.map(item => item.since))].sort(), own = tested.find(item => item.candidate === candidate);
+    const place = own ? days.indexOf(own.since) + 1 : days.length + 1;
+    const size = tested.filter(item => item.since === own?.since).length || 1;
+    const compared = tested.length + (own ? 0 : 1);
+    if (place <= 1) return { compared, place: 1, penalty: size };
+    const below = threshold ** 19, rest = 0.05 - (1 - below) / (20 - below);
+    const share = rest / ((place - 1) * place) / size; // 1/2 + 1/6 + 1/12 + ... is 1.
+    return { compared, place, penalty: ((1 - below) / share + below) / 20 };
+  }
 
   // What it costs to answer the failed share of all requests again with the current model.
   const redoCost = row => row.checked ? Math.round(row.cost * (row.checked - row.passed) / row.checked) : 0;
@@ -47,7 +69,7 @@ const InferEngine = (() => {
     if (row.critical) return 'Critical failure';
     if (savesNothing(row, limits)) return 'No savings';
     if (row.checked < limits.minimum) return 'More samples needed';
-    const { low, high } = sequence(row.passed, row.checked, (limits.alpha ?? 0.05) / (row.compared ?? 1));
+    const { low, high } = sequence(row.passed, row.checked, (limits.alpha ?? 0.05) / (row.penalty ?? row.compared ?? 1));
     if (low >= limits.threshold) return 'Recommend';
     // Only a range that lies completely under the target shows a miss. Otherwise it is still open.
     return high < limits.threshold ? 'Below quality target' : 'More samples needed';
@@ -90,10 +112,11 @@ const InferEngine = (() => {
     const tested = new Map(), place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
     for (const row of rows) {
       if (!row.checked) continue;
-      if (!tested.has(place(row))) tested.set(place(row), { names: new Set(), stated: 1 });
-      const found = tested.get(place(row));
-      found.names.add(row.candidate);
-      found.stated = Math.max(found.stated, row.compared ?? 1);
+      if (!tested.has(place(row))) tested.set(place(row), new Map());
+      const found = tested.get(place(row)), known = found.get(row.candidate) ?? { candidate: row.candidate, since: row.date, stated: 1 };
+      if (row.date < known.since) known.since = row.date;
+      known.stated = Math.max(known.stated, row.compared ?? 1);
+      found.set(row.candidate, known);
     }
     const quality = new Map();
     for (const row of rows) {
@@ -112,9 +135,13 @@ const InferEngine = (() => {
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
       Object.assign(item, quality.get(item.key));
-      const others = tested.get(place(item));
-      item.compared = others ? Math.max(others.names.size, others.stated) : 1;
-      item.bound = lowerBound(item.passed, item.checked, item.compared);
+      const all = [...(tested.get(place(item))?.values() ?? [])];
+      Object.assign(item, standing(all, item.candidate, limits.threshold));
+      // A file can state that more candidates were compared than it holds.
+      const stated = Math.max(1, ...all.map(other => other.stated));
+      item.compared = Math.max(item.compared, stated);
+      item.penalty = Math.max(item.penalty, stated);
+      item.bound = lowerBound(item.passed, item.checked, item.penalty);
       item.status = verdict(item, limits);
       item.savings = item.status === 'Recommend' ? item.cost - item.candidateCost : 0;
       const person = accumulate(people, item.employee, {
@@ -142,6 +169,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, policy, sequence, lowerBound, redoCost, savesNothing, failing, verdict };
+  return { analyze, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

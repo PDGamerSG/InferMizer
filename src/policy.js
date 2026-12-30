@@ -16,11 +16,11 @@ const InferPolicy = (() => {
    * is already sufficient, and null when no realistic amount would be: the measured rate
    * is at or below the target, or the total would exceed 100,000 checks.
    */
-  function checksNeeded({ passed, checked, compared }, limits) {
+  function checksNeeded({ passed, checked, compared, penalty = compared }, limits) {
     const { minimum, threshold } = check(limits);
     if (!checked) return null;
     const rate = passed / checked;
-    const clears = total => engine.lowerBound(rate * total, total, compared) >= threshold;
+    const clears = total => engine.lowerBound(rate * total, total, penalty) >= threshold;
     if (checked >= minimum && clears(checked)) return 0;
     if (rate <= threshold || !clears(LIMIT)) return null;
     let low = Math.max(checked, minimum), high = LIMIT;
@@ -40,7 +40,7 @@ const InferPolicy = (() => {
       : needed > 0 ? 'Promising'
       : status === 'More samples needed' && !row.checked ? 'Not tested' : 'Not ready';
     return { status, stage, needed, rate: row.checked ? row.passed / row.checked : null,
-      bound: engine.lowerBound(row.passed, row.checked, row.compared) };
+      bound: engine.lowerBound(row.passed, row.checked, row.penalty ?? row.compared) };
   }
 
   // Compare a trial policy with the current one over the same usage records.

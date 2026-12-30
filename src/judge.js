@@ -356,10 +356,13 @@ Reply with one JSON object and nothing else:
   const workload = pair => JSON.stringify([pair.task, pair.currentModel, pair.candidateModel]);
 
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
-  function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold } = {}) {
+  function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold, copies } = {}) {
     const byId = new Map(matchingLabels(pairs, labels).map(label => [label.id, label])), tasks = new Map();
+    const asked = new Set();
     for (const pair of consistent(pairs)) {
-      const key = workload(pair);
+      const key = workload(pair), request = pair.messages?.length ? key + compare.requestKey(pair.messages, copies) : '';
+      if (request && asked.has(request) && !byId.has(pair.id)) continue; // A near copy proves nothing new.
+      asked.add(request);
       if (!tasks.has(key)) tasks.set(key, { task: pair.task, current: pair.currentModel, candidate: pair.candidateModel, judged: 0,
         pass: { size: 0, passed: 0, labels: 0 }, fail: { size: 0, passed: 0, labels: 0 }, rules: { size: 0, passed: 0, labels: 0 } });
       const item = tasks.get(key), label = byId.get(pair.id);
@@ -416,8 +419,8 @@ Reply with one JSON object and nothing else:
     return ((value ^ value >>> 16) >>> 0) / 2 ** 32;
   }
 
-  function exportRows(pairs, labels) {
-    return usageRows(trusted(pairs, labels, { forExport: true }));
+  function exportRows(pairs, labels, options) {
+    return usageRows(trusted(pairs, labels, { ...options, forExport: true }), options);
   }
 
   // One usage row per day and workload, ready for the dashboard's importer.

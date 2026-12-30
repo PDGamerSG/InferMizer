@@ -8,6 +8,7 @@ const { spawn } = require('node:child_process');
 const { evidence } = require('./run');
 const { configure } = require('../gateway/config');
 const { createGateway } = require('../gateway');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 test('results are added over people and days', () => {
   const row = { task:'T', current:'large', candidate:'small', cost:10, candidateCost:1, checked:2, passed:1, critical:1 };
@@ -43,7 +44,7 @@ test('a written task goes from copied traffic to a promotion', async t => {
   const call = (url, token, body, headers = {}) => fetch(base + url, { method:'POST', body:JSON.stringify(body),
     headers:{ 'content-type':'application/json', authorization:'Bearer ' + token, ...headers } });
   for (let i = 0; i < 60; i++) {
-    const response = await call('/v1/chat/completions', secrets.client, { model:'large', messages:[{ role:'user', content:'Reply to Asha about order ' + i }] },
+    const response = await call('/v1/chat/completions', secrets.client, { model:'large', messages:[{ role:'user', content:'Reply to Asha about ' + word(i) }] },
       { 'x-infermizer-employee':'E' + i % 3, 'x-infermizer-team':'Support', 'x-infermizer-task':'Replies' });
     assert.equal(response.status, 200);
     await response.text();
@@ -75,7 +76,7 @@ test('a written task goes from copied traffic to a promotion', async t => {
   const hindi = ids.slice(0, 20);
   for (const name of ['pairs.jsonl', 'graded']) {
     const lines = fs.readFileSync(file(name), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    fs.writeFileSync(file(name), lines.map(pair => JSON.stringify(hindi.includes(pair.id) ? { ...pair, messages:[{ role:'user', content:'आशा को जवाब लिखो ' + pair.id }] } : pair)).join('\n'));
+    fs.writeFileSync(file(name), lines.map(pair => JSON.stringify(hindi.includes(pair.id) ? { ...pair, messages:[{ role:'user', content:'आशा को जवाब लिखो ' + word(Number(pair.id.replace(/\D/g, '')) || 0) + pair.id }] } : pair)).join('\n'));
   }
   fs.writeFileSync(file('labels'), ids.map(id => JSON.stringify({ id, choice:hindi.slice(0, 5).includes(id) ? 'current' : 'same' })).join('\n'));
   const mixed = await cli('--labels', file('labels'), '--gateway', base);

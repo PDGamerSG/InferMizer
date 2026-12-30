@@ -54,6 +54,7 @@ Requests without labels are only forwarded. The reply header `x-infermizer-model
 | `rollout.split` | sticky | `sticky` keeps each person on one model. `random` decides per request. |
 | `rollout.recheck` | 0.02 | Share of requests that also go to the old model after a complete switch, to notice worse answers |
 | `policy.minimum`, `policy.threshold` | 40, 0.9 | Evidence needed for a promotion |
+| `policy.copies` | `one` | Requests that differ only in numbers count once. `each` counts all of them, for tasks where the number is the point |
 | `policy.evidenceDays` | 30 | Supplied evidence counts for this long |
 | `alerts.webhook.urlEnv` | off | Name of the environment variable that holds the webhook address |
 
@@ -164,7 +165,7 @@ Four things protect this evidence:
 - **Enough prices.** At least 40 comparisons, and 80% of the answered ones, need a known cost on both sides. Otherwise the status is "Cost unknown".
 - **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
 
-A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence. The gateway counts them. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
+A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence, and a candidate that comes later needs much more. The gateway counts them by the day of their first check, so configure all of them before you start. When the checks prove that a candidate misses the target, only one copy in twenty still goes to it, and the daily cap serves the others. An `override` skips the rule and records the reason. Live errors, slow answers and newer supplied evidence can still end that route.
 
 ## How it decides
 

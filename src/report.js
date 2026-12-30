@@ -57,7 +57,7 @@ const InferReport = (() => {
       '## Evidence', '',
       '- Checks passed: ' + (item.checked ? item.passed + ' of ' + item.checked + ' (' + percent(proof.rate) + ')' : 'none yet'),
       '- Lowest pass rate supported at 95% confidence: ' + (item.checked ? percent(proof.bound) : 'unknown'),
-      ...(item.compared > 1 ? ['- Candidates compared for this task: ' + item.compared + '. Each one needs stronger evidence, because several candidates have several chances to look good by luck.'] : []),
+      ...(item.compared > 1 ? ['- Candidates compared for this task: ' + item.compared + '. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several candidates have several chances to look good by luck.')] : []),
       '- Critical failures: ' + item.critical,
       '- Change over time: ' + (change.status === 'Too few checks' ? 'too few checks to tell'
         : change.status.toLowerCase() + ' (latest ' + share(change.recent) + ', before ' + share(change.before) + ')')];

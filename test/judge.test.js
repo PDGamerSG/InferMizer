@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const judge = require('../src/judge');
 const { pairs: sample } = require('../src/judge-sample');
 const { header, parse } = require('../src/usage');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const pair = (extra = {}) => ({ id:'p1', date:'2026-12-01', employee:'E1', team:'T', task:'Write', currentModel:'big-1', candidateModel:'tiny-1',
   messages:[{ role:'user', content:'Say hello' }], current:{ text:'Hello there', costMicros:100 }, candidate:{ text:'Good day', costMicros:10 }, ...extra });
 const reply = (a, b, extra = {}) => JSON.stringify({ reason:'ok', score_a:a, score_b:b, critical_a:false, critical_b:false, ...extra });
 const graded = (n, first, second, extra = {}) => Array.from({ length:n }, (_, i) => {
   const orders = [{ candidateFirst:false, ...first(i) }, { candidateFirst:true, ...second(i) }].map(o => ({ critical:false, ...o }));
-  return pair({ id:'p' + i, messages:[{ role:'user', content:'Say hello ' + i }], judge:{ model:'grader-1', rubric:'general-1', orders }, review:judge.combine(orders), ...extra });
+  return pair({ id:'p' + i, messages:[{ role:'user', content:'Say hello ' + word(i) }], judge:{ model:'grader-1', rubric:'general-1', orders }, review:judge.combine(orders), ...extra });
 });
 const even = () => ({ current:8, candidate:8 });
 const labels = (n, choice = 'same') => Array.from({ length:n }, (_, i) => ({ id:'p' + i, choice }));

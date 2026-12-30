@@ -117,7 +117,7 @@ function createGateway(config, secrets, { random, now, onPair } = {}) {
   maintain();
   const timer = setInterval(maintain, 1000);
   timer.unref();
-  const copies = shadow({ settings: config.shadow, recheck: config.rollout.recheck, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
+  const copies = shadow({ settings: config.shadow, recheck: config.rollout.recheck, hopeless: cards.hopeless, models: config.models, timeout, budget: spend, random, now: now && (() => new Date(now())),
     onPair(pair, called) {
       note(called, pair[called === pair.candidateModel ? 'candidate' : 'current'].version);
       // One half can be older than a change of its model. Such a pair compares nothing that exists.

@@ -9,6 +9,7 @@ const { scorecards } = require('../gateway/scorecards');
 const { evidence } = require('../judge/run');
 const { evaluate, demo, csv } = require('../evaluation/score');
 const { parse } = require('../src/usage');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 test('a category without evidence keeps the reference model', () => {
   const choice = choose([{ category: 'a', pass: [1, 1], cost: [1, 5] }], ['a', 'empty'], [0], 1, 0.9);
@@ -18,7 +19,7 @@ test('a category without evidence keeps the reference model', () => {
 // 1,000 easy answers that match, and 1,000 hard ones of which one in ten is good.
 function mixed(labelled) {
   const pair = (i, text, candidate) => ({ id: 'p' + i, date: '2026-12-01', employee: 'A', team: 'T', task: 'Mix', currentModel: 'large', candidateModel: 'small',
-    messages: [{ role: 'user', content: 'Question ' + i.toString(36) }], current: { text, costMicros: 100 }, candidate: { text: candidate, costMicros: 10 } });
+    messages: [{ role: 'user', content: 'Question ' + word(i) }], current: { text, costMicros: 100 }, candidate: { text: candidate, costMicros: 10 } });
   const good = i => i % 10 === 0;
   const pairs = Array.from({ length: 2000 }, (_, i) => {
     if (i < 1000) return pair(i, 'Same', 'Same');
@@ -49,7 +50,7 @@ test('a good total does not hide one person for whom the model fails', () => {
 });
 
 const comparison = (i, { employee = 'A', date = '2026-12-01', good = true, price = 1 } = {}) => ({ task: 'T', employee, currentModel: 'l', candidateModel: 's', date,
-  messages: [{ role: 'user', content: 'Question ' + i.toString(36) }], current: { text: '{"a":1}', costMicros: 100 }, candidate: { text: good ? '{"a":1}' : 'no', costMicros: price } });
+  messages: [{ role: 'user', content: 'Question ' + word(i) }], current: { text: '{"a":1}', costMicros: 100 }, candidate: { text: good ? '{"a":1}' : 'no', costMicros: price } });
 function gateway(list) {
   const cards = scorecards([], engine.policy);
   for (const item of list) cards.add(item);

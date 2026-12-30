@@ -7,7 +7,7 @@ const defaults = {
   port: 8788, dataDir: 'local-data/gateway', timeoutSeconds: 120,
   shadow: { sample: 0.1, candidates: {}, workers: 4, queue: 200, dailyCapUsd: 5, storeAnswers: false, retentionDays: 0 },
   rollout: { steps: [0.1, 0.25, 0.5, 1], requests: 50, errorRate: 0.05, latencyRatio: 1.5, stepSeconds: 60, split: 'sticky', recheck: 0.02 },
-  policy: { minimum: 40, threshold: 0.9, evidenceDays: 30 }
+  policy: { minimum: 40, threshold: 0.9, evidenceDays: 30, copies: 'one' }
 };
 
 // Settings of a request that a model can do without. Leaving out a tool or a format would change the task.
@@ -137,6 +137,7 @@ function configure(input, env = process.env, { requireKeys = true } = {}) {
   need(['sticky', 'random'].includes(rollout.split), 'rollout.split must be sticky or random');
   need(whole(policy.minimum, 1, 100000) && between(policy.threshold, 0.5, 0.999), 'policy needs a minimum of 1 or more and a threshold from 0.5 to 0.999');
   need(whole(policy.evidenceDays, 1, 3650), 'policy.evidenceDays must be 1 to 3650');
+  need(['one', 'each'].includes(policy.copies), 'policy.copies must be one or each');
   return { ...result, providers, models };
 }
 

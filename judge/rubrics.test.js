@@ -11,11 +11,12 @@ const judge = require('../src/judge');
 const { decide } = require('../src/compare');
 const { read, reason } = require('../src/pairs');
 const { parse } = require('../src/usage');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const criterion = { name:'Right queue', description:'Use the queue for this issue.', required:true };
 const rule = { task:'Triage', criteria:[criterion], critical:['Routes a safety issue to billing.'], tolerance:1 };
 const pair = (task = 'Triage', i = 0) => ({ id:task + i, date:'2026-12-01', employee:'A', team:'Support', task, currentModel:'big', candidateModel:'small',
-  messages:[{ role:'user', content:'Help ' + i }], current:{ text:'Send to Support', costMicros:10 }, candidate:{ text:'Ask Sales', costMicros:1 } });
+  messages:[{ role:'user', content:'Help ' + word(i) }], current:{ text:'Send to Support', costMicros:10 }, candidate:{ text:'Ask Sales', costMicros:1 } });
 const reply = { reason:'ok', score_a:8, score_b:8, critical_a:false, critical_b:false };
 const lines = rows => rows.map(row => JSON.stringify(row)).join('\n') + '\n';
 const config = (...rules) => judge.parseRubrics(JSON.stringify(rules));
@@ -135,7 +136,7 @@ test('A: without --rubrics the general prompt and graded file are byte identical
   const f = await fixture(t, [pair()]);
   await f.run();
   assert.equal(hash('sha256', f.calls[0][0].content), '5f3fd63f9cc0230de0aef14f46ff32159f0dda34d0549d102dc074e1196be0b8');
-  assert.equal(f.calls[0][1].content, '{"request":"[user] Help 0","answer_a":"Send to Support","answer_b":"Ask Sales"}');
+  assert.equal(f.calls[0][1].content, '{"request":"[user] Help q","answer_a":"Send to Support","answer_b":"Ask Sales"}');
   const order = candidateFirst => ({ candidateFirst, current:8, candidate:8, critical:false, reason:'ok' });
   assert.equal(f.read('out'), lines([{ ...pair(), judge:{ model:'grader', rubric:'general-1', orders:[order(false), order(true)] },
     review:{ current:8, candidate:8, critical:false } }]));
@@ -210,7 +211,7 @@ test('a failing audit blocks only its own rubric, including in the browser expor
   const p = await one(rule, () => ({ ...reply, criteria:[{ a:true, b:true }] }));
   const general = await one(notes, () => reply);
   const input = [p, { ...general, task:'Other' }].flatMap(item => Array.from({ length:40 }, (_, i) =>
-    ({ ...item, id:item.task + i, messages:[{ role:'user', content:'Q' + i }] })));
+    ({ ...item, id:item.task + i, messages:[{ role:'user', content:'Q ' + word(i) }] })));
   const labels = input.map(item => ({ id:item.id, rubric:item.judge.rubric, choice:item.task === 'Other' ? 'same' : 'current' }));
   const report = judge.audit(input, labels);
   assert.deepEqual(report.reports.map(r => [r.people.falsePass, r.usable]), [[40, false], [0, true]]);

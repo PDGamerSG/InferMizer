@@ -6,9 +6,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { client, budget, grade } = require('./run');
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]); // Another word for each number.
 
 const pair = i => ({ id:'p' + i, date:'2026-12-01', employee:'E', team:'T', task:'Write', currentModel:'big', candidateModel:'tiny',
-  messages:[{ role:'user', content:'Q' + i }], current:{ text:'answer one', costMicros:100 }, candidate:{ text:'another reply', costMicros:10 } });
+  messages:[{ role:'user', content:'Q ' + word(i) }], current:{ text:'answer one', costMicros:100 }, candidate:{ text:'another reply', costMicros:10 } });
 const good = { text:'{"reason":"r","score_a":8,"score_b":8,"critical_a":false,"critical_b":false}', input:100, output:20 };
 const run = async (pairs, ask, options = {}) => { const saved = []; const result = await grade(pairs, ask, { model:'grader', save:p => saved.push(p), ...options }); return { saved, ...result }; };
 
