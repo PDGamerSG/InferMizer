@@ -7,6 +7,7 @@ const { parseArgs } = require('node:util');
 const help = `Usage: node gateway/ctl.js COMMAND [options]
 
   status                                   Spend, copies, active switches and measured savings
+  alerts                                   Open and recently resolved alerts
   scorecards                               Automatic results for each task
   log                                      The last switches and rollbacks
   promote  --task --current --candidate    Start a gradual switch. Add --override REASON to skip the rule
@@ -21,14 +22,16 @@ const usd = micros => (micros < 0 ? '-$' : '$') + (Math.abs(micros) / 1e6).toFix
 const share = value => Math.round(value * 100) + '%';
 
 const views = {
-  status: ({ requests, failed, fallbacks, writeErrors, shadow, budget, routes, costs }) => [
+  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs }) => [
     `${requests} requests, ${failed} failed, ${fallbacks} answered by the current model after a failure`,
     `Copies: ${shadow.completed} compared, ${usd(budget.spentMicros)} of ${usd(budget.capMicros)} spent today`,
+    `${openAlerts} open alerts`,
     ...(shadow.setupErrors ? [`Check the setup: ${shadow.setupErrors} copies refused, last ${shadow.problem}`] : []),
     ...(writeErrors ? [`Check the disk: ${writeErrors} failed writes`] : []),
     ...routes.map(route => `${route.task}: ${share(route.share)} on ${route.candidate} instead of ${route.current}, ${route.state}. ${route.note ?? ''}`.trim()),
     ...costs.filter(row => row.savingMicros !== undefined).map(row => `${row.task}: ${row.requests} answers from ${row.served} cost ${usd(row.costMicros)}, ` +
       (row.savingMicros === null ? 'saving not known yet' : row.savingMicros < 0 ? usd(-row.savingMicros) + ' more than ' + row.asked : usd(row.savingMicros) + ' less than ' + row.asked))],
+  alerts: ({ alerts }) => alerts.map(a => `${a.at}  ${a.open ? a.level : 'resolved'}  ${a.kind}  ${a.text}`),
   scorecards: ({ scorecards }) => scorecards.map(card => `${card.task}, ${card.current} to ${card.candidate}: ${card.passed} of ${card.pairs} passed, ${card.unscored} not graded. ${card.status}`),
   log: ({ rollouts }) => rollouts.map(entry => `${entry.at}  ${entry.action} ${share(entry.share)}  ${entry.task}  ${entry.override ?? entry.reason ?? entry.evidence}`)
 };

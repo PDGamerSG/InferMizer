@@ -29,6 +29,23 @@ function label(value) {
     !/^[=+@-]|[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 }
 
+function webhookConfig(alerts, env) {
+  const { webhook } = object(alerts, 'alerts', ['webhook']);
+  if (webhook === undefined) return {};
+  const { urlEnv } = object(webhook, 'alerts.webhook', ['urlEnv']);
+  need(typeof urlEnv === 'string' && /^[A-Z][A-Z0-9_]*$/.test(urlEnv), 'alerts.webhook.urlEnv must name an environment variable');
+  need(!['INFERMIZER_GATEWAY_TOKEN', 'INFERMIZER_ADMIN_TOKEN'].includes(urlEnv), 'use a different variable for the webhook and gateway tokens');
+  const address = env[urlEnv];
+  need(typeof address === 'string' && address, 'set the webhook environment variable ' + urlEnv);
+  let url;
+  try { url = new URL(address); } catch { need(false, 'invalid webhook address'); }
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  need(url.protocol === 'https:' || (url.protocol === 'http:' && local), 'the webhook must use https, except on this computer');
+  need(!url.username && !url.password && !url.hash, 'leave user names, passwords and fragments out of the webhook address');
+  // The path and query can both contain a secret.
+  return { webhook: Object.defineProperty({ urlEnv }, 'url', { value: url }) };
+}
+
 function providerURL(text, name) {
   let url;
   try { url = new URL(text); } catch { need(false, name + '.url is not a valid address'); }
@@ -53,8 +70,9 @@ function usdPrice(price, name) {
 
 /** Check a parsed config, fill in defaults and read each provider key from the environment. */
 function configure(input, env = process.env) {
-  object(input, 'config', ['port', 'dataDir', 'timeoutSeconds', 'providers', 'models', 'shadow', 'rollout', 'policy']);
+  object(input, 'config', ['port', 'dataDir', 'timeoutSeconds', 'providers', 'models', 'shadow', 'rollout', 'policy', 'alerts']);
   const result = { ...defaults, ...input };
+  if (input.alerts !== undefined) result.alerts = webhookConfig(input.alerts, env);
   for (const part of ['shadow', 'rollout', 'policy']) {
     result[part] = { ...defaults[part], ...object(input[part] ?? {}, part, Object.keys(defaults[part])) };
   }
@@ -67,6 +85,7 @@ function configure(input, env = process.env) {
     object(provider, 'providers.' + name, ['url', 'keyEnv', 'streamUsage']);
     const { keyEnv, streamUsage = true } = provider;
     need(keyEnv === undefined || /^[A-Z][A-Z0-9_]*$/.test(keyEnv), 'providers.' + name + '.keyEnv must be the name of an environment variable');
+    need(!keyEnv || String(keyEnv) !== result.alerts?.webhook?.urlEnv, 'use a different variable for the webhook and provider keys');
     need(typeof streamUsage === 'boolean', 'providers.' + name + '.streamUsage must be true or false');
     need(!keyEnv || env[keyEnv], 'set the environment variable ' + keyEnv + ' for provider ' + name);
     // Not enumerable, so that a printed or serialized config cannot reveal the key.
