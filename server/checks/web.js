@@ -117,7 +117,7 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       const team = { owner: alpha.page };
       for (const role of ['viewer', 'admin']) { team[role] = browser(); await team[role].join((await alpha.page.post('members/add', { user: role, role })).body.link.split('#')[1]); }
       assert.equal((await team.viewer.post('import', csv(), { type: 'text/csv' })).status, 403);
-      assert.deepEqual((await team.admin.post('import', csv(), { type: 'text/csv' })).body, { rows: 1, changed: 1, skipped: 0, repeated: false });
+      assert.deepEqual((await team.admin.post('import', csv(), { type: 'text/csv' })).body, { rows: 1, changed: 1, skipped: 0, checksKept: 0, repeated: false });
       const [item] = (await team.viewer.get('recommendations')).body.workloads;
       assert.equal(item.status, 'Recommend');
       const decision = { workload: item.id, action: 'move' };

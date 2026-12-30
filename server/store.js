@@ -30,8 +30,11 @@ function store(database, { tenant, actor, key }) {
     return 'p-' + createHmac('sha256', key).update(tenant + '\n' + label).digest('hex').slice(0, 16);
   }
 
-  /** Values in the file replace stored values for the same day, person, task and current model. */
-  const importCSV = text => inside('admin', async client => {
+  /**
+   * Values in the file replace stored values for the same day, person, task and current model.
+   * A row without checks keeps the stored checks, and a critical failure disappears only with `replaceCritical`.
+   */
+  const importCSV = (text, { replaceCritical = false } = {}) => inside('admin', async client => {
     const records = parse(text).map(row => ({ ...row, employee: pseudonym(row.employee) }));
     if (records.some(row => row.compared)) throw new Error('These checks come from a comparison of several models. The team storage cannot keep that number yet, so the evidence would look stronger than it is. Open the file in the workspace instead');
     const hash = createHash('sha256').update(text).digest('hex');
@@ -40,7 +43,7 @@ function store(database, { tenant, actor, key }) {
     const { rows: gone } = await client.query('SELECT pseudonym FROM erasures');
     const erased = new Set(gone.map(row => row.pseudonym));
     const kept = records.filter(row => !erased.has(row.employee)), skipped = records.length - kept.length;
-    if (last?.file_hash === hash) return { rows: kept.length, changed: 0, skipped, repeated: true };
+    if (last?.file_hash === hash) return { rows: kept.length, changed: 0, skipped, checksKept: 0, repeated: true };
 
     // IDs are matched here and not with joins: the database has no statistics on new rows yet, and plans such joins badly.
     async function resolve(table, column, field) {
@@ -63,6 +66,24 @@ function store(database, { tenant, actor, key }) {
       known.get(where).set(candidate, id);
     }
 
+    // Usage often comes again without checks. That must not turn a rejected model into an untested one.
+    const same = kept.flatMap(row => [...known.get(place(row))].map(([candidate, id]) => ({ row, id, same: candidate === row.candidate })));
+    const { rows: stored } = await client.query(`SELECT o.at, u.checked, u.passed, u.critical FROM usage_daily u
+      JOIN unnest($1::uuid[], $2::date[]) WITH ORDINALITY AS o(id, day, at) ON o.id = u.workload_id AND o.day = u.day WHERE u.checked > 0`,
+      [same.map(item => item.id), same.map(item => item.row.date)]);
+    let checksKept = 0;
+    const lost = new Set();
+    for (const { at, ...checks } of stored) {
+      const { row, same: updated } = same[at - 1];
+      if (updated && !row.checked) {
+        if (row.requests < checks.checked) throw new Error(row.date + ', ' + row.task + ': the file has fewer requests than the stored checks. Import the checks for this day too');
+        Object.assign(row, checks);
+        checksKept++;
+      } else if (updated ? row.critical < checks.critical : checks.critical) lost.add(row.date + ' ' + row.task);
+    }
+    if (lost.size && !replaceCritical) throw new Error('This file would remove stored critical failures: ' + [...lost].slice(0, 3).join(', ') + (lost.size > 3 ? ' and ' + (lost.size - 3) + ' more' : '')
+      + '. If they were wrong, import the file on the command line with --replace-critical');
+
     // A new candidate for the same day replaces the old one. Keeping both would count the same requests twice.
     const others = kept.flatMap(row => [...known.get(place(row))].filter(([candidate]) => candidate !== row.candidate).map(([, id]) => ({ id, day: row.date })));
     const { rows: replaced } = others.length ? await client.query(`DELETE FROM usage_daily u USING unnest($1::uuid[], $2::date[]) AS o(id, day)
@@ -81,8 +102,8 @@ function store(database, { tenant, actor, key }) {
     const changed = written.length;
     await queue(client, [...new Set([...replaced, ...written].map(row => row.id))]);
     await client.query('INSERT INTO imports (tenant_id, file_hash, rows, changed, actor) VALUES ($1, $2, $3, $4, $5)', [tenant, hash, kept.length, changed, actor]);
-    await audit(client, 'import', { file: hash, rows: kept.length, changed, skipped });
-    return { rows: kept.length, changed, skipped, repeated: false };
+    await audit(client, 'import', { file: hash, rows: kept.length, changed, skipped, ...(lost.size && { criticalReplaced: lost.size }) });
+    return { rows: kept.length, changed, skipped, checksKept, repeated: false };
   });
 
   // The same record shape as the CSV importer gives the dashboard.
@@ -154,7 +175,8 @@ function store(database, { tenant, actor, key }) {
   const retain = days => inside('admin', async client => {
     if (!Number.isInteger(days) || days < 1) throw new Error('Keep at least 1 day');
     await lock(client);
-    const { rows } = await client.query("DELETE FROM usage_daily WHERE day <= (now() AT TIME ZONE 'UTC')::date - $1::int RETURNING workload_id AS id", [days]);
+    const { rows } = await client.query("DELETE FROM usage_daily WHERE day <= (now() AT TIME ZONE 'UTC')::date - $1::int RETURNING workload_id AS id, critical", [days]);
+    const critical = rows.reduce((sum, row) => sum + row.critical, 0);
     let gateway = 0;
     for (const table of ['gateway_costs', 'gateway_checks']) gateway += (await client.query(`DELETE FROM ${table} WHERE day <= (now() AT TIME ZONE 'UTC')::date - $1::int`, [days])).rowCount;
     const { rows: idle } = await client.query(`SELECT w.id FROM workloads w WHERE NOT EXISTS
@@ -162,8 +184,8 @@ function store(database, { tenant, actor, key }) {
     await queue(client, [...new Set([...rows, ...idle].map(row => row.id))]);
     const { rowCount: people } = await client.query(`DELETE FROM employees e WHERE NOT EXISTS
       (SELECT FROM usage_daily u JOIN workloads w ON w.id = u.workload_id WHERE w.employee_id = e.id)`);
-    await audit(client, 'apply retention', { days, rows: rows.length, people, gateway });
-    return { rows: rows.length, people, gateway };
+    await audit(client, 'apply retention', { days, rows: rows.length, people, gateway, critical });
+    return { rows: rows.length, people, gateway, critical };
   });
 
   /** Describe what a task needs. Only the graph uses this, to find similar tasks. */
