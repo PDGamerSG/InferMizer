@@ -10,7 +10,7 @@ Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [a
 - [Test a model on your own computer](local/README.md): its quality, speed, power and cost.
 - [Fetch usage from a vendor](connectors/README.md) as the CSV file that the workspace opens.
 - [Store data for several teams](server/README.md) in Postgres, with an optional Neo4j graph. Members open a private link instead of using a password, and have roles. This part needs installed packages.
-- [Replay recorded requests](replay/README.md) to compare several models without changing live traffic.
+- [Replay recorded requests](replay/README.md) to compare several models without changing live traffic. A preflight finds requests that a new model refuses.
 - [Run the local gateway](gateway/README.md) to compare models on real requests and switch one task gradually, with automatic rollback. [Read alerts](gateway/README.md#alerts) on this computer or send them to a webhook.
 - [Set up the gateway](setup.html) with a form that writes its config file and lists the commands to start it.
 - Watch the gateway work with invented models on the [live page](live.html), served by the [demo server](hosted/README.md).

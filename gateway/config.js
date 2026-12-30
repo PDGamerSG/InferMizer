@@ -10,6 +10,9 @@ const defaults = {
   policy: { minimum: 40, threshold: 0.9, evidenceDays: 30 }
 };
 
+// Settings of a request that a model can do without. Leaving out a tool or a format would change the task.
+const removable = ['temperature', 'top_p', 'stop', 'seed', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'reasoning_effort', 'verbosity', 'parallel_tool_calls'];
+
 function need(ok, message) {
   if (!ok) throw new Error('Gateway config: ' + message);
 }
@@ -94,19 +97,23 @@ function configure(input, env = process.env, { requireKeys = true } = {}) {
       'key', { value: keyEnv ? env[keyEnv] || undefined : '' }));
   }
   for (const [name, model] of Object.entries(object(input.models, 'models'))) {
-    object(model, 'models.' + name, ['provider', 'model', 'price', 'settings']);
+    object(model, 'models.' + name, ['provider', 'model', 'price', 'settings', 'drop', 'limitField']);
     need(label(name), 'model names need 1 to 80 plain characters');
     need(providers.has(model.provider), 'models.' + name + '.provider is not in providers');
     need(model.model === undefined || (typeof model.model === 'string' && model.model), 'models.' + name + '.model must be text');
     const listed = object(model.price, 'models.' + name + '.price', ['input', 'output', 'cachedInput', 'attachment', 'currency', 'usdPerUnit', 'until']);
     const price = usdPrice(listed, 'models.' + name + '.price');
     const settings = object(model.settings ?? {}, 'models.' + name + '.settings', ['reasoning_effort', 'max_tokens', 'max_completion_tokens', 'temperature']);
+    const { drop = [], limitField } = model;
+    need(Array.isArray(drop) && new Set(drop).size === drop.length && drop.every(field => removable.includes(field)), 'models.' + name + '.drop must list settings such as "temperature", each one once');
+    need(drop.every(field => settings[field] === undefined), 'models.' + name + ' cannot both set and drop the same setting');
+    need(limitField === undefined || ['max_tokens', 'max_completion_tokens'].includes(limitField), 'models.' + name + '.limitField must be max_tokens or max_completion_tokens');
     for (const field of ['input', 'output']) need(between(price[field], 0, 1e6), 'models.' + name + '.price.' + field + ' must be a price per million tokens');
     need(price.cachedInput === undefined || between(price.cachedInput, 0, 1e6), 'models.' + name + '.price.cachedInput must be a price per million tokens');
     need(price.attachment === undefined || between(price.attachment, 0, 1e3), 'models.' + name + '.price.attachment must be the highest cost of one image, audio clip or file');
     const provider = providers.get(model.provider), upstream = model.model ?? name;
     // Results belong to the model that really answered. A name alone can later point to another one.
-    models.set(name, { name, upstream, target: provider.url + ' ' + upstream, provider, price, settings });
+    models.set(name, { name, upstream, target: provider.url + ' ' + upstream, provider, price, settings, drop, limitField });
   }
   need(models.size, 'add at least one model');
 

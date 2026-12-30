@@ -13,6 +13,7 @@ const { tally, nearCopies, copyWarning } = require('../src/compare');
 const { summarize, difference } = require('../src/performance');
 const { decision } = require('../gateway/scorecards');
 const { read, formats, unsafe } = require('./traces');
+const { preflight } = require('./preflight');
 
 const help = `Usage: node replay/run.js --traces FILE --config FILE --candidates NAME,NAME [options]
 
@@ -22,6 +23,8 @@ const help = `Usage: node replay/run.js --traces FILE --config FILE --candidates
   --limit N           Sample at most N requests per task (default 60)
   --max-usd N         Total including earlier calls in this run (default 2)
   --out FILE          Private pairs file (default local-data/pairs.jsonl)
+  --preflight         First send up to 3 examples of each kind of request to each candidate, and stop.
+                      Finds refused settings, empty answers and cut answers. Fails if one does not work
   --dry-run           Show tasks, hosts and highest cost without sending or writing
   --allow-remote      Allow sending requests outside this computer`;
 
@@ -78,6 +81,8 @@ async function call({ model, body, most }, timeout, secrets) {
     for await (const _ of reply.output()) { /* Finish the gateway's usage collector. */ }
     const result = reply.result();
     if (unsafe(result, secrets)) return failure('Unsafe reply');
+    // The recorded answer was complete, so a cut one is no equal answer.
+    if (result.cut) result.error = 'Cut off at the token limit';
     // Judge needs a cost on every answer. An unmetered reply keeps the full upper bound.
     if (result.costMicros === null) return { ...result, costMicros: most, costUpperBound: true };
     return result;
@@ -207,7 +212,7 @@ function report(pairs, jobs, models, policy, print) {
 async function main(args, { env = process.env, print = console.log } = {}) {
   const names = ['traces', 'config', 'candidates', 'task-from', 'task', 'format', 'limit', 'max-usd', 'out'];
   const flag = { type: 'boolean' };
-  const { values: o } = parseArgs({ args, options: { help: flag, 'dry-run': flag, 'allow-remote': flag,
+  const { values: o } = parseArgs({ args, options: { help: flag, 'dry-run': flag, preflight: flag, 'allow-remote': flag,
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (o.help) return print(help);
   if (!o.traces || !o.config || !o.candidates) throw Error('Give --traces, --config and --candidates');
@@ -235,6 +240,13 @@ async function main(args, { env = process.env, print = console.log } = {}) {
     reasons.get(reason).push(line);
   }
   for (const [reason, lines] of reasons) print('Skipped ' + lines.length + ' — ' + reason + ' (line ' + lines.join(', ') + ')');
+  if (o.preflight && !o['dry-run']) {
+    if (!records.length) throw Error('No record can be sent');
+    const { broken, spent } = await preflight(records, models, { cap, timeout: config.timeoutSeconds * 1000, print });
+    print('Charged at most ' + usd(spent));
+    if (broken) throw Error('Fix the ' + (broken === 1 ? 'problem' : broken + ' problems') + ' above, then run the preflight again');
+    return print('Every kind of request works. Run the same command without --preflight to compare the answers.');
+  }
   const selected = sample(records, limit);
   const counts = new Map();
   for (const { task } of selected) counts.set(task, (counts.get(task) ?? 0) + 1);

@@ -11,6 +11,7 @@ const InferSetup = (() => {
     policy: { minimum: 40, threshold: 0.9, evidenceDays: 30 }
   };
   const modelFields = ['input', 'output', 'cachedInput', 'attachment', 'currency', 'usdPerUnit', 'until'];
+  const removable = ['temperature', 'top_p', 'stop', 'seed', 'frequency_penalty', 'presence_penalty', 'logit_bias', 'reasoning_effort', 'verbosity', 'parallel_tool_calls'];
   const outputLimit = 4096; // What the gateway assumes when a request sets no limit.
 
   const between = (value, low, high) => typeof value === 'number' && value >= low && value <= high;
@@ -56,10 +57,13 @@ const InferSetup = (() => {
       const path = ['models', name];
       models.add(name);
       need(label(name), path, 'Use 1 to 80 characters. Do not start with =, +, - or @.');
-      if (!object(model, path, ['provider', 'model', 'price', 'settings'])) continue;
+      if (!object(model, path, ['provider', 'model', 'price', 'settings', 'drop', 'limitField'])) continue;
       need(providers.has(model.provider), [...path, 'provider'], 'Choose a provider.');
       need(model.model === undefined || (typeof model.model === 'string' && model.model), [...path, 'model'], 'Enter the ID as text.');
       object(model.settings ?? {}, [...path, 'settings'], ['reasoning_effort', 'max_tokens', 'max_completion_tokens', 'temperature']);
+      const { drop = [], limitField } = model;
+      need(Array.isArray(drop) && new Set(drop).size === drop.length && drop.every(field => removable.includes(field) && model.settings?.[field] === undefined), [...path, 'drop'], 'List settings that this model refuses, such as temperature.');
+      need(limitField === undefined || ['max_tokens', 'max_completion_tokens'].includes(limitField), [...path, 'limitField'], 'Enter max_tokens or max_completion_tokens.');
       if (object(model.price, [...path, 'price'], modelFields)) checkPrice(model.price, [...path, 'price'], need);
     }
     need(models.size, ['models'], 'Add at least one model.');
