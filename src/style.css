@@ -129,6 +129,8 @@ tbody tr.selected { background: var(--current-soft); }
 .details .chart { margin-top: 0; }
 .verdict { display: grid; gap: .5rem; }
 .verdict .falling { margin-left: .4rem; }
+.ending { display: grid; gap: .25rem; padding: .75rem 1rem; border: 1.5px solid var(--field); border-radius: var(--radius-small); }
+.ending.urgent { border-color: var(--stop); background: var(--stop-soft); }
 @media (min-width: 75rem) {
   .split.open { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; align-items: start; gap: 1.25rem; }
   .split.open .details { position: sticky; top: 1rem; width: auto; max-width: none; max-height: calc(100dvh - 2rem); margin: 0; }

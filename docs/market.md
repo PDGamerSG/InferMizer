@@ -22,13 +22,15 @@ For example, 95 passes in 100 checks gives a lower bound of 88.8%, so the engine
 
 **Main gap:** the evaluator counts regressions, but its CSV carries only candidate totals. The dashboard can therefore recommend a switch without showing what the candidate lost. The [answer log](../pairs.html) shows the lost cases, but on another page. No tool can tell whether the examples represent typical work. The [demo guide](demo.md) shows the current workflow.
 
-## What four products already offer
+## What six products already offer
 
 | Product and source | Documented behavior | Implication for InferMizer |
 | --- | --- | --- |
 | [LiteLLM spend tracking](https://docs.litellm.ai/docs/proxy/cost_tracking) and [tag controls](https://docs.litellm.ai/docs/proxy/reject_clientside_metadata_tags) | Tracks spend across keys, users and teams. Administrators can restrict attribution tags to key metadata. | Connect costs to verified team membership. An employee label alone cannot authorize a report. |
 | [Microsoft Foundry model router](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-router-how-it-works#how-a-request-is-routed) | Filters candidates by availability and capabilities such as function calling and structured outputs. Routing modes then trade off quality and cost. | A cheaper model with a high pass rate may still lack a required feature. Check compatibility before ranking savings. |
 | [Amazon Bedrock intelligent prompt routing](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-routing.html) | Uses a fallback model and predicted quality differences within a model family. AWS lists application-specific performance feedback as a limitation under “Considerations and limitations.” | Evaluate actual workload examples alongside both models. Keep the current model as the fallback. |
+| [LiteLLM Lens model optimizations](https://docs.litellm.ai/docs/proxy/lens/model-optimizations) (beta) | Compares a current model with candidates on live traffic, on copies of the last model call, or on a saved dataset. Scores come from user feedback or a judge with a rubric. | Copying traffic and judging it is no longer special. The difference must be the judge that has to pass a check by people before it counts, and the rule that decides. |
+| [LLMShift](https://github.com/DeChuks-hub/llmshift) (open source) | Finds models in code and warns about retirement dates, turns logs into tests, compares several cheaper models, and opens a pull request. | Teams want to start from logs that they already have, without a gateway in the request path. |
 | [LangSmith evaluation types](https://docs.langchain.com/langsmith/evaluation-types) and [experiment comparisons](https://docs.langchain.com/langsmith/compare-experiment-results) | Supports reference checks, pairwise comparisons, and inspection of individual improvements and regressions against a baseline. | The offline report already counts gains, regressions and shared failures. Show them beside each recommendation and let reviewers inspect the cases. |
 
 ## Proposed future work
@@ -44,4 +46,4 @@ Each row lists only what remains to be built.
 
 ## Scope and limits
 
-Reviewed public vendor documentation on 27 December 2026. The comparison covers routing, cost attribution and evaluation. It does not establish vendor performance, feature exclusivity or achievable savings. The implementation status comes from this repository's code and documentation on the same date. The priorities are design proposals. Before automating any switch, compare the recommendation against independent human review on representative, consented examples.
+Reviewed public vendor documentation on 27 and 31 December 2026. The comparison covers routing, cost attribution and evaluation. It does not establish vendor performance, feature exclusivity or achievable savings. The implementation status comes from this repository's code and documentation on the same date. The priorities are design proposals. Before automating any switch, compare the recommendation against independent human review on representative, consented examples.

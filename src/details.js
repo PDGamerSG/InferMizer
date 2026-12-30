@@ -40,6 +40,10 @@ const InferDetails = (() => {
       make('li', {}, 'Save the result as a CSV file and open it here with “Add checks”.'))];
   }
 
+  // A model that its vendor stops. The date comes first, because it does not wait for evidence.
+  const notices = ({ ending }) => [ending.current, ending.candidate].filter(Boolean).map(({ text, note, source, urgent }) =>
+    make('div', { class: 'ending' + (urgent ? ' urgent' : '') }, make('p', {}, text), make('p', { class: 'note small' }, make('a', { href: source, rel: 'noreferrer' }, 'Source'), '. ' + note)));
+
   const head = (title, onclose) => make('header', { class: 'panel-head' },
     make('h2', { class: 'heading', id: 'detailsTitle', tabindex: -1 }, title),
     make('button', { class: 'button close', type: 'button', onclick: onclose }, 'Close'));
@@ -56,6 +60,7 @@ const InferDetails = (() => {
         make('div', { class: 'verdict' }, make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '.'),
           make('p', {}, make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [' ', make('span', { class: 'falling' }, 'Quality falling')] : [])),
           make('p', { class: 'heading' }, verdict(entry))),
+        ...notices(entry),
         InferCharts.evidence(item, limits)),
       make('dl', { class: 'stats' },
         figure('Checked', item.checked.toLocaleString('en-US'), 'of ' + item.requests.toLocaleString('en-US')),
