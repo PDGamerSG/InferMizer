@@ -77,10 +77,12 @@ const InferWorkloads = (() => {
   }
 
   /** What happened to a file of checks, in words. `added` comes from InferUsage.addChecks. */
-  function explainAdded({ workloads, checks, already, critical, unknown, estimate, measured }) {
+  function explainAdded({ workloads, checks, already, revised, critical, unknown, unmatched, estimate, measured }) {
     return [workloads && 'Added ' + plural(checks, 'check') + ' to ' + plural(workloads, 'workload') + '. They stay in this page until you close it.',
       measured !== estimate && 'The smaller model would cost ' + usd(measured) + ', measured on the compared requests. The estimate was ' + usd(estimate) + '.',
       critical && plural(critical, 'critical failure') + ' found.',
+      revised && 'Updated ' + plural(revised, 'overlapping day') + '. Kept the lower pass count and the higher failure and comparison counts.',
+      unmatched && plural(unmatched, 'critical failure') + ' in checks without matching usage. Review these before switching.',
       already && plural(already, 'workload') + ' already had checks, so ' + (already === 1 ? 'it was' : 'they were') + ' not counted again.',
       unknown && plural(unknown, 'check') + ' ' + (unknown === 1 ? 'belongs' : 'belong') + ' to a person, task or pair of models that is not in this usage.']
       .filter(Boolean).join(' ') || 'The file has no checked answers.';

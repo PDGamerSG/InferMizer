@@ -138,3 +138,19 @@ test('replay pools one person across days but needs known failures to prove a mi
   assert.match(report(answers({ error: 'timeout', costMicros: null })), /Below quality target for one person/);
   assert.doesNotMatch(report(answers({ text: 'Maybe', costMicros: 5 })), /Below quality target/);
 });
+
+test('overlapping check files keep failures, measured costs, dates and comparison counts once', () => {
+  const { addChecks } = require('../src/usage');
+  const usage = [row(0, 0, { date: '2026-11-01', requests: 500 })];
+  const first = row(60, 60, { date: '2026-12-02' }), second = row(200, 20, { date: '2026-12-03', candidateCost: 600 });
+  const once = addChecks(usage, [first]).rows, twice = addChecks(once, [first, second]).rows;
+  assert.deepEqual(addChecks(twice, [second, first]).rows, twice);
+  assert.deepEqual([twice[0].checked, twice[0].passed, twice[0].candidateCost], [260, 80, 325]);
+  assert.equal(require('../src/drift').detect(twice).recent.from, second.date);
+  const bad = { ...first, passed: 10, compared: 8, critical: 3 };
+  const changed = addChecks(once, [bad]);
+  assert.ok(changed.revised);
+  const [item] = engine.analyze(addChecks(changed.rows, [first]).rows).workloads;
+  assert.deepEqual([item.checked, item.passed, item.critical, item.compared], [60, 10, 3, 8]);
+  assert.equal(once[0].passed, 60);
+});

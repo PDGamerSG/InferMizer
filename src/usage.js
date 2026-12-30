@@ -66,14 +66,7 @@ const InferUsage = (() => {
     });
   }
 
-  /**
-   * Add checked answers to usage that has none, without changing requests or costs. The file with
-   * checks holds only the compared requests, so its own cost says nothing about the real bill.
-   * The candidate's cost becomes the measured one: the ratio of both costs on the same requests.
-   * An estimate from token counts misses longer answers, reasoning and another way to split text.
-   * A workload that already has checks stays as it is: the same answers must not count twice.
-   * Only a new critical failure is added there, because it must never get lost.
-   */
+  // Keep checks by their own date. Only the spend and request counts belong to usage days.
   function addChecks(rows, checks) {
     const key = row => JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]);
     const next = rows.map(row => ({ ...row })), groups = new Map(), found = new Map();
@@ -83,29 +76,61 @@ const InferUsage = (() => {
     const sum = (list, field) => list.reduce((total, row) => total + row[field], 0);
     for (const [id, list] of found) {
       const days = groups.get(id)?.sort((a, b) => a.date.localeCompare(b.date));
-      if (!days) { result.unknown += sum(list, 'checked'); continue; }
-      if (sum(days, 'checked')) {
-        result.already++;
-        const extra = sum(list, 'critical') - sum(days, 'critical'), last = days.at(-1);
-        if (extra > 0) { last.checked += extra; last.critical += extra; result.critical += extra; }
+      if (!days) {
+        result.unknown += sum(list, 'checked');
+        const critical = sum(list, 'critical');
+        if (critical) result.unmatched = (result.unmatched ?? 0) + critical;
         continue;
       }
-      result.workloads++;
-      const paid = sum(list, 'cost'), requests = sum(list, 'requests');
-      if (paid && requests >= 20) for (const day of days) {
-        result.estimate += day.candidateCost;
-        day.candidateCost = Math.round(day.cost * (sum(list, 'candidateCost') / paid));
-        result.measured += day.candidateCost;
+      const daily = new Map();
+      for (const day of days) {
+        const { date, checked, passed, critical, compared } = day;
+        for (const item of day.checkDays ?? (checked ? [{ date, checked, passed, critical, compared }] : [])) daily.set(item.date, item);
       }
-      for (const { date, checked, passed, critical, compared } of list) {
-        // Checks can come from other days than the usage. Use the last day before them, or the first day.
-        const day = days.findLast(row => row.date <= date) ?? days[0];
-        day.checked += checked;
-        day.passed += passed;
-        day.critical += critical;
-        if (compared > 1) day.compared = Math.max(day.compared ?? 1, compared);
-        result.checks += checked;
-        result.critical += critical;
+      let added = false, repeated = false;
+      for (const item of list) {
+        const old = daily.get(item.date);
+        if (!old) {
+          daily.set(item.date, item);
+          result.checks += item.checked;
+          result.critical += item.critical;
+          added = true;
+          continue;
+        }
+        // Daily totals have no answer ids. Never add two totals for the same day.
+        const passed = Math.min(old.passed, item.passed), critical = Math.max(old.critical, item.critical);
+        const checked = passed + Math.max(old.checked - old.passed, item.checked - item.passed);
+        const compared = Math.max(old.compared ?? 1, item.compared ?? 1);
+        const dearer = old.cost && item.cost && item.candidateCost / item.cost > old.candidateCost / old.cost;
+        if (checked === old.checked && passed === old.passed && critical === old.critical && compared === (old.compared ?? 1) && !dearer) {
+          repeated = true;
+          continue;
+        }
+        daily.set(item.date, { ...(dearer ? item : old), checked, passed, critical, compared });
+        result.critical += critical - old.critical;
+        result.revised = (result.revised ?? 0) + 1;
+      }
+      if (repeated) result.already++;
+      if (added) result.workloads++;
+      const ordered = [...daily.values()].sort((a, b) => a.date.localeCompare(b.date));
+      const priced = ordered.filter(item => item.requests), paid = sum(priced, 'cost');
+      const ratio = paid && sum(priced, 'requests') >= 20 ? sum(priced, 'candidateCost') / paid : null;
+      for (const day of days) {
+        day.checked = day.passed = day.critical = 0;
+        day.checkDays = [];
+        if (ratio !== null && added) {
+          result.estimate += day.candidateCost;
+          day.candidateCost = Math.round(day.cost * ratio);
+          result.measured += day.candidateCost;
+        } else if (ratio !== null) day.candidateCost = Math.max(day.candidateCost, Math.round(day.cost * ratio));
+      }
+      let index = 0;
+      for (const item of ordered) {
+        while (days[index + 1]?.date <= item.date) index++;
+        const day = days[index];
+        day.checkDays.push(item);
+        for (const field of ['checked', 'passed', 'critical']) day[field] += item[field];
+        if (item.compared > 1) day.compared = Math.max(day.compared ?? 1, item.compared);
       }
     }
     return result;
