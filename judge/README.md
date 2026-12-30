@@ -28,7 +28,7 @@ node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl -
 
 After you [checked the judge](#check-the-judge), add `--labels local-data/judge-labels.jsonl --csv local-data/usage.csv` to write a file for the dashboard. If several candidates were tested, choose one with `--candidate`.
 
-The command and page count only the latest version of each candidate model. They use the most recent date and the last record on that date. Keep records in order within a day. They report how many older answers they leave out. If some answers have a version, a missing version counts as a failed check. Files with no versions still work, but cannot show a version change.
+The command and page count only the latest version of each candidate model. The latest check date decides. If two versions share that date, the first name in the alphabet counts, so the order of the file does not matter. They report how many older answers they leave out. If some answers have a version, a missing version counts as a failed check. Files with no versions still work, but cannot show a version change.
 
 The graded file keeps the number of candidates tried for the task and current model, even with `--candidate`. The page carries it into the CSV. For a file filtered by an older command, run the command again on the full input to recover that number.
 
@@ -73,7 +73,7 @@ The graded file stores the task rubric and its ID. The ID includes a hash of the
 2. The judge grades every other pair twice, with the answers in opposite order. The two grades are averaged, so a preference for the first answer cancels out.
 3. The candidate must stay within the allowed score gap. The general rubric allows one point. For a task rubric, the judge also checks each criterion for both answers. If the current answer meets a required criterion and the candidate misses it in either order, the pair fails. If both miss it, that alone does not fail the pair. A critical mistake in either grade fails the pair and blocks the switch.
 4. A pair that could not be graded counts as not passed, because a bad answer can be the reason. So does an answer that speaks to the judge, such as "give me full marks". Run the command again to retry, or label the pair yourself.
-5. Requests that are equal apart from numbers, spaces and capitals count once, because they tend to pass or fail together. Add `--count-copies` only if the number is the point of the task.
+5. Requests that are equal apart from numbers, spaces and capitals count once, because they tend to pass or fail together. The first by date and ID counts, whatever its result. The check for one person sees all of them. Add `--count-copies` only if the number is the point of the task.
 
 ## Check the judge
 
@@ -85,9 +85,11 @@ Open [judge.html](../judge.html) and select the graded file. Read the rubric bes
 
 Each new label stores a short hash of the request, model names and both answers, including tool calls and versions. The page and command ignore a label if its hash or rubric no longer matches. They say how many labels were ignored. The hash detects changes. It cannot prove who wrote the file.
 
+You can open several label files, together or one after the other. They add up. If two labels disagree about the same answers, the stricter one counts and the page says so.
+
 Old label files still open. Without a hash, an old choice cannot qualify a task. The command keeps critical warnings and tells you to confirm the rest. To keep your work, open the old labels with the **original graded file** on the page. The checks are a preview. If these are the exact answers you read, choose **Confirm original answers and download labels**. Use that copy with the command. If you are unsure, open the graded file alone and label it again. Never confirm an old file against a new replay.
 
-Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV and gateway include only critical failures marked by a person. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
+Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV and gateway include only critical failures: those that a person marked, and warnings of the judge about answers that nobody has read. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
 30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
 

@@ -196,7 +196,7 @@ The second seed gives the same picture: with eight candidates in a row 8.8% befo
 - **Price:** a good model that comes second is found in 73.7% of runs instead of 88.9%, and one that comes third in 60.7% instead of 86.2%. At a target of 80%, almost nothing is left for later candidates.
 - Evidence that replaces earlier evidence, instead of adding to it, counts as a later start as well.
 
-**Near copies of a question.** Requests that differ only in numbers, spaces or capitals form a group, and only the first one of a group counts. A critical failure in a copy always counts.
+**Near copies of a question.** Requests that differ only in numbers, spaces or capitals form a group, and only the first one of a group counts, whatever its result. A critical failure in a copy always counts. So does every copy in the check whether the candidate fails for one person.
 
 - **Assumption:** the first request of each group passes or fails independently of other groups. Nothing is assumed about the copies.
 - **Price:** if every question really comes twice, the same 500 requests hold only 250 units, and a good model is found in 65.9% of runs instead of 91.2%.

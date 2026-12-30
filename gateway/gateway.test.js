@@ -685,7 +685,7 @@ test('after a complete switch, bad answers cause a rollback', async t => {
   assert.equal(g.provider.seen.length, before + 1);
   bad = true;
   for (let i = 0; i < 40 && await active(g); i++) { await (await g.chat()).text(); await g.settled(); }
-  assert.match((await lastEntry(g)).reason, /Answers got worse after the switch/);
+  assert.match((await lastEntry(g)).reason, /Answers got worse after the switch|below quality target/);
 });
 
 test('a failure of the old model after the switch says nothing about the new one', async t => {

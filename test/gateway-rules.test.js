@@ -310,3 +310,28 @@ test('the last price day counts and the next request after it stays on the curre
   assert.equal(m.live(), false);
   assert.match(m.status(), /price expired/i);
 });
+
+const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]);
+const asked = (id, employee, content, fail) => ({ task: place.task, currentModel: place.current, candidateModel: place.candidate, employee, id, date: '2026-12-01',
+  messages: [{ role: 'user', content }], current: { text: 'ok', costMicros: 100 }, candidate: { text: 'ok', costMicros: 10, ...(fail && { error: 'Failed' }) } });
+
+test('near copies do not hide a person for whom the candidate fails', () => {
+  const m = machine();
+  for (let i = 0; i < 1000; i++) m.cards.add(asked('a' + i, 'A', 'Question ' + word(i)));
+  assert.equal(m.status(), 'Recommend');
+  for (let i = 0; i < 50; i++) m.cards.add(asked('b' + i, 'B', 'Where is order ' + i + '?', true));
+  assert.equal(m.cards.list()[0].pairs, 1001, 'copies are one check for the task');
+  assert.equal(m.status(), 'Below quality target');
+});
+
+test('a new version of the model can answer the same questions again', () => {
+  const m = machine(), ask = () => { for (let i = 0; i < 100; i++) m.cards.add(asked('q' + i, 'A', 'Question ' + word(i))); };
+  ask();
+  assert.equal(m.status(), 'Recommend');
+  ask();
+  assert.equal(m.cards.list()[0].pairs, 100, 'the same questions to the same version add nothing');
+  m.apply('model');
+  assert.notEqual(m.status(), 'Recommend');
+  ask();
+  assert.equal(m.status(), 'Recommend');
+});

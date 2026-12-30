@@ -78,6 +78,12 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     if (!cards.has(key)) cards.set(key, { task, current, candidate, epoch: epochOf({ task, current, candidate }), targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
     const card = cards.get(key), { days, seen } = card;
     reprice(card);
+    const { outcome } = decide(pair);
+    // Only a code of the person is kept, to notice when the candidate fails for somebody. This check
+    // can only stop a switch, so it sees near copies too.
+    const id = createHash('sha256').update(task + '\n' + pair.employee).digest('base64url').slice(0, 12), person = card.people[id] ??= [0, 0];
+    person[0]++;
+    if (outcome === 'fail') person[1]++;
     if (pair.messages) {
       const print = fingerprint(pair.messages, limits.copies);
       if (seen.includes(print)) { card.repeated++; return false; }
@@ -85,15 +91,11 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
       if (seen.length > remembered) seen.shift();
     }
     const day = days[date] ??= Object.fromEntries(fields.map(field => [field, 0]));
-    const { outcome } = decide(pair);
     day.pairs++;
     day[outcome === 'pass' ? 'passed' : outcome === 'fail' ? 'failed' : 'unscored']++;
-    // Only a code of the person is kept, to notice when the candidate fails for somebody.
-    const id = createHash('sha256').update(task + '\n' + pair.employee).digest('base64url').slice(0, 12), person = card.people[id] ??= [0, 0];
     card.all.pairs++;
-    person[0]++;
     if (outcome === 'pass') card.all.passed++;
-    if (outcome === 'fail') { card.all.failed++; person[1]++; }
+    if (outcome === 'fail') card.all.failed++;
     // A failed call costs little, so it must not make the candidate look cheaper.
     if (outcome !== 'fail') day.answered++;
     if (!pair.candidate.error && known(pair.current.costMicros) && known(pair.candidate.costMicros)) {
@@ -138,7 +140,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     card.since ??= Object.keys(card.days).sort()[0] ?? '';
     if (card.all.pairs) card.starts = (card.starts ?? 0) + 1;
     changed();
-    Object.assign(card, { targets: targets(current, candidate), epoch, days: {}, repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    Object.assign(card, { targets: targets(current, candidate), epoch, days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
   }
   function forget(model) {
     for (const card of cards.values()) if (card.current === model || card.candidate === model) reset(card);
