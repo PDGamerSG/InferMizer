@@ -1,0 +1,120 @@
+'use strict';
+
+const fs = require('node:fs');
+
+const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
+const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
+
+function state() {
+  return { active: new Map(), evidence: new Map(), checks: new Map(), windows: new Map(), sequence: 0,
+    versions: new Map(), costs: new Map(), history: [], legacy: new Map() };
+}
+
+// The same changes run on receipt and on restart. Keep only the latest state of each workload.
+// A report adds just its own fingerprints. Rewriting every earlier one would make the log grow quadratically.
+function apply(s, entry) {
+  const { action, id, item, route } = entry;
+  if (visible(entry)) {
+    const { route, item, remember, ...publicEntry } = entry;
+    s.history.push(publicEntry);
+    if (s.history.length > 200) s.history.shift();
+  }
+  if (action === 'import') {
+    for (const old of entry.evidence) {
+      s.evidence.set(workload(old), { ...old, seen: [...old.seen] });
+      s.sequence = Math.max(s.sequence, old.sequence ?? 0, old.blocked ?? 0);
+    }
+    s.legacy.clear();
+  }
+  if (item) {
+    const key = workload(item), seen = s.evidence.get(key)?.seen ?? [];
+    seen.push(...(entry.remember ?? []));
+    s.evidence.set(key, { ...item, seen });
+    s.sequence = Math.max(s.sequence, item.sequence ?? 0);
+  }
+  if (route) {
+    s.active.set(id, { ...route });
+    s.sequence = Math.max(s.sequence, route.override ?? 0);
+    if (action === 'advance') s.windows.delete(id);
+  }
+  if (action === 'roll back') {
+    s.active.delete(id);
+    s.checks.delete(id);
+    s.windows.delete(id);
+  }
+  if (action === 'check' && s.active.has(id)) {
+    const list = s.checks.get(id) ?? [];
+    list.push(entry.outcome);
+    if (list.length > 200) list.shift();
+    s.checks.set(id, list);
+  }
+  if (action === 'result' && s.active.has(id)) {
+    const window = s.windows.get(id) ?? { candidate: [], current: [] };
+    const list = window[entry.side];
+    list.push(entry.result);
+    if (list.length > entry.size) list.shift();
+    s.windows.set(id, window);
+  }
+  if (action === 'version') s.versions.set(entry.name, entry);
+  if (action === 'budget') s.budget = entry.value;
+  if (action === 'cost') s.costs.set(workload(entry), entry.event);
+  if (!entry.format && !item && ['critical', 'clear', 'roll back'].includes(action) &&
+      (action !== 'roll back' || entry.by !== 'operator')) {
+    const key = workload(entry), old = s.legacy.get(key) ?? {};
+    s.legacy.set(key, { ...old, ...entry, blocked: action === 'critical' ? entry.sequence || 1 : action === 'clear' ? undefined : old.blocked });
+  }
+  s.modern ||= Boolean(entry.format || item || route || action === 'import');
+}
+
+// Old routes and positive results lack the full identity. Keep blocks, spent starts and seen reports.
+function imported(s, saved = {}) {
+  const evidence = new Map((saved.evidence ?? []).map(item => [workload(item), item]));
+  for (const item of saved.routes ?? []) if (!evidence.has(workload(item))) evidence.set(workload(item), item);
+  for (const [key, record] of s.legacy) {
+    const old = evidence.get(key);
+    const cleared = record.action === 'clear' && record.sequence >= (old?.blocked ?? 0);
+    evidence.set(key, { ...old, ...record, critical: cleared ? 0 : old?.critical, starts: Math.max(old?.starts ?? 0, record.starts ?? 0),
+      blocked: record.blocked || (cleared ? undefined : old?.blocked),
+      seen: [...(old?.seen ?? []), ...(record.seen ?? [])] });
+  }
+  return [...evidence.values()].map(old => {
+    const { task, current, candidate, since, compared, sequence, blocked, critical, starts = 0 } = old;
+    const seen = new Set(old.seen);
+    for (const batch of [old, old.discarded]) if (batch?.checked !== undefined) {
+      seen.add(batch.checked + '/' + batch.passed);
+      if (batch.digest) seen.add(batch.digest);
+    }
+    return { task, current, candidate, since, compared, sequence, blocked: blocked || (critical ? 1 : undefined),
+      starts: starts + 1, seen: [...seen], forgotten: 'Old evidence lacks the model settings. Send new checks' };
+  });
+}
+
+// Read one block at a time. Only an unfinished last line can be lost in a crash.
+function readLog(file) {
+  const s = state();
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch (error) { if (error.code === 'ENOENT') return s; throw error; }
+  const buffer = Buffer.alloc(1 << 20), decoder = new TextDecoder('utf-8', { fatal: true });
+  let tail = Buffer.alloc(0), line = 0;
+  try {
+    for (;;) {
+      const n = fs.readSync(fd, buffer);
+      if (!n) break;
+      const bytes = tail.length ? Buffer.concat([tail, buffer.subarray(0, n)]) : buffer.subarray(0, n);
+      let start = 0, end;
+      while ((end = bytes.indexOf(10, start)) !== -1) {
+        line++;
+        const entry = JSON.parse(decoder.decode(bytes.subarray(start, end)));
+        if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'price', 'copy',
+          'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
+        apply(s, entry);
+        start = end + 1;
+      }
+      tail = Buffer.from(bytes.subarray(start));
+    }
+  } catch (cause) { throw new Error('Cannot read rollouts.jsonl at line ' + (line || 1) + '. Restore the log before starting.', { cause }); }
+  finally { fs.closeSync(fd); }
+  return s;
+}
+
+module.exports = { state, workload, visible, apply, imported, readLog };

@@ -273,7 +273,8 @@ test('ramp a healthy candidate to the last step, then roll back by hand', async 
   assert.equal((await g.chat()).headers.get('x-infermizer-model'), 'large');
   const { rollouts } = (await g.admin('rollouts')).body;
   assert.deepEqual(rollouts.map(entry => entry.action), ['promote', 'advance', 'advance', 'advance', 'complete', 'roll back']);
-  assert.equal(fs.readFileSync(path.join(g.dataDir, 'rollouts.jsonl'), 'utf8').trim().split('\n').length, 6);
+  assert.equal(fs.readFileSync(path.join(g.dataDir, 'rollouts.jsonl'), 'utf8').trim().split('\n').map(JSON.parse)
+    .filter(entry => ['promote', 'advance', 'complete', 'roll back'].includes(entry.action)).length, 6);
 });
 
 for (const stream of [false, true]) test('fall back and roll back when the candidate fails' + (stream ? ' while streaming' : ''), async t => {
@@ -393,27 +394,24 @@ const block = (g, name) => { fs.mkdirSync(path.join(g.dataDir, name)); return ()
 
 test('a promotion that cannot be saved is not live', async t => {
   const g = await setup(t, undefined, { shadow: { sample: 0 } }, always);
-  const free = block(g, 'routes.json.tmp');
+  const free = block(g, 'rollouts.jsonl');
   assert.equal((await g.admin('promote', { ...route, override: 'Pilot' })).status, 500);
   assert.equal((await g.chat()).headers.get('x-infermizer-model'), 'large');
   free();
   assert.equal((await g.admin('promote', { ...route, override: 'Pilot' })).status, 200);
 });
 
-for (const restartWith of ['a full disk', 'the disk repaired']) test('a rollback on a full disk stays rolled back after a restart with ' + restartWith, async t => {
+test('a rollback survives a restart with a stale route file', async t => {
   const g = await setup(t, ({ model }) => model === 'small' ? { status: 500 } : { text: 'x' }, { shadow: { sample: 0 } }, always);
   await g.admin('promote', { ...route, evidence: good });
-  const saved = fs.readFileSync(path.join(g.dataDir, 'routes.json'));
-  const free = block(g, 'routes.json.tmp');
+  const stale = JSON.stringify({ routes: [await active(g)] });
   for (let i = 0; i < 8; i++) await (await g.chat()).text();
   assert.equal(await active(g), undefined);
   assert.equal((await lastEntry(g)).action, 'roll back');
-  assert.ok((await g.admin('status')).body.writeErrors > 0);
-  free();
-  if (restartWith === 'a full disk') { await g.restart(); fs.writeFileSync(path.join(g.dataDir, 'routes.json'), saved); }
+  fs.writeFileSync(path.join(g.dataDir, 'routes.json'), stale);
   await g.restart();
   assert.equal(await active(g), undefined);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(g.dataDir, 'routes.json'))).routes.length, 0);
+  assert.equal(fs.readFileSync(path.join(g.dataDir, 'routes.json'), 'utf8'), stale);
 });
 
 test('a log entry that cannot be written is shown, and written later', async t => {

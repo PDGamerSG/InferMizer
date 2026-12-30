@@ -22,7 +22,7 @@ function readFile(file, fallback) {
  * Add JSON lines to a file. A crash or a full disk can leave half a line at the end. It is
  * removed first, or the next entry would be joined to it and lost as well.
  */
-function journal(file) {
+function journal(file, existing = false) {
   let clean = false;
   function repair() {
     let handle;
@@ -42,7 +42,9 @@ function journal(file) {
   return value => {
     if (!clean) repair();
     clean = false;
-    fs.appendFileSync(file, JSON.stringify(value) + '\n', { mode: 0o600 });
+    const flag = existing ? fs.constants.O_APPEND | fs.constants.O_WRONLY : 'a';
+    fs.appendFileSync(file, JSON.stringify(value) + '\n', { mode: 0o600, flag });
+    existing = true;
     clean = true;
   };
 }
@@ -90,14 +92,14 @@ function forget(file, day) {
  * aside and saved before each call, so calls running together cannot pass the cap and a
  * crash cannot forget money already spent.
  */
-function budget(file, cap, now = () => new Date(), { write = writeFile, report = () => {} } = {}) {
+function budget(file, cap, now = () => new Date(), { latest, write = writeFile, report = () => {} } = {}) {
   const today = () => now().toISOString().slice(0, 10);
-  const saved = readFile(file, { day: '', spent: 0 });
+  const saved = latest ?? readFile(file, { day: '', spent: 0 });
   if (typeof saved.day !== 'string' || !Number.isSafeInteger(saved.spent) || saved.spent < 0) throw new Error('Damaged file: ' + file);
   let { day, spent } = saved, held = 0;
   // A clock that moves back must not give the same day a second budget.
   const roll = () => { if (day < today()) { day = today(); spent = 0; held = 0; } };
-  const save = () => write(file, { day, spent: spent + held });
+  const save = () => write(file, { day, spent: spent + held, event: require('node:crypto').randomUUID() });
   const status = () => { roll(); return { day, spentMicros: spent, reservedMicros: held, capMicros: cap }; };
   return {
     reserve(amount) {

@@ -12,9 +12,16 @@ const saving = (own, old) => own.priced >= 20 && old?.priced >= 20 ? Math.round(
  * What live answers really cost, for each task, requested model and model that answered. `quote` names
  * the prices behind a pair of models. The team storage reads the model versions from `targets`.
  */
-function costs(saved = [], targets, quote = () => undefined) {
+function costs(saved = [], targets, quote = () => undefined, write) {
   const name = row => JSON.stringify([row.task, row.asked, row.served]);
   const rows = new Map(saved.filter(row => row.targets === targets(row.asked, row.served) && row.prices === quote(row.asked, row.served)).map(row => [name(row), row]));
+
+  function stamp(row) {
+    if (!write) return;
+    const event = require('node:crypto').randomUUID();
+    write(row, event);
+    row.event = event;
+  }
 
   function add({ task, asked, served, costMicros, date }) {
     const key = name({ task, asked, served });
@@ -22,6 +29,7 @@ function costs(saved = [], targets, quote = () => undefined) {
       if (rows.size >= most) rows.delete(rows.keys().next().value);
       rows.set(key, { task, asked, served, targets: targets(asked, served), prices: quote(asked, served), days: {} });
     }
+    stamp(rows.get(key));
     const { days } = rows.get(key), day = days[date] ??= { requests: 0, priced: 0, costMicros: 0 };
     day.requests++;
     if (costMicros !== null) { day.priced++; day.costMicros += costMicros; }
@@ -35,6 +43,7 @@ function costs(saved = [], targets, quote = () => undefined) {
   function lost({ task, asked, served, date }) {
     const row = rows.get(name({ task, asked, served })), { priced, costMicros } = total(row);
     if (!priced) return;
+    stamp(row);
     const day = row.days[date] ??= { requests: 0, priced: 0, costMicros: 0 };
     day.costMicros += Math.round(costMicros / priced);
   }

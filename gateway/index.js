@@ -13,6 +13,7 @@ const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
 const { shadow, attachments } = require('./shadow');
 const { routes, Refused } = require('./routes');
+const { workload, visible, readLog, imported, apply } = require('./log');
 const { versions } = require('./versions');
 
 const maxChat = 4 * 1024 * 1024, maxAdmin = 64 * 1024;
@@ -75,39 +76,57 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   }
   const quietly = work => { try { return work(); } catch { /* A failed write was counted by track. */ } };
   const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
-  const served = versions(readFile(file('versions.json'), []), config.models, (name, from, to) => {
+  const addPair = journal(file('pairs.jsonl')), addEvent = journal(file('rollouts.jsonl'), fs.existsSync(file('rollouts.jsonl')));
+  const book = readLog(file('rollouts.jsonl')), changed = new Set();
+  const log = entry => track('rollouts.jsonl', () => addEvent(entry));
+  const clock = () => new Date(now?.() ?? Date.now()).toISOString();
+  const previousCards = readFile(file('scorecards.json'), []);
+  if (!book.modern) {
+    const saved = readFile(file('routes.json'), null);
+    if (saved || book.legacy.size || previousCards.length) {
+      const evidence = imported(book, saved ?? {});
+      for (const card of previousCards) {
+        const item = evidence.find(item => workload(item) === workload(card));
+        const { task, current, candidate, since, starts = 0 } = card;
+        const old = item ?? { task, current, candidate, since, seen: [], forgotten: 'Old scorecard. Send new checks' };
+        old.starts = Math.max(old.starts ?? 0, starts + 1);
+        if (card.all) old.seen.push(card.all.pairs + '/' + card.all.passed);
+        if (!item) evidence.push(old);
+      }
+      const entry = { action: 'import', format: 1, at: clock(), evidence };
+      log(entry);
+      apply(book, entry);
+    }
+  }
+  const storedVersions = readFile(file('versions.json'), []);
+  const served = versions([...book.versions.values()], config.models, (name, from, to) => {
     live.forget(name);
     ledger.forget(name);
     changed.add('costs.json');
     if (from) notices.modelChanged(name, from, to);
-  });
+  }, record => live.commit({ action: 'version', at: clock(), ...record }, true));
+  if (JSON.stringify(served.save()) !== JSON.stringify(storedVersions)) changed.add('versions.json');
   const { targets } = served;
-  const addPair = journal(file('pairs.jsonl')), addEvent = journal(file('rollouts.jsonl'));
-
   const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())), {
-    write: (name, value) => track('budget.json', () => writeFile(name, value)), report: notices.budget });
-  const changed = new Set();
-  const cards = scorecards(readFile(file('scorecards.json'), []), config.policy, targets, () => changed.add('scorecards.json'));
-  const previous = readFile(file('costs.json'), []);
-  const ledger = costs(previous, targets, (asked, served) => prices(config.models, asked, served));
-  if (ledger.save().length !== previous.length) changed.add('costs.json');
-  const past = fs.existsSync(file('rollouts.jsonl'))
-    ? fs.readFileSync(file('rollouts.jsonl'), 'utf8').trim().split('\n').flatMap(line => quietly(() => JSON.parse(line)) ?? []) : [];
-  // Recovery records belong in the journal. The rollout API lists routing decisions.
-  const history = past.filter(entry => entry.action !== 'critical').slice(-200);
-  const live = routes({ settings: config.rollout, policy: config.policy, cards, saved: readFile(file('routes.json'), {}), targets, random, now,
-    currentVersion: served.current, ended: notices.ended, checked: notices.quality,
-    save: state => track('routes.json', () => writeFile(file('routes.json'), state)),
-    log(entry) {
-      track('rollouts.jsonl', () => addEvent(entry));
-      if (entry.action === 'critical') return;
-      history.push(entry);
-      if (history.length > 200) history.shift();
+    latest: book.budget, report: notices.budget,
+    write(name, value) {
+      live.commit({ action: 'budget', at: clock(), value });
+      track('budget.json', () => writeFile(name, value));
     } });
-  live.check(config.models, new Map(past.map(entry => [entry.id, entry.action])), past);
+  const valid = previousCards.filter(card => card.event && book.evidence.get(workload(card))?.copy === card.event);
+  if (valid.length !== previousCards.length) changed.add('scorecards.json');
+  const cards = scorecards(valid, config.policy, targets, () => changed.add('scorecards.json'), (place, totals) => live.copy(place, totals));
+  const previous = readFile(file('costs.json'), []);
+  const relevant = previous.filter(row => row.event && book.costs.get(workload({ task: row.task, current: row.asked, candidate: row.served })) === row.event);
+  const ledger = costs(relevant, targets, (asked, served) => prices(config.models, asked, served),
+    ({ task, asked: current, served: candidate }, event) => live.commit({ action: 'cost', at: clock(), task, current, candidate, event }));
+  if (ledger.save().length !== previous.length) changed.add('costs.json');
+  const live = routes({ settings: config.rollout, policy: config.policy, cards, journal: book, targets, random, now, log,
+    currentVersion: served.current, ended: notices.ended, checked: notices.quality });
+  live.check(config.models);
 
   // Counters are saved once per second. A write that fails is tried again the next time.
-  const writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': () => served.save() };
+  const writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': served.save };
   const note = (name, version) => { if (served.note(name, version)) changed.add('versions.json'); };
   let swept = '';
   function maintain() {
@@ -183,7 +202,7 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
     };
     const pay = (served, { costMicros }) => {
       if (!tags) return;
-      ledger.add({ task: tags.task, asked: model.name, served, costMicros, date: today() });
+      quietly(() => ledger.add({ task: tags.task, asked: model.name, served, costMicros, date: today() }));
       changed.add('costs.json');
       const route = choice && live.find(tags.task, model.name);
       if (route) notices.measured(route, ledger.saving(route));
@@ -201,7 +220,7 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
       }
       // A refused call is free. Any other failure may still be charged.
       if (tags && !result.error.reason?.startsWith('Status ')) {
-        ledger.lost({ task: tags.task, asked: model.name, served: choice.candidate, date: today() });
+        quietly(() => ledger.lost({ task: tags.task, asked: model.name, served: choice.candidate, date: today() }));
         changed.add('costs.json');
       }
       if (result.sent) {
@@ -238,9 +257,9 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
     if (req.method === 'GET') {
       if (url === '/api/status' || url === '/api/alerts') notices.refresh(live, ledger, spend);
       if (url === '/api/alerts') return send(res, 200, { alerts: notices.list() });
-      if (url === '/api/status') return send(res, 200, { ...counts, openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions: live.decisions(), routes: live.list(), costs: ledger.list() });
+      if (url === '/api/status') return send(res, 200, { ...counts, logWritable: live.writable(), openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions: live.decisions(), routes: live.list(), costs: ledger.list() });
       if (url === '/api/scorecards') return send(res, 200, { scorecards: cards.list() });
-      if (url === '/api/rollouts') return send(res, 200, { rollouts: [...history, ...live.unwritten().filter(entry => entry.action !== 'critical')] });
+      if (url === '/api/rollouts') return send(res, 200, { rollouts: [...book.history, ...live.unwritten().filter(visible)] });
     }
     const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply, '/api/clear': live.clear };
     if (req.method !== 'POST' || !Object.hasOwn(actions, url)) throw new Refused('Unsupported route', 404);

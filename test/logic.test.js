@@ -283,9 +283,8 @@ test('a critical failure survives a damaged state file', async t => {
   assert.equal((await g.post('/api/promote', { ...place, evidence: result(100) })).status, 409);
   await g.close();
   fs.writeFileSync(g.file('routes.json'), '{"routes":[],"evid');
-  await assert.rejects(g.open(), /Move it away to start again/);
-  fs.renameSync(g.file('routes.json'), g.file('routes.old')); // The user does what the message says.
-  await g.open();
+  await g.open(); // Once the log has state, even a damaged legacy file is ignored.
+  assert.equal(fs.readFileSync(g.file('routes.json'), 'utf8'), '{"routes":[],"evid');
   assert.equal((await g.post('/api/promote', { ...place, evidence: result(100) })).status, 409);
 });
 

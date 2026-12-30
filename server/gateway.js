@@ -23,7 +23,8 @@ function readGateway(folder) {
   // The last line can be half written. It arrives with the next run.
   const lines = (log ?? '').split('\n').slice(0, -1).filter(Boolean);
   const events = lines.flatMap(line => { try { return [{ ...JSON.parse(line), hash: hash(line) }]; } catch { return []; } });
-  return { events, costs, checks, damaged: lines.length - events.length };
+  const actions = ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear', 'critical'];
+  return { events: events.filter(entry => actions.includes(entry.action)), costs, checks, damaged: lines.length - events.length };
 }
 
 /**

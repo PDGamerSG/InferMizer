@@ -44,7 +44,7 @@ function penaltyFor(tested, candidate, threshold) {
  * broken JSON and exact matches. They cannot grade other text, so such a pair is "unscored".
  * `targets` names the models behind a pair of names. Results of other models are discarded.
  */
-function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate, changed = () => {}) {
+function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate, changed = () => {}, write) {
   const cards = new Map(saved.map(card => card.all ? card : { ...card, people: {}, all: Object.fromEntries(['pairs', 'passed', 'failed'].map(field =>
     [field, Object.values(card.days ?? {}).reduce((sum, day) => sum + day[field], 0)])) }).map(card => [JSON.stringify([card.task, card.current, card.candidate]), card]));
 
@@ -79,14 +79,17 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     const card = cards.get(key), { days, seen } = card;
     reprice(card);
     const { outcome } = decide(pair);
+    const print = pair.messages && fingerprint(pair.messages, limits.copies);
+    const repeat = print && seen.includes(print);
+    if (write) card.event = write({ task, current, candidate }, { checked: card.all.pairs + (repeat ? 0 : 1),
+      passed: card.all.passed + (!repeat && outcome === 'pass' ? 1 : 0) });
     // Only a code of the person is kept, to notice when the candidate fails for somebody. This check
     // can only stop a switch, so it sees near copies too.
     const id = createHash('sha256').update(task + '\n' + pair.employee).digest('base64url').slice(0, 12), person = card.people[id] ??= [0, 0];
     person[0]++;
     if (outcome === 'fail') person[1]++;
-    if (pair.messages) {
-      const print = fingerprint(pair.messages, limits.copies);
-      if (seen.includes(print)) { card.repeated++; return false; }
+    if (print) {
+      if (repeat) { card.repeated++; return false; }
       seen.push(print);
       if (seen.length > remembered) seen.shift();
     }
@@ -148,6 +151,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
 
   return {
     add, forget, reset, hopeless, configure,
+    raw: ({ task, current, candidate }) => cards.get(JSON.stringify([task, current, candidate])),
     candidates, epochs(read) { epochOf = read; },
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */
     get(task, current, candidate, penalty = 1) {
