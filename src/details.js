@@ -65,7 +65,7 @@ const InferDetails = (() => {
     update();
     return [make('p', { class: 'note' }, sides.assumption), make('p', {}, sides.breakEven),
       make('label', { for: field.id }, 'What does one bad answer cost your team?'),
-      make('p', { class: 'note small', id: 'answerCostHelp' }, 'In US dollars, count time to spot and fix it, a refund or a lost customer.'),
+      make('p', { class: 'note small', id: 'answerCostHelp' }, 'In US dollars. Count the time to notice and repair it, a refund, or a lost customer.'),
       field, result, ...(sides.reminder ? [make('p', { class: 'note' }, sides.reminder)] : [])];
   }
 
