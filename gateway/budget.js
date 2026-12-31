@@ -74,6 +74,8 @@ function journal(file, existing = false, needsNewline = false, alone = false) {
       fs.appendFileSync(file, '\n', { flag: fs.constants.O_APPEND | fs.constants.O_WRONLY });
       needsNewline = false;
     } else if (!clean) repair();
+    // Both change the length on purpose. A failed write below goes back to this one.
+    if (alone) size = length();
     clean = false;
     const flag = existing ? fs.constants.O_APPEND | fs.constants.O_WRONLY : 'a';
     fs.appendFileSync(file, JSON.stringify(value) + '\n', { mode: 0o600, flag });

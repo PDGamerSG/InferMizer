@@ -180,7 +180,8 @@ async function sendEvidence(url, token, items, transport = fetch) {
       else if (item.hold && reply?.status === 'Recommend') errors.push('The gateway ignored the hold for ' + name + '. Do not switch. Update the gateway.');
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
-      } else console.log('Gateway, ' + item.task + ': ' + reply.status);
+      } else if (reply.saved === false) errors.push('The gateway could not save the result for ' + name + '. Free its disk and send it again');
+      else console.log('Gateway, ' + item.task + ': ' + reply.status);
     } catch { errors.push('Could not reach the gateway for ' + name); }
   }
   if (errors.length) throw new Error(errors.join('\n'));
