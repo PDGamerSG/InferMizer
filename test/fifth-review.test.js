@@ -86,3 +86,21 @@ test('7. a critical failure of one person blocks the task in the judge and on th
   assert.equal(decide(pairs).status, 'Critical failure');
   assert.deepEqual(page(bill(['P', 'Q']), judge.checksFile(pairs)).map(item => item.status), ['Critical failure', 'Critical failure']);
 });
+
+test('8. a small newest group that clearly fails holds the switch, and the promised number of good answers ends it', () => {
+  const topics = ['invoice', 'order', 'parcel', 'refund', 'ticket'], before = [...many(300), ...topics.map(name => pair({ q: 'Status of ' + name + ' 1' }))];
+  const late = (n, bad) => Array.from({ length: n }, (_, i) => pair({ d: 9, q: 'Status of ' + topics[i % 5] + ' ' + (i + 2), bad: i < bad }));
+  for (const [size, bad] of [[30, 30], [30, 12], [10, 8]]) assert.equal(decide([...before, ...late(size, bad)]).reason, 'recent', bad + ' of ' + size);
+  assert.equal(decide([...before, ...late(30, 5)]).status, 'Recommend', 'five failures can be chance');
+  for (const [size, bad] of [[30, 12], [60, 25], [100, 14], [250, 40]]) {
+    const pairs = [...many(1500), ...many(size, i => ({ d: 9, bad: i < bad }))], { needed } = decide(pairs).hold;
+    assert.equal(decide([...pairs, ...many(needed - 1, { d: 10 })]).reason, 'recent', size + ' ' + bad + ' ' + needed);
+    assert.equal(decide([...pairs, ...many(needed, { d: 10 })]).status, 'Recommend', size + ' ' + bad + ' ' + needed);
+  }
+});
+
+test('the quick test for a miss agrees with the search for the range', () => {
+  const quick = (passed, total, goal) => engine.recentFailures([{ date: '2026-12-01', checked: total, passed }], goal) !== undefined;
+  for (const goal of [0.8, 0.9, 0.95]) for (let total = 1; total < 100; total += 3) for (let passed = 0; passed <= total; passed++)
+    assert.equal(quick(passed, total, goal), engine.sequence(passed, total).high < goal, [passed, total, goal].join());
+});

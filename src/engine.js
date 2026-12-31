@@ -39,6 +39,12 @@ const InferEngine = (() => {
     return { low: passed ? end(0) : 0, high: failed ? end(1) : 1 };
   }
 
+  // Whether the whole range lies under the target. The same answer as `sequence(...).high < threshold`, without the search.
+  function misses(passed, total, threshold, alpha = 0.05) {
+    const failed = total - passed;
+    return total > 0 && passed < threshold * total && logBeta(19 + passed, 1 + failed) - logBeta(19, 1) - Math.log(1 / alpha)
+      >= (passed ? passed * Math.log(threshold) : 0) + failed * Math.log(1 - threshold);
+  }
   const supports = (bound, threshold) => bound >= threshold;
   const lowerBound = (passed, total, penalty = 1) => sequence(passed, total, 0.05 / penalty).low;
 
@@ -90,29 +96,28 @@ const InferEngine = (() => {
     return low - checked;
   }
 
-  // D3. Test every suffix of whole days. Adding a failure can never
-  // push a bad day out of all the windows that included it.
+  // Recent failures. Test every group of newest whole days. Adding a failure can never
+  // push a bad day out of all the groups that included it.
   function recent(days, threshold) {
     if (!days) return;
-    const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
-    let checked = 0, bad = 0, hold, needed = 0;
-    for (const day of sorted) {
+    const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date)), groups = [];
+    let checked = 0, bad = 0;
+    for (const [i, day] of sorted.entries()) {
       checked += day.checked;
       bad += day.checked - day.passed;
+      if (sorted[i + 1]?.date !== day.date) groups.push({ from: day.date, checked, bad });
     }
-    // Visit the longest suffix first. Enough passes to clear it may bring a
-    // shorter suffix up to 100 answers, so check those too.
-    for (const [i, day] of sorted.entries()) {
-      if (checked + needed < 100) break;
-      if (sorted[i - 1]?.date !== day.date) {
-        const allowed = Math.floor((1 - threshold) * checked + 1e-9);
-        if (checked >= 100 && bad > allowed) hold = { from: day.date, checked, bad, allowed };
-        needed = Math.max(needed, Math.ceil((bad - 1e-9) / (1 - threshold)) - checked);
-      }
-      checked -= day.checked;
-      bad -= day.checked - day.passed;
-    }
-    if (hold) return { ...hold, needed };
+    // `more` good answers in a row join every group. A group below 100 counts only if it proves a rate
+    // under the goal, such as 30 failures in a row. One more failure can only add to each group.
+    const allowed = size => Math.floor((1 - threshold) * size + 1e-9);
+    const holds = ({ checked: size, bad: wrong }, more = 0) => size + more >= 100 ? wrong > allowed(size + more) : misses(size + more - wrong, size + more, threshold);
+    const hold = groups.find(group => holds(group));
+    if (!hold) return;
+    // From 100 more answers on, every group is large, and this many good ones are enough for all of them.
+    const most = Math.max(...groups.map(group => Math.ceil((group.bad - 1e-9) / (1 - threshold)) - group.checked));
+    let needed = 1;
+    while (needed < Math.min(most, 100) && groups.some(group => holds(group, needed))) needed++;
+    return { ...hold, allowed: allowed(hold.checked), needed: needed < 100 ? needed : most };
   }
 
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
@@ -373,6 +378,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

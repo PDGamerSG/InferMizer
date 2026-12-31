@@ -34,6 +34,15 @@ function anyOver(days, size) {
   }
   return false;
 }
+function provenSmall(days) {
+  let checked = 0, passed = 0;
+  for (let i = days.length - 1; i >= 0 && checked < 100; i--) {
+    checked += days[i].checked;
+    passed += days[i].passed;
+    if (checked < 100 && passed < goal * checked && sequence(passed, checked).high < goal) return true;
+  }
+  return false;
+}
 const under = ({ checked, passed }) => checked >= 20 && sequence(passed, checked).high < goal;
 
 /**
@@ -73,6 +82,8 @@ const rules = {
   // One more failure can complete the newest 100 and push an older bad day out. Looking at every newest
   // group of at least 100 avoids that: a failure can only add to each group.
   'D3 any newest 100 or more over': days => anyOver(days, 100),
+  // A small newest group counts as well if it already proves a rate under the goal, such as 30 failures in a row.
+  'D4 D3, or a small group proves it': days => anyOver(days, 100) || provenSmall(days),
   'none: only all checks together': () => false
 };
 const names = Object.keys(rules);
@@ -183,7 +194,7 @@ function hidden(from, to, perDay, { runs = 600, seed = 5 } = {}) {
   return Object.fromEntries(names.map(name => [name, { known: middle(waits[name].known), hidden: middle(waits[name].hidden) }]));
 }
 
-// Repeat D3 at 20 checks a day. Split the questions into two files and
+// Repeat D4, the rule in use, at 20 checks a day. Split the questions into two files and
 // repeat one of them each day. Copies have a later ID and the same label.
 function records(rate, to) {
   const checks = require('../src/checks'), next = random(to ? 7 : 31122026);
@@ -198,7 +209,7 @@ function records(rate, to) {
         employee: 'P', team: 'T', task: 'T', current: 'L', candidate: 'S', costMicros: 100, candidateCostMicros: 1,
         outcome: i % 20 < day.passed ? 'pass' : 'fail', sure: true, basis: 'rule', critical: false }));
     }
-    const data = files.flatMap(file => checks.parse(file.join('\n')));
+    const data = files.flatMap(file => checks.parse([...file, JSON.stringify({ type: 'end', v: 1, checks: file.length, candidates: 0 })].join('\n')));
     let hit = false, wait = Infinity;
     for (let n = to ? 30 : 1; n <= list.length; n++) {
       const [item] = checks.decide(data.filter(r => r.date <= list[n - 1].date));
@@ -220,9 +231,9 @@ function records(rate, to) {
 }
 
 if (require.main === module && process.argv.includes('--records')) {
-  const d3 = names.find(name => name.startsWith('D3'));
-  for (const rate of [0.92, 0.95, 0.98]) console.log(rate, steady(rate, 20)[d3], records(rate));
-  for (const to of [0.88, 0.85, 0.70]) console.log('0.95 to', to, falls(0.95, to, 20)[d3], records(0.95, to));
+  const used = names.find(name => name.startsWith('D4'));
+  for (const rate of [0.92, 0.95, 0.98]) console.log(rate, steady(rate, 20)[used], records(rate));
+  for (const to of [0.88, 0.85, 0.70]) console.log('0.95 to', to, falls(0.95, to, 20)[used], records(0.95, to));
 } else if (require.main === module) {
   const pct = value => (value * 100).toFixed(1) + '%', cell = value => String(value).padStart(13), show = n => n === Infinity ? 'over 600' : String(n);
   const table = (title, heads, rows) => { console.log('\n' + title + '\n' + ''.padEnd(34) + heads.map(cell).join('')); for (const name of names) console.log(name.padEnd(34) + rows.map(row => cell(row(name))).join('')); };

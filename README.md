@@ -2,7 +2,7 @@
 
 InferMizer helps teams decide when a smaller language model can handle an employee's recurring task. It compares the cost of the same workload on two models and requires evidence of acceptable quality before recommending a switch.
 
-> **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found faults that could approve a model wrongly, and not all of them are fixed. Read answers yourself, and let a person decide.
+> **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found more than 70 faults. Many of them could approve a model wrongly or lose a serious mistake. The known ones are fixed. No company has used it for a real switch yet. Read answers yourself, and let a person decide. See [what it cannot do](#what-it-cannot-do).
 
 Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 
@@ -36,6 +36,25 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 | Savings in the workspace, on the landing page and in the live demo | **Invented** sample data, except the real test above | [Samples](src/sample.js) |
 | Savings of a real switch in a company | **Not measured yet** | [Roadmap](docs/roadmap.md#not-proven-yet) |
 | Results of the rule on real models | **Not run yet.** The plan was fixed before the data was opened | [Plan](docs/coderoute-plan.md) |
+
+## What it cannot do
+
+**Evidence**
+- It cannot tell if your checks represent real use. Take requests at random, from different people and days.
+- Near copies are found only if they differ in numbers, spaces or capitals. The same question in other words counts again. So does an answer whose request text is missing from the file.
+- A daily total cannot show the order inside a day. A fall inside one day shows at the end of that day.
+- The 5% limit for wrong approvals holds for one task. With many tasks, expect a wrong approval somewhere more often.
+- A judge that agrees with 30 of your labels can still be wrong on rare cases.
+- A good model waits sometimes. With 20 checks a day, one that is right 95% of the time was on hold in about 1% of looks. A second candidate or a new version needs more checks than the first.
+
+**Files**
+- A checks file that was cut or changed by accident is refused. Nothing stops a person who changes it on purpose.
+- The gateway cannot notice that the end of its log was cut. A power loss was not tested. [More limits of the gateway](gateway/README.md#files).
+- A program with the admin token can send totals to the gateway, and good ones can still approve a switch there.
+- The team storage keeps daily totals only, so it never approves.
+
+**Not tried yet**
+- A real switch in a company, a vendor invoice, a month of real traffic, and most vendors. See the [roadmap](docs/roadmap.md#not-proven-yet).
 
 ## From spend to a switch
 

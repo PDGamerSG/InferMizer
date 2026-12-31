@@ -60,7 +60,7 @@ const InferExplain = (() => {
       const { bad, checked, allowed, from } = proof.hold;
       return { tone: 'wait', decision: 'Wait with the switch', streak: engine.wait(proof),
         reason: count(bad) + ' of the newest ' + count(checked) + ' were bad, and your goal allows ' + count(allowed) + '.',
-        changes: 'Read the ' + plural(bad, 'bad answer') + ' since ' + from + '. Check new answers until every group of newest whole days with at least 100 checks meets your goal.', more: proof.hold.needed };
+        changes: 'Read the ' + plural(bad, 'bad answer') + ' since ' + from + '. Then check new ones.', more: proof.hold.needed };
     }
     if (proof.stage === 'Ready') return { tone: 'go', decision: 'Switch to ' + candidate + ', step by step',
       reason: good + ', and nobody found a serious mistake. That is strong support for at least ' + goal(threshold) + ' good answers on requests like these.',

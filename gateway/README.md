@@ -229,6 +229,7 @@ Known limits:
 - **A power loss was not tested.** The gateway writes each line at once, but does not force it to the disk. The last lines can be lost.
 - **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.
 - **A provider that switches between two version names** starts the checks again each time. Such a model never collects enough evidence. An override works only until the name changes again.
+- **A repeated question counts once here, with its first answer.** The workspace uses the average of all answers. The check for one person sees every answer, and after a complete switch every compared answer counts.
 - **The clock.** A step back of up to 10 minutes changes nothing. A larger one pauses candidate traffic until the time of the last check is reached, or new checks arrive.
 
 ## Limits

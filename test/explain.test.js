@@ -97,7 +97,7 @@ test('a hold because of recent failures says how many there are, how many are fi
   assert.equal(found.reason, 'recent');
   const words = explain(found, base);
   assert.match(words.reason, /12 of the newest 100 were bad, and your goal allows 10/);
-  assert.match(words.changes, /12 bad answers since 2026-12-10.*every group.*at least 100 checks meets your goal/);
+  assert.match(words.changes, /12 bad answers since 2026-12-10\. Then check new ones/);
   // What the text promises is what the engine does.
   assert.equal(analyze(singles([...rows.slice(0, 9), day(10, 90)])).workloads[0].status, 'Recommend');
   assert.deepEqual(actions(list(analyze(rows), base, detectAll(rows))).map(step => step.title), ['Wait with Routing']);
