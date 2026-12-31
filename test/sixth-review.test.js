@@ -236,3 +236,38 @@ test('12. an old part of the log without numbers cannot be cut away', async t =>
   fs.writeFileSync(log, whole);
   await g.open();
 });
+
+// ---- Two spellings of one task ----
+
+test('13. a critical failure blocks every spelling of the task', async t => {
+  const g = await start(t);
+  await g.evidence(report(100, 98, { task: 'T', critical: 1 }));
+  for (const task of ['t', 'Ｔ']) {
+    assert.equal((await g.evidence(report(100, 100, { task }))).body.status, 'Critical failure', JSON.stringify(task));
+    assert.equal((await g.promote({ task })).status, 409);
+  }
+  await g.restart();
+  assert.equal((await g.promote({ task: 't' })).status, 409, 'after a restart');
+  // The operator clears the task once, under any of its names.
+  assert.equal((await g.post('/api/clear', { ...place, task: 't', reason: 'Fixed the prompt' })).status, 200);
+  assert.equal((await g.evidence(report(120, 120, { task: 'T' }))).body.status, 'Recommend');
+  assert.equal((await g.promote({ task: 'T' })).status, 200);
+});
+
+test('13b. it also stops a switch that runs under another spelling', async t => {
+  const g = await start(t);
+  await g.promote({ evidence: report(100) });
+  assert.equal(await g.served(), 'small');
+  await g.evidence(report(90, 89, { task: 't', critical: 1 }));
+  assert.equal(await g.served(), 'large');
+  assert.deepEqual((await g.get('status')).routes, []);
+  await g.restart();
+  assert.equal(await g.served(), 'large');
+});
+
+test('13c. another task and another candidate are not blocked', async t => {
+  const g = await start(t);
+  await g.evidence(report(100, 98, { critical: 1 }));
+  assert.equal((await g.evidence(report(100, 100, { task: 'T2' }))).body.status, 'Recommend');
+  assert.equal((await g.evidence(report(100, 100, { candidate: 'tiny' }))).body.status, 'Recommend');
+});
