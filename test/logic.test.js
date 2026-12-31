@@ -303,9 +303,11 @@ test('a critical failure survives another spelling of the same address', async t
 });
 
 test('a new start after a clear needs stronger evidence, like any other new start', () => {
-  const replaced = live().gate, cleared = live().gate;
+  let time = Date.parse('2026-12-01');
+  const replaced = live({ now: () => time }).gate, cleared = live().gate;
   replaced.supply(result(50, 30));
-  assert.equal(replaced.supply(result(45)).status, 'More samples needed');
+  time += 86400000;
+  assert.equal(replaced.supply(result(45, 45, { newest: '2026-12-02', oldest: '2026-12-02' })).status, 'More samples needed');
   cleared.supply(result(50, 30, { critical: 1 }));
   cleared.clear({ ...place, reason: 'Prompt fixed' });
   assert.equal(cleared.supply(result(45)).status, 'More samples needed');
