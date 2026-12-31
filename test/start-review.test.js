@@ -303,3 +303,32 @@ test('no streak can settle a disagreement with daily totals', () => {
   const result = fromUsage([daily('Ana', '100,89,0')], 39);
   assert.equal(result.shortest, null);
 });
+
+test('a late click in a 2000-answer table still takes under 100 ms', async t => {
+  const list = pairs(2000), labels = start.order(list).slice(0, -1).map(label);
+  const { open, get, choose } = page();
+  await open('saved', start.save({ csv, item, pairs: list, labels }));
+  const before = performance.now();
+  choose('same');
+  const ms = performance.now() - before;
+  t.diagnostic('Last page click ' + ms.toFixed(2) + ' ms');
+  assert.match(get('count').textContent, /2000 read, 0 left/);
+  assert.ok(ms < 100, ms + ' ms');
+});
+
+test('the exported checks match a fresh judge decision after undo and relabelling', async () => {
+  const { enter, open, get, saved, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(50));
+  for (let i = 0; i < 45; i++) choose('same');
+  get('undo').events.click();
+  get('seriousA').checked = get('seriousB').checked = true;
+  choose('same');
+  get('save').events.click();
+  const back = start.open(saved.at(-1));
+  const find = item => item?.children?.reduce((found, child) => found ?? (child?.text === 'Download the checks file' ? child : find(child)), undefined);
+  find(get('next')).events.click();
+  const actual = checks.decide(checks.parse(saved.at(-1)))[0];
+  const expected = judge.assess(start.order(back.pairs).slice(0, 45), back.labels).decisions[0];
+  assert.deepEqual(actual, expected);
+});

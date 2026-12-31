@@ -183,13 +183,21 @@ const InferStart = (() => {
   const settled = pair => compare.decide(pair).outcome !== 'unscored';
 
   // The page replaces the whole list on each import. Between clicks only labels change.
-  const prepare = pairs => order(pairs).map(pair => ({ pair, outcome: compare.decide(pair).outcome }));
+  const prepare = pairs => ({ list: order(pairs).map(pair => ({ pair, outcome: compare.decide(pair).outcome })),
+    matched: new WeakSet(), records: new Map() });
+
+  function matching(pairs, labels, prepared) {
+    if (!prepared) return judge.matchingLabels(pairs, labels);
+    const fresh = labels.filter(label => !prepared.matched.has(label));
+    for (const label of judge.matchingLabels(pairs, fresh)) prepared.matched.add(label);
+    return labels.filter(label => prepared.matched.has(label));
+  }
 
   /** Only the fixed order can add passes. A known failure counts even beyond a gap. */
-  function progress(pairs, labels, list = prepare(pairs)) {
-    const read = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label])), taken = [];
+  function progress(pairs, labels, prepared) {
+    const read = new Map(matching(pairs, labels, prepared).map(label => [label.id, label])), taken = [];
     let next, left = 0, count = 0;
-    for (const { pair, outcome } of list) {
+    for (const { pair, outcome } of (prepared ?? prepare(pairs)).list) {
       const label = read.get(pair.id);
       if (label) {
         if (!next || label.critical || label.choice === 'current') { taken.push(pair); count++; }
@@ -254,19 +262,33 @@ const InferStart = (() => {
     return { critical };
   }
 
+  // A click changes one check. Reuse the others until a new table is opened.
+  // Always rebuild the task decision from all the checks, including repeats.
+  function records(taken, labels, planned, prepared) {
+    if (!prepared) return checks.parse(judge.checksFile(taken, labels, { planned }));
+    const byId = new Map(labels.map(label => [label.id, label]));
+    return taken.flatMap((pair, index) => {
+      const label = byId.get(pair.id), cached = prepared.records.get(pair);
+      if (cached && cached.label === label) return cached.lines;
+      const lines = checks.parse(judge.checksFile([pair], label ? [label] : [], { planned }));
+      if (index) prepared.records.set(pair, { label, lines });
+      return lines;
+    });
+  }
+
   /** Decide once for all people, with the same single checks as the judge. */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], list) {
-    const { taken, next, ...counts } = progress(pairs, labels, list);
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared) {
+    const { taken, next, ...counts } = progress(pairs, labels, prepared);
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
     if (warnings.size) labels = labels.map(label => warnings.has(label.id) ? { ...label, critical: true } : label);
-    let file, input = { checked: 0, passed: 0, critical: 0 };
+    let data, input = { checked: 0, passed: 0, critical: 0 };
     if (taken.length) {
       const { tested, planned } = trials(rows, item, pairs, earlier);
       taken[0] = { ...taken[0], tested };
-      file = judge.checksFile(taken, labels, { planned });
-      [input] = checks.inputs(checks.parse(file), limits);
+      data = records(taken, labels, planned, prepared);
+      [input] = checks.inputs(data, limits);
     }
     const { critical, dailyTotals } = vetoes(item, pairs, input, limits);
     const measured = taken.some(pair => !pair.id.startsWith('read '));
@@ -277,7 +299,7 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
-    return { item: result, file, next, ...counts, shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const words = answer => [answer.text, ...(answer.tools || []).map(call => 'Tool call: ' + call.name + ' ' + (typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments)))]
@@ -285,9 +307,10 @@ const InferStart = (() => {
   const request = pair => (pair.messages || []).map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content)).join('\n\n') || '(not stored)';
 
   /** The answers of the smaller model that a person rejected, serious mistakes first. */
-  function rejected(pairs, labels) {
-    const known = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label]));
-    return order(pairs.filter(pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current')))
+  function rejected(pairs, labels, prepared) {
+    const known = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
+    const bad = pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current');
+    return (prepared ? prepared.list.map(one => one.pair).filter(bad) : order(pairs.filter(bad)))
       .map(pair => ({ serious: known.get(pair.id).critical === true, request: request(pair), current: words(pair.current), candidate: words(pair.candidate) }))
       .sort((a, b) => b.serious - a.serious);
   }

@@ -107,8 +107,9 @@
   }
 
   // What to do with each result. One main action, then the files for later.
-  function showNext({ item, file, shortest, left, read, settled }, words) {
-    const bad = InferStart.rejected(state.pairs, state.labels), steps = [], link = (href, name) => make('a', { href }, name);
+  function showNext(result, words) {
+    const { item, shortest, left, read, settled } = result;
+    const bad = InferStart.rejected(state.pairs, state.labels, prepared), steps = [], link = (href, name) => make('a', { href }, name);
     if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
@@ -126,7 +127,7 @@
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
         make('button', { class: 'button', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the report'),
-        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', file, 'application/x-ndjson') }, 'Download the checks file'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.file, 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
         link('app.html', 'Open the workspace')),
       make('p', { class: 'note small' }, 'The report holds the rejected answers in full, so keep it private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
