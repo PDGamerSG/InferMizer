@@ -137,7 +137,9 @@ const digest = hashes => createHash('sha256').update([...hashes].sort().join('')
 
 function evidence(decisions) {
   return decisions.map(item => {
-    const { task, current, candidate, checked, passed, critical, cost, candidateCost, compared, newest, version, hashes, weak } = item;
+    const { task, current, candidate, checked, passed, critical, cost, candidateCost, penalty, newest, version, hashes, weak } = item;
+    // A candidate that started later pays more than one share. The gateway knows only this one number.
+    const compared = Math.min(100, Math.max(item.compared ?? 1, Math.ceil((penalty ?? 1) - 1e-9)));
     // The gateway needs whole counts. If there are critical copies, send
     // the actual answer counts so every critical failure fits in the total.
     const total = { task, current, candidate, checked, passed: Math.floor(passed), critical, cost, candidateCost,
@@ -187,7 +189,7 @@ async function sendEvidence(url, token, items, transport = fetch) {
   if (errors.length) throw new Error(errors.join('\n'));
 }
 
-const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined, compared: undefined });
+const content = pair => JSON.stringify({ ...pair, judge: undefined, review: undefined, compared: undefined, tested: undefined });
 
 /**
  * Read an earlier output file. A pair is graded again if its answers or rubric changed, if grading
@@ -217,6 +219,12 @@ async function resume(file, pairs, rubrics, model) {
     if (count > 1) {
       updated ||= pair.compared !== count;
       input.compared = pair.compared = count;
+    }
+    // The newest input knows all candidates that were tried so far. An older file can know more than a filtered input.
+    const tested = [...new Map([...(pair.tested ?? []), ...(input.tested ?? [])].map(one => [one.candidate, one])).values()];
+    if (tested.length) {
+      updated ||= JSON.stringify(pair.tested) !== JSON.stringify(tested);
+      input.tested = pair.tested = tested;
     }
   }
   const kept = saved.filter(pair => same(pair) && !pair.judge?.error);

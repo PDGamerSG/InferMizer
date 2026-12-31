@@ -186,7 +186,9 @@ test('the judge selects versions by date before audit and keeps the largest comp
   assert.deepEqual(current.map(p => p.id), ['p2', 'p4', 'p5']);
   assert.match(notes.join(' '), /2 answers from older/);
   const [item] = evidence(judge.assess(pairs).decisions);
-  assert.deepEqual([item.checked, item.passed, item.compared], [3, 1, 5]);
+  // Five were compared, and this version started after another one. The gateway gets the larger number of both rules.
+  assert.equal(current[1].compared, 5);
+  assert.deepEqual([item.checked, item.passed, item.compared], [3, 1, 41]);
 });
 
 test('a saved label is bound to both answers, tools, versions and the request', () => {

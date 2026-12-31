@@ -95,6 +95,8 @@ Your labels replace the judge's grades for the same pairs. For tasks with too fe
 
 Until the rate reaches the goal and the judge passes its checks, your labels and a share of fixed rules must also support the switch. Easy matches could otherwise hide mistakes. A critical failure always blocks the switch. See the [results with repeated looks](../docs/benchmark.md#checking-a-judge-as-labels-arrive).
 
+All this also holds with `--candidate`. The bound for each group of answers is proven for any number of looks. How the groups are joined, with a root sum of squares and the factor 1.96, is a rule of thumb. It stayed under 5% wrong approvals in our simulations, but nobody has proven it.
+
 ## Send the result to the gateway
 
 The [gateway](../gateway/README.md) needs evidence for written answers. Turn on `shadow.storeAnswers`. Grade its `pairs.jsonl`, label about 40 pairs or more per rubric and download the labels. Run the same command again with `--labels` and `--gateway`. Keep the same rubric file.

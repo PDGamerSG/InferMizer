@@ -519,6 +519,7 @@ Reply with one JSON object and nothing else:
       if (total.requests && total.version !== pair.candidate.version) total.mixed = true;
       if (pair.candidate.version && (!total.version || pair.candidate.version < total.version)) total.version = pair.candidate.version;
       if (pair.compared > 1) total.compared = Math.max(total.compared ?? 1, pair.compared);
+      if (pair.tested) total.tested = pair.tested;
       total.requests++;
       if (unknown) total.unknownCost = true;
       else {
@@ -632,6 +633,9 @@ Reply with one JSON object and nothing else:
       }
       if (pair.compared !== undefined && (!Number.isInteger(pair.compared) || pair.compared < 1 || pair.compared > 100)) {
         throw new Error('Record ' + (i + 1) + ' needs a comparison count from 1 to 100');
+      }
+      if (pair.tested !== undefined && !(Array.isArray(pair.tested) && pair.tested.every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since)))) {
+        throw new Error('Record ' + (i + 1) + ' has an invalid list of tested candidates');
       }
       if (!fields.every(field => typeof pair[field] === 'string' && pair[field]) || !pair.current || typeof pair.current !== 'object' ||
           !pair.candidate || typeof pair.candidate !== 'object' || (pair.messages !== undefined && !Array.isArray(pair.messages))) {
