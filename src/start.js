@@ -349,7 +349,7 @@ const InferStart = (() => {
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
     // The file says what this page says, with a no from the usage file and with answers that must still be read.
     const file = (words = say({ item: result, ...counts }, limits), made) => data && checks.file(data, [
-      ...(words.tone === 'go' ? [] : [{ status: words.tone === 'stop' && ['Recommend', 'More samples needed'].includes(result.status) ? 'Go back' : result.status === 'Recommend' ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
+      ...(words.tone === 'go' ? [] : [{ status: words.tone === 'stop' ? checks.noes.includes(result.status) ? result.status : 'Go back' : ['Recommend', 'Cost unknown'].includes(result.status) ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
       ...(dailyTotals ? [{ status: 'Totals disagree', veto: true, reason: 'The usage file and the single checks disagree.' }] : []),
       ...(critical ? [{ status: 'Critical failure', veto: true, reason: 'The usage file records ' + critical + ' serious mistake' + (critical === 1 ? '' : 's') + ' for this task.' }] : [])
     ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })), made && { writer: 'First decision', made });

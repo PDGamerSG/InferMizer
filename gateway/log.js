@@ -16,6 +16,7 @@ function oneName(items) {
   }
 }
 const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
+const mark = ({ made, reason, serious }) => [made, reason, Boolean(serious)].join('\n'); // Tells one no from another.
 const recent = 500; // Compared answers per workload that can be read again after a kill.
 const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
 
@@ -29,7 +30,7 @@ function state() {
 function apply(s, entry) {
   const { action, id, item, route } = entry;
   // The team storage knows only the visible ones. A statement is shown here and stays here.
-  if (visible(entry) || action === 'statement') {
+  if (visible(entry) || action === 'statement' || action === 'lift') {
     const { route, item, remember, n, before, ...publicEntry } = entry;
     s.history.push(publicEntry);
     if (s.history.length > 200) s.history.shift();
@@ -89,15 +90,14 @@ function apply(s, entry) {
     }
     s.versions.set(entry.name, entry);
   }
-  // The newest statement of each kind of writer. Only its own time decides, so the order of the lines does not matter.
-  if (action === 'statement') {
-    const key = workload(entry), { task, current, candidate, writer, says, reason, made, sequence } = entry, all = s.statements.get(key) ?? new Map(), old = all.get(writer);
-    if (!old || made > old.made || made === old.made && says === 'no') all.set(writer, { task, current, candidate, writer, says, reason, made, sequence });
+  // One statement for each kind of writer. The gateway decided before writing whether it counts.
+  if (action === 'statement' || action === 'lift') {
+    const key = workload(entry), all = s.statements.get(key) ?? new Map(), old = all.get(entry.writer), cleared = old?.cleared ?? [];
+    if (action === 'lift') all.set(entry.writer, { ...old, says: 'lifted', cleared: [...cleared, mark(old)] });
+    else { const { task, current, candidate, writer, says, reason, serious, made, sequence } = entry; all.set(writer, { task, current, candidate, writer, says, reason, serious, made, sequence, cleared }); }
     s.statements.set(key, all);
-    s.sequence = Math.max(s.sequence, sequence);
+    s.sequence = Math.max(s.sequence, entry.sequence ?? 0);
   }
-  // A person lifted every no. What was said before does not come back when it is sent again.
-  if (action === 'clear') for (const one of s.statements.get(workload(entry))?.values() ?? []) if (one.says === 'no') one.says = 'cleared';
   if (action === 'budget') s.budget = entry.value;
   if (action === 'cost') {
     if (entry.event) s.costs.set(workload(entry), entry);
@@ -134,6 +134,19 @@ function imported(s, saved = {}) {
   });
 }
 
+// The same check before a line is written and when it is read. So nothing can be written that stops the next start.
+const quiet = ['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy', 'version', 'budget', 'cost', 'check', 'result', 'request', 'resume', 'statement', 'lift'];
+const text = value => typeof value === 'string' && Boolean(value);
+function check(entry) {
+  const { action } = entry;
+  if (entry.format !== undefined && entry.format !== 1) throw new Error('Unknown format of a log entry');
+  if (!visible(entry) && !quiet.includes(action)) throw new Error('Unknown log entry: ' + action);
+  if ((visible(entry) || ['critical', 'statement', 'lift'].includes(action)) && ![entry.task, entry.current, entry.candidate].every(text)) throw new Error('A log entry misses its place');
+  if (entry.format && ['critical', 'clear', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy'].includes(action) && !entry.item) throw new Error('A log entry misses its evidence');
+  if (['statement', 'lift'].includes(action) && !text(entry.writer)) throw new Error('A statement misses its writer');
+  if (action === 'statement' && !(['yes', 'no'].includes(entry.says) && text(entry.made) && (entry.says === 'yes' || text(entry.reason)))) throw new Error('A statement is not complete');
+}
+
 // Read one block at a time. Only an unfinished last line can be lost in a crash.
 function readLog(file) {
   const s = state();
@@ -151,11 +164,7 @@ function readLog(file) {
       s.sealed = true;
     }
     if (entry.n) s.lines = entry.n; else s.unnumbered++;
-    if (entry.format !== undefined && entry.format !== 1) throw new Error();
-    if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',
-      'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
-    if ((visible(entry) || entry.action === 'critical') && ![entry.task, entry.current, entry.candidate].every(value => typeof value === 'string' && value)) throw new Error();
-    if (entry.format && ['critical', 'clear', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy'].includes(entry.action) && !entry.item) throw new Error();
+    check(entry);
     apply(s, entry);
   }
   try {
@@ -191,4 +200,4 @@ function readLog(file) {
   return s;
 }
 
-module.exports = { state, workload, visible, apply, imported, readLog, fold, oneName };
+module.exports = { mark, check, state, workload, visible, apply, imported, readLog, fold, oneName };

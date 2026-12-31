@@ -120,13 +120,13 @@ node gateway/ctl.js statement --checks ~/Downloads/checks.jsonl
 ```
 
 - **A no stops a running switch at once.** It stays after a restart, a rollback, new checks, a new price or a new version.
-- **It ends** when the same kind of writer exports a newer file that says yes, or when a person uses `clear` with a reason. A serious mistake ends only with `clear`.
+- **It ends** when the same kind of writer exports a newer file that says yes, or when a person uses `clear` with a reason and `--writer`. A serious mistake ends only with `clear`. The reply names what was lifted and what still stands.
 - **A yes starts nothing.** It is no evidence. The gateway still needs its own checks before a switch.
-- **Not yet** is no statement. If answers are still unread or too few, the command sends nothing.
+- **Not yet** is no statement. If answers are still unread or too few, or a price is missing, the command sends nothing. An earlier no stays.
 - The time of the export decides, not the order of sending. An older file changes nothing. If the clock of the exporting computer is ahead, a no counts from now and a yes is refused.
 - An `--override` covers the statements that were known when the switch started, and no later ones.
 
-If you go back to an older version of the gateway, it does not know these statements.
+An older version of the gateway does not know these entries and refuses to start with a log that holds one. To go back to it, set another `dataDir`, and send new checks and every known failure there.
 
 ### Read answers each week
 

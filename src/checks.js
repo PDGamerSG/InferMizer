@@ -360,23 +360,27 @@ const InferChecks = (() => {
   // What stops a switch. Every other status that is not a yes means “not yet”.
   const noes = ['Critical failure', 'Below quality target', 'Recent failures', 'Totals disagree', 'No savings', 'Model ending', 'Go back'];
   /**
-   * One statement for each task and pair of models: { says, reason, serious, writer, made }. `says` is yes, no or not yet.
-   * The writer's decision and the checks must both say yes. If either says no, it is a no.
+   * One statement for each task, pair of models and kind of writer: { says, reason, serious, writer, made }. `says` is yes, no
+   * or not yet. Only a plain yes of the writer that the checks confirm is a yes. A no of either is a no. Files of several
+   * writers can be joined, so each one keeps its own time.
    */
   function statements(records) {
     const lines = respell(records).filter(r => r.type === 'decision');
-    return decide(records).map(row => {
-      const own = lines.filter(r => pairKey(r) === pairKey(row)), made = own.map(r => r.made).filter(Boolean).sort().at(-1), { task, current, candidate } = row;
+    return decide(records).flatMap(row => {
+      const { task, current, candidate } = row, own = lines.filter(r => pairKey(r) === pairKey(row)), writers = [...new Set(own.map(r => r.writer))];
       // A missing price can hide a fall. Then the checks answer as if the switch paid.
       const alone = row.status === 'Cost unknown' ? engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }) : row;
-      const all = [...own, { status: alone.status, checks: true }], no = all.filter(r => noes.includes(r.status)).sort((a, b) => strictness(b) - strictness(a))[0];
-      const wait = own.length ? all.find(r => !['Recommend', 'Cost unknown'].includes(r.status)) : undefined, found = no ?? wait;
-      return { task, current, candidate, writer: own.find(r => r.writer)?.writer, made, serious: row.critical > 0 || own.some(r => r.status === 'Critical failure'),
-        says: no ? 'no' : wait ? 'not yet' : 'yes', ...(found && { reason: (found.reason ?? (found.checks ? 'The checks say: ' : '') + found.status + '.').slice(0, 500).trim() }) };
+      return (writers.length ? writers : [undefined]).map(writer => {
+        const made = own.filter(r => r.writer === writer).map(r => r.made ?? '').sort().at(-1) || undefined;
+        const all = [...own.filter(r => r.writer === writer && (r.made ?? undefined) === made), { status: alone.status, checks: true }].sort((a, b) => strictness(b) - strictness(a));
+        const no = all.find(r => noes.includes(r.status)), wait = all.find(r => r.status !== 'Recommend'), found = no ?? wait;
+        return { task, current, candidate, writer, made, serious: row.critical > 0 || all.some(r => r.status === 'Critical failure'), says: no ? 'no' : wait ? 'not yet' : 'yes',
+          ...(found && { reason: (found.reason ?? (found.checks ? 'The checks say: ' : '') + found.status + '.').slice(0, 500).trim() }) };
+      });
     });
   }
 
-  return { statements, decisions, parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
+  return { noes, statements, decisions, parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
 
 })();
 if (typeof module !== 'undefined') module.exports = InferChecks;

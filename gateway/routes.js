@@ -11,7 +11,7 @@ class Refused extends Error {
   constructor(message, status = 409) { super(message); this.status = status; }
 }
 
-const { state, apply, workload, imported, fold, oneName } = require('./log');
+const { mark, check: wellFormed, state, apply, workload, imported, fold, oneName } = require('./log');
 
 const sameTask = (a, b) => a.current === b.current && a.candidate === b.candidate && fold(a.task) === fold(b.task);
 
@@ -81,6 +81,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   // Only a stop or a block may take effect before its record is durable.
   function commit(entry, stop = false) {
     entry.format = 1;
+    wellFormed(entry);
     if (stop) apply(journal, entry);
     try {
       if (broken && !retry()) throw new Error();
@@ -201,11 +202,13 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       if (says === 'yes') throw new Refused('The time of this yes is in the future. Check the clock of the computer that exported it', 400);
       made = new Date(now()).toISOString();
     }
-    const place = { task, current, candidate }, old = statements.get(workload(place))?.get(writer);
-    const older = Boolean(old) && (made < old.made || made === old.made && (says === 'yes' || old.says !== 'yes'));
+    const place = { task, current, candidate }, old = statements.get(workload(place))?.get(writer), own = { made, reason: says === 'no' ? reason : undefined, serious }, no = says === 'no';
+    // What a person lifted stays lifted. Any other no of that writer counts, whenever it was exported.
+    const lifted = no && old?.cleared.includes(mark(own)), first = !old || no && old.says === 'lifted';
+    const older = Boolean(lifted || !first && (made < old.made || made === old.made && (!no || old.says === 'no' && !(serious && !old.serious))));
     // A serious mistake uses the block that only a person can lift, whatever was said later.
-    if (serious && !(older && old.made === made)) block(recordFor(place), { statement: { writer, reason, made }, critical: 1 });
-    if (!older) commit({ ...event('statement', place, { writer, says, ...(reason && says === 'no' && { reason }), made, sequence: journal.sequence + 1, by: writer }) }, says === 'no');
+    if (serious && !lifted && !(old?.says === 'no' && mark(old) === mark(own))) block(recordFor(place), { statement: { writer, reason, made }, critical: 1 });
+    if (!older) commit(event('statement', place, { by: writer, writer, says, ...(no && { reason, serious }), made, sequence: journal.sequence + 1 }), no);
     for (const route of [...active.values()]) if (sameTask(route, place)) review(route);
     return { status: status(place), ...(older && { older }), ...(broken && { saved: false }) };
   }
@@ -424,16 +427,20 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     return result;
   }
 
-  /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */
-  function clear({ task, current, candidate, reason }) {
+  /**
+   * A person accepts that a serious mistake is solved. The old counts go too, so new evidence is needed. The statements that
+   * reported it go with it. Every other no stays and is named. To lift one, name its `writer`.
+   */
+  function clear({ task, current, candidate, reason, writer }) {
     if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
-    const place = { task, current, candidate }, blocks = typeof task === 'string' ? blocksOf(place) : [];
-    if (!blocks.length && !standing(place)) throw new Refused('No critical failure and no statement for this task and these models', 404);
-    if (!blocks.length) commit(event('clear', place, { by: 'operator', reason, share: 0 }));
+    const place = { task, current, candidate }, noes = () => [...statements.get(workload(place))?.values() ?? []].filter(one => one.says === 'no'), words = one => one.writer + ': ' + one.reason;
+    const blocks = writer === undefined && typeof task === 'string' ? blocksOf(place) : [], chosen = noes().filter(one => writer === undefined ? blocks.length && one.serious : one.writer === writer);
+    if (!blocks.length && !chosen.length) throw new Refused(noes().length ? 'Nothing was lifted. This stands: ' + noes().map(words).join(' ') + ' Name the writer to lift it' : 'Nothing to lift for this task and these models', noes().length ? 409 : 404);
     for (const item of blocks) retire({ ...item, blocked: undefined, critical: undefined }, 'More samples needed', false, 'clear', { by: 'operator', reason, share: 0 });
+    for (const one of chosen) commit(event('lift', place, { by: 'operator', reason, writer: one.writer }));
     const route = find(task, current);
     if (route?.candidate === candidate) allowed(route);
-    return { status: status(place) };
+    return { status: status(place), lifted: [...(blocks.length ? ['Critical failure'] : []), ...chosen.map(words)], still: noes().map(words) };
   }
 
   function promote({ task, current, candidate, evidence: given, override, split = settings.split }) {

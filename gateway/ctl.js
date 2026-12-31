@@ -15,7 +15,7 @@ const help = `Usage: node gateway/ctl.js COMMAND [options]
   evidence --file FILE                     Send reviewed results from a JSON file
   statement --checks FILE                  Send what First decision or the judge decided, from the checks file. A no stops the switch.
                                            Add --task, and --current and --candidate if the gateway uses other names
-  clear    --task --current --candidate --reason   Accept that a critical failure is solved, and lift every no
+  clear    --task --current --candidate --reason   Accept that a critical failure is solved. Add --writer to lift another no
 
 Set INFERMIZER_ADMIN_TOKEN. Use --port if the gateway does not use 8788, and --json for the full reply.
 `;
@@ -26,7 +26,7 @@ async function sendStatements(text, { task, current, candidate }, port, env, pri
   const checks = require('../src/checks'), { fold } = require('../src/engine'), errors = [];
   const list = checks.statements(checks.parse(text)).filter(one => task === undefined || fold(one.task) === fold(task));
   if (!list.length) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
-  if ((current ?? candidate) !== undefined && list.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
+  if ((current ?? candidate) !== undefined && new Set(list.map(one => [one.task, one.current, one.candidate].join('\n'))).size > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
   for (const { says, reason, serious, writer, made, ...found } of list.sort((a, b) => Number(b.serious) - Number(a.serious) || Number(b.says === 'no') - Number(a.says === 'no'))) {
     const place = { ...found, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) }, name = place.task + ', ' + place.current + ' to ' + place.candidate + ': ';
     if (!writer) { print(name + 'the file names no time and no writer. Nothing was sent. Export the checks again with this version.'); continue; }
@@ -76,7 +76,7 @@ async function send(port, path, env, body) {
 
 async function main(args, { env = process.env, print = console.log } = {}) {
   const { values, positionals: [command] } = parseArgs({ args, allowPositionals: true, options: { help: { type: 'boolean' }, json: { type: 'boolean' }, port: { type: 'string', default: '8788' },
-    ...Object.fromEntries(['task', 'current', 'candidate', 'override', 'reason', 'split', 'file', 'checks'].map(name => [name, { type: 'string' }])) } });
+    ...Object.fromEntries(['task', 'current', 'candidate', 'override', 'reason', 'split', 'file', 'checks', 'writer'].map(name => [name, { type: 'string' }])) } });
   if (values.help || !command) return print(help);
   const { help: _, json, port, file, checks, ...fields } = values;
   const change = ['promote', 'rollback', 'evidence', 'statement', 'clear'].includes(command);
@@ -90,6 +90,7 @@ async function main(args, { env = process.env, print = console.log } = {}) {
   const reply = await send(port, command === 'log' ? 'rollouts' : command, env, body);
   if (json) return print(JSON.stringify(reply, null, 2));
   if (!change) return print(views[command](reply).join('\n') || 'Nothing yet');
+  if (command === 'clear') return print('Lifted: ' + reply.lifted.join(' ') + (reply.still.length ? ' Still standing: ' + reply.still.join(' ') + ' Add --writer to lift it.' : '') + ' Status: ' + reply.status);
   print(command === 'promote' ? `Started at ${share(reply.share)}` : command === 'rollback' ? 'Rolled back. All traffic uses the current model' : 'Saved. Status: ' + reply.status);
 }
 

@@ -112,7 +112,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
       apply(book, entry);
     }
   }
-  oneName([...book.evidence.values(), ...book.active.values()]); // Before prices or versions write a line.
+  oneName([...book.evidence.values(), ...book.active.values(), ...[...book.statements.values()].flatMap(all => [...all.values()])]); // Before prices or versions write a line.
   const served = versions([...book.versions.values()], config.models, (name, from, to) => {
     live.forget(name);
     ledger.forget(name);
