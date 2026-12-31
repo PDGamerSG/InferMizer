@@ -393,17 +393,18 @@ rule('6. the log rebuilds the decisions and routes and a full disk stops traffic
 
 rule('7. traffic has checks of this identity or a reason for this switch', events => {
   const m = machine();
-  let pilot = false, latest;
+  let pilot = false, times = [];
   for (const event of events) {
     const accepted = m.apply(event);
     if (accepted && event === 'override') pilot = true;
     if (['id', 'settings', 'drop', 'model', 'critical', 'grade'].includes(event) || (event === 'clear' && accepted)) {
       pilot = false;
-      latest = undefined;
+      times = [];
     }
-    if (accepted && ['copies', 'pass', 'fail', 'good', 'more', 'newer', 'correct'].includes(event)) latest = m.time;
+    if (accepted && ['copies', 'pass', 'fail', 'good', 'more', 'newer', 'correct'].includes(event)) times.push(m.time);
     if (m.live() && !pilot) {
-      assert.ok(latest !== undefined && m.time >= latest && m.time - latest < policy.evidenceDays * day);
+      // The clock can go back behind the newest checks. Older ones may still carry the switch.
+      assert.ok(times.some(time => m.time >= time && m.time - time < policy.evidenceDays * day));
       assert.equal(m.status(), 'Recommend');
     }
     if (!m.gate.find(place.task, place.current)) pilot = false;
