@@ -6,7 +6,13 @@ const assert = require('node:assert/strict');
 const { routes, Refused } = require('../gateway/routes');
 const { scorecards } = require('../gateway/scorecards');
 const { configure, identity } = require('../gateway/config');
-const { state, apply } = require('../gateway/log');
+const { state, readLog } = require('../gateway/log');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'say-log-'));
+test.after(() => fs.rmSync(folder, { recursive: true, force: true }));
 const { random } = require('../evaluation/repeats');
 
 const place = { task: 'Triage', current: 'large', candidate: 'small' }, day = 86400000;
@@ -20,8 +26,10 @@ function machine() {
   const targets = (a, b) => [a, b].map(name => identity(config.get(name), name === 'small' ? version : undefined).target).join('\n');
   function restart() {
     gate?.retry();
-    const journal = state();
-    for (const entry of structuredClone(log)) apply(journal, entry);
+    // As the gateway does it: numbered lines in a file, read by the same reader.
+    const file = path.join(folder, 'log.jsonl');
+    fs.writeFileSync(file, log.map((entry, i) => JSON.stringify({ n: i + 1, ...entry }) + '\n').join(''));
+    const journal = log.length ? readLog(file) : state();
     const cards = scorecards([], policy, targets, () => {}, (where, totals) => gate.copy(where, totals));
     gate = routes({ journal, cards, settings, policy, targets, now: () => time, random: () => 0, currentVersion: () => true, log(entry) { if (full) throw new Error('Disk full'); log.push(structuredClone(entry)); } });
     gate.check(config);
@@ -30,7 +38,7 @@ function machine() {
   const refused = work => { try { work(); return ''; } catch (error) { if (!(error instanceof Refused)) throw error; return error.message; } };
   const counts = (more = {}) => { const date = new Date(time).toISOString().slice(0, 10); number++; return gate.supply({ ...place, checked: 200 + number, passed: 200 + number, critical: 0, cost: 1000, candidateCost: 100, newest: date, oldest: date, digest: number.toString(16).padStart(64, '0'), ...more }); };
   return { restart, counts, log, say: more => gate.state({ ...place, writer: 'First decision', says: 'no', reason: 'The usage file and the checks disagree.', made: at(0), ...more }),
-    refusedSay(more) { return refused(() => this.say(more)); }, promote: more => refused(() => gate.promote({ ...place, ...more })), clear: () => refused(() => gate.clear({ ...place, reason: 'Checked by hand' })),
+    refusedSay(more) { return refused(() => this.say(more)); }, promote: more => refused(() => gate.promote({ ...place, ...more })), clear: more => refused(() => gate.clear({ ...place, reason: 'Checked by hand', ...more })), clearing: more => gate.clear({ ...place, reason: 'Checked by hand', ...more }),
     stop: () => refused(() => gate.rollback(place)), model: () => { version += 'x'; gate.forget('small'); }, price: () => { config.get('small').price.output++; }, wait: n => { time += n * day; }, disk: value => { full = value; if (!value) gate.retry(); },
     fail: () => { for (let i = 0; i < 40; i++) { const choice = gate.pick(place, 'large'); if (choice) gate.record(choice, 'candidate', { ok: false, milliseconds: 1 }); } },
     live: () => Boolean(gate.pick(place, 'large')?.candidate), status: () => gate.status(place), seen: () => gate.decisions().find(item => item.candidate === 'small') };
@@ -105,7 +113,8 @@ test('a serious mistake needs a person, and a person can lift every no', () => {
   const n = machine();
   n.counts();
   n.say();
-  assert.equal(n.clear(), '');
+  assert.match(n.clear(), /First decision: The usage file.*Name the writer/, 'a person must say which no');
+  assert.deepEqual(n.clearing({ writer: 'First decision' }).lifted, ['First decision: The usage file and the checks disagree.']);
   assert.equal(n.status(), 'Recommend', 'the counts were never touched');
 });
 test('a wrong clock, wrong fields and a full disk', () => {
@@ -153,8 +162,49 @@ test('for any order of events, nothing runs while the newest statement of a writ
         if (!old || made > old.made || made === old.made && says === 'no') latest[writer] = { made, says };
       } else [() => m.counts(), () => m.promote(), () => m.restart(), () => m.fail(), () => m.wait(1)][event - 4]();
       const no = Object.values(latest).some(one => one.says === 'no');
+      if (i === 11) { const before = JSON.stringify([m.status(), m.live(), m.seen()?.statement]); m.restart(); assert.equal(JSON.stringify([m.status(), m.live(), m.seen()?.statement]), before, 'run ' + run + ' after a restart'); }
       if (no) { assert.equal(m.live(), false, 'run ' + run); assert.notEqual(m.promote(), '', 'run ' + run); assert.equal(m.status(), 'Stopped by a statement', 'run ' + run); stopped++; } else { assert.notEqual(m.status(), 'Stopped by a statement', 'run ' + run); free++; }
     }
   }
   assert.ok(stopped > 2000 && free > 2000);
+});
+test('clearing a serious mistake names what it lifts and leaves every other no', () => {
+  const m = running();
+  m.say({ serious: true, reason: 'A wrong amount was sent.' });
+  m.say({ writer: 'judge', reason: 'One language fails.' });
+  const { lifted, still } = m.clearing();
+  assert.deepEqual([lifted, still], [['Critical failure', 'First decision: A wrong amount was sent.'], ['judge: One language fails.']]);
+  assert.equal(m.status(), 'Stopped by a statement');
+  m.restart();
+  assert.equal(m.status(), 'Stopped by a statement');
+  assert.deepEqual(m.clearing({ writer: 'judge' }).still, []);
+  assert.notEqual(m.status(), 'Stopped by a statement');
+  assert.match(m.clear({ writer: 'judge' }), /Nothing/);
+});
+test('a no that nobody lifted counts, also if it was exported before the lifted one', () => {
+  const m = machine();
+  m.counts();
+  m.say({ made: at(5), reason: 'Second.' });
+  m.clear({ writer: 'First decision' });
+  assert.equal(m.say({ made: at(5), reason: 'Second.' }).older, true);
+  assert.equal(m.status(), 'Recommend');
+  m.restart();
+  assert.equal(m.say({ made: at(5), reason: 'Second.' }).older, true);
+  assert.equal(m.say({ made: at(2), reason: 'First.' }).older, undefined);
+  assert.equal(m.status(), 'Stopped by a statement');
+});
+test('a serious no blocks also at the time of a plain one', () => {
+  for (const order of [[false, true], [true, false]]) {
+    const m = running();
+    for (const serious of order) m.say({ serious, reason: serious ? 'A wrong amount.' : 'Totals disagree.' });
+    assert.equal(m.status(), 'Critical failure');
+    m.restart();
+    assert.equal(m.status(), 'Critical failure');
+  }
+});
+test('nothing is written that the reader does not know', () => {
+  const { check } = require('../gateway/log');
+  assert.throws(() => check({ action: 'invented' }), /unknown/i);
+  assert.throws(() => check({ format: 1, action: 'clear', task: 'a', current: 'b', candidate: 'c' }), /./);
+  assert.throws(() => check({ format: 1, action: 'statement', task: 'a', current: 'b', candidate: 'c' }), /./);
 });
