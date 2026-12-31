@@ -160,3 +160,30 @@ test('after a proven failure only the newer part goes out, and earlier candidate
   await h.send(checks.file([tested, ...early, ...many(60, { date: day(21) })]));
   assert.notEqual((await h.status()).status, 'Recommend');
 });
+
+// Brings the gateway to the state after an automatic way back, with the reset on the 20th.
+async function reset(g, list) { await g.send(checks.file(list)); assert.equal((await g.status()).after, day(20)); g.later(1); }
+const failed = () => [...many(20, { date: day(1) }), ...many(80, { date: day(1), outcome: 'fail' })];
+test('1b. after a reset, a no from the usage file still goes out, whatever the dates', async t => {
+  for (const [tail, status] of [['100,99,1', /Critical failure/], ['300,200,0', /On hold/]]) {
+    const g = await gateway(t);
+    await reset(g, failed());
+    const said = await g.send(page(row(tail)).file);
+    assert.match((await g.status()).status, status, said.text);
+    if (/Critical/.test(status)) {
+      await g.send(checks.file(many(200, { date: day(21) })));
+      assert.equal((await g.status()).status, 'Critical failure', 'a block stays');
+    }
+  }
+});
+test('2b. after a reset, a language that fails still stops the newer part', async t => {
+  const g = await gateway(t), pair = (i, date, text, ok) => ({ id: 'y' + i, date, employee: 'P', team: 'S', task: 'Refund', currentModel: 'Large', candidateModel: 'Small', messages: [{ role: 'user', content: text + ' ' + String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26)) }],
+    current: { text: 'a' + i, costMicros: 1000 }, candidate: { text: 'b' + i, costMicros: 100 }, ok });
+  const old = Array.from({ length: 100 }, (_, i) => pair(i, day(1), 'Where is my refund', i < 20)), fresh = [...Array.from({ length: 300 }, (_, i) => pair(100 + i, day(21), 'Where is my refund', true)), ...Array.from({ length: 20 }, (_, i) => pair(400 + i, day(21), 'मेरा पैसा कहाँ है', i < 8))];
+  const text = list => judge.checksFile(list.map(({ ok, ...one }) => one), list.map(one => ({ id: one.id, hash: judge.answerHash(one), choice: one.ok ? 'same' : 'current', critical: false })));
+  await g.send(text(old));
+  g.later(1);
+  const said = await g.send(text([...old, ...fresh]));
+  assert.doesNotMatch(said.text, /promote/);
+  assert.notEqual((await g.status()).status, 'Recommend', said.text);
+});
