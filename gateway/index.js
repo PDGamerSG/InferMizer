@@ -200,6 +200,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
 
   async function chat(req, res) {
     const tags = readTags(req.headers);
+    if (tags) tags.task = live.named(tags.task);
     const body = await readJSON(req, maxChat);
     const model = typeof body.model === 'string' && config.models.get(body.model);
     if (!model) throw new Refused('Unknown model', 404);

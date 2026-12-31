@@ -91,4 +91,4 @@ when the input has no request. Invented samples follow the same format.
 
 ## Names
 
-Task, model and person names count as the same if they differ only in capitals, spaces or character width. The first spelling is kept. So a critical failure of `large` also blocks `Large`. The usage file, the checks file, the judge and the page First decision all use `names()` in `src/engine.js`.
+Task, model and person names count as the same if they differ only in capitals, spaces or full-width letters. The first spelling is kept. So a critical failure of `large` also blocks `Large`. The usage file, the checks file, the judge and the page First decision all use `names()` in `src/engine.js`.

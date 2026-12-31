@@ -54,6 +54,11 @@ test('1c. two spellings on one day say what is wrong, and a pairs file with anot
   assert.equal(start.answers('request,current_answer,smaller_answer,person\nHi,Yes,Sure,p', item, '2026-12-03')[0].employee, 'P');
 });
 
+test('1e. names that only look alike stay apart', () => {
+  const rows = usage.parse(usage.header + line('2026-12-01', 'P', 'Area m²', 'Large', 'Small', '60,58,2') + line('2026-12-01', 'P', 'Area m2', 'Large', 'Small', '0,0,0'));
+  assert.deepEqual(start.tasks(rows).map(item => item.task).sort(), ['Area m2', 'Area m²']);
+});
+
 test('1d. a candidate with two spellings is one try, not two', () => {
   const list = Array.from({ length: 60 }, (_, i) => pair(spellings[i % 2 ? 0 : 2]));
   const [found, ...rest] = judge.assess(list).decisions;

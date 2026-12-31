@@ -7,8 +7,9 @@ const InferEngine = (() => {
   const otherFailure = item => 'This model made ' + item.otherCritical + ' serious mistake' + (item.otherCritical === 1 ? '' : 's') + ' for another person.';
   const repeats = 'Repeated questions count once, with their average.';
 
-  // "Large", "large " and a full-width spelling are one name. Otherwise a mistake under one would not block the other.
-  const fold = name => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  // "Large", "large " and the same letters in full width are one name. Otherwise a mistake under one would not block the
+  // other. "m²" and "m2" stay apart.
+  const fold = name => name.normalize('NFC').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).trim().toLowerCase().replace(/\s+/g, ' ');
   /** Gives each name the spelling that was seen first, apart for tasks, models and people. */
   function names() {
     const make = () => {
