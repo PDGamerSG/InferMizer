@@ -171,8 +171,8 @@ const InferStart = (() => {
 
   const day = text => typeof text === 'string' && /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(Date.parse(text));
   // One file holds the whole state, so that a person can go on another day.
-  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched, assumed }) {
-    return { csv, earlier, switched, assumed, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched, assumed, returned }) {
+    return { csv, earlier, switched, assumed, returned, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
   }
   function save(state, others = []) {
     // Many tasks can come from one usage file. It is stored once.
@@ -207,9 +207,10 @@ const InferStart = (() => {
       if (!read.delete(pair.id) && !settled(pair)) break;
     }
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
-    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.read === undefined || Number.isSafeInteger(state.switched.read) && state.switched.read >= 0) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string'))) throw Error('The saved switch is not complete');
+    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.read === undefined || Number.isSafeInteger(state.switched.read) && state.switched.read >= 0) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string') && (state.switched.doubt === undefined || day(state.switched.doubt)))) throw Error('The saved switch is not complete');
+    if (state.returned !== undefined && !(day(state.returned?.date) && [state.returned.batch, state.returned.times].every(n => Number.isSafeInteger(n) && n > 0))) throw Error('The saved way back is not complete');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
-    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched, assumed: typeof state.assumed === 'string' || state.assumed === false ? state.assumed : undefined };
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched, returned: state.returned, assumed: typeof state.assumed === 'string' || state.assumed === false ? state.assumed : undefined };
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
@@ -337,8 +338,22 @@ const InferStart = (() => {
     return dated.get(pair);
   }
 
+  /**
+   * A fall after a switch is not made good by the many good answers from before it. So another yes needs its evidence from
+   * the tables after the way back alone. Each further try has a smaller share of the allowed chance of a wrong yes.
+   */
+  const again = new WeakMap();
+  function retried(rows, item, pairs, labels, limits, earlier, assumed, { batch, times }) {
+    if (again.get(pairs)?.batch !== batch) { const list = pairs.filter(pair => (pair.batch ?? 1) > batch); again.set(pairs, { batch, list, prepared: prepare(list) }); }
+    const { list, prepared } = again.get(pairs), strict = { ...limits, alpha: (limits.alpha ?? 0.05) / (times + 1) }, ids = new Set(list.map(pair => pair.id));
+    if (!list.length) return false;
+    // The words know only the usual share, so the decision itself has to be a yes too.
+    const result = decide(rows, item, list, labels.filter(label => ids.has(label.id)), strict, earlier, prepared, assumed);
+    return result.item.status === 'Recommend' && say(result, limits).tone === 'go';
+  }
+
   /** Decide once for all people, with the same single checks as the judge. */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed, switched) {
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed, switched, returned) {
     const { taken: found, next, ...counts } = progress(pairs, labels, prepared), late = new Set(switched?.read === undefined ? [] : labels.slice(switched.read).map(label => label.id)), taken = found.map(pair => fresh(pair, switched, late));
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
@@ -361,15 +376,16 @@ const InferStart = (() => {
     const result = priced(input);
     if (input.views) result.views = input.views.map(priced);
     Object.assign(result, engine.decide(result, limits));
+    const waiting = returned && result.status === 'Recommend' && !retried(rows, item, pairs, labels, limits, earlier, assumed, returned) ? returned.date : undefined;
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
     // The file says what this page says, with a no from the usage file and with answers that must still be read.
-    const file = (words = say({ item: result, ...counts }, limits), made) => data && checks.file(data, [
+    const file = (words = say({ item: result, waiting, ...counts }, limits), made) => data && checks.file(data, [
       ...(words.tone === 'go' ? [] : [{ status: words.tone === 'stop' ? checks.noes.includes(result.status) ? result.status : 'Go back' : ['Recommend', 'Cost unknown'].includes(result.status) ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
       ...(dailyTotals ? [{ status: 'Totals disagree', veto: true, reason: 'The usage file and the single checks disagree.' }] : []),
       ...(critical ? [{ status: 'Critical failure', veto: true, reason: 'The usage file records ' + critical + ' serious mistake' + (critical === 1 ? '' : 's') + ' for this task.' }] : [])
     ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })), made && { writer: 'First decision', made });
-    return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, waiting, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;
@@ -377,9 +393,11 @@ const InferStart = (() => {
    * The decision in words. Equal answers need no reader, so a table can look good before anybody read a line.
    * As long as answers that differ are waiting, a person reads some of them first. This can only delay a yes.
    */
-  function say({ item, read, left, settled }, limits = engine.policy) {
+  function say({ item, read, left, settled, waiting }, limits = engine.policy) {
     const text = explain(item, limits);
     if (item.totalsCritical) text.reason = 'The usage file records ' + item.totalsCritical + ' serious mistake' + (item.totalsCritical === 1 ? '' : 's') + ' for this task.' + (item.critical > item.totalsCritical ? ' The reader marked ' + item.critical + ' here.' : '');
+    if (waiting && text.tone === 'go') return { ...text, tone: 'wait', decision: 'Not yet', reason: item.candidate + ' got worse after the switch, and the requests went back on ' + waiting + '. The answers from before that day do not count for another yes.',
+      changes: 'Find the cause first. Then read new answers in step 3. They alone must support a yes, and a second try needs more of them.' };
     const more = Math.min(first - read, left);
     if (text.tone !== 'go' || more <= 0) return text;
     return { ...text, tone: 'wait', decision: 'Read ' + (more === 1 ? 'one more answer' : more + ' more answers') + ' first', reason: settled + ' of the ' + item.checked + ' answers so far are good because both models said the same. '

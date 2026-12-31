@@ -282,33 +282,37 @@ const InferEngine = (() => {
    * A running sum over the tables since the switch, the oldest first, each as { good, bad }. It compares a model halfway
    * between the goal and perfect (95 of 100) with one as far under the goal (85 of 100). A bad answer adds, a good one takes a
    * little away, and it never goes below zero, so a long good time hides nothing. Returns the sum, the answers since it last
-   * was zero as `checked` and `bad`, and `end`: how many good answers in a row end the doubt.
+   * was zero as `checked` and `bad`, and `end`: how many good answers in a row bring it under `doubt`. A clear fall stays
+   * one, whatever comes later, so the sum stops there, and `later` says how many tables followed.
    */
-  function fallSum(tables, { threshold } = policy) {
+  function fallSum(tables, { threshold } = policy, doubt = watching.doubt) {
     const fine = (1 + threshold) / 2, fallen = 2 * threshold - fine, worse = Math.log((1 - fallen) / (1 - fine)), better = Math.log(fallen / fine);
-    let sum = 0, checked = 0, bad = 0;
+    let sum = 0, checked = 0, bad = 0, later = tables.length;
     for (const table of tables) {
+      later--;
       sum += table.bad * worse + table.good * better;
       checked += table.good + table.bad;
       bad += table.bad;
       if (sum <= 1e-9) sum = checked = bad = 0;
+      if (sum >= watching.clear) break;
     }
-    return { sum, checked, bad, end: sum < watching.doubt ? 0 : Math.floor((sum - watching.doubt) / -better + 1e-9) + 1 };
+    return { sum, checked, bad, later, end: sum < doubt ? 0 : Math.floor((sum - doubt) / -better + 1e-9) + 1 };
   }
 
   /**
    * Does a yes from before a switch still hold? `item` is a decided row, `version` the one that got the yes, and `fall` the
-   * running sum over the answers since the switch.
+   * running sum over the answers since the switch. `copies` is the same sum with every copy of a question.
    * back: the quality speaks against it. version: the answers now come from another one. cost: it saves nothing, perhaps
    * because of a typing error, so nobody should remember it. closer: a doubt, more answers are needed now.
    */
-  function afterSwitch(item, version, fall, { threshold } = policy) {
+  function afterSwitch(item, version, fall, { threshold } = policy, copies = fall) {
     if (item.critical || item.status === 'Critical failure') return 'back';
     // Answers of an unknown version count as failed beside known ones. So look at the version before the failures.
     if ((item.version ?? null) !== (version ?? null)) return 'version';
-    if (['Totals disagree', 'Model ending'].includes(item.status) || item.checked && item.high < threshold || fall.sum >= watching.clear) return 'back';
+    if (['Below quality target', 'Totals disagree', 'Model ending'].includes(item.status) || item.checked && item.high < threshold || fall.sum >= watching.clear) return 'back';
     if (item.status === 'No savings') return 'cost';
-    return fall.sum >= watching.doubt ? 'closer' : 'holds';
+    // Many bad copies can have one cause, so they count once. But nobody should call that a good week.
+    return fall.sum >= watching.doubt || copies.sum >= watching.clear ? 'closer' : 'holds';
   }
 
   const verdict = (row, limits) => decide(row, limits).status;

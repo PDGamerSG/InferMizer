@@ -38,7 +38,7 @@ test('a quiet week, a due week and missed weeks read differently', () => {
 test('a fall says to go back, whatever was read this week', () => {
   const found = watch({ ...after([['2026-12-03', 25, 5], ['2026-12-10', 25, 5], ['2026-12-17', 25, 4], ['2026-12-24', 25, 4]]), today: '2026-12-25' });
   assert.deepEqual([found.state, found.title], ['back', 'Go back to Large']);
-  assert.match(found.text, /18 of the newest 100 answers were bad\. That is too many/);
+  assert.match(found.text, /In the earlier tables since the switch, 10 of 50 answers were bad\. That is too many/);
 });
 test('a doubt asks for more answers now, says how it ends, and has a limit for one week', () => {
   const at = (weeks, today, more) => watch({ ...after(weeks, more), today });
