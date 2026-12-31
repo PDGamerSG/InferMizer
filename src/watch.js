@@ -84,7 +84,7 @@ const InferWatch = (() => {
     const waiting = plural(unread, 'opened answer') + (unread === 1 ? ' is' : ' are') + ' still unread', begin = unread ? waiting + '. Start with ' + (unread === 1 ? 'it. ' : 'them. ') : '';
     if (state === 'closer') {
       const { more, most } = engine.watching, enough = weeks[number].size >= perWeek + most, count = Math.max(left, more), chance = recent + ' That can be chance or a fall, and more answers tell which. ' + stricter;
-      const end = plural(fall.end, 'good answer') + ' in a row ' + (fall.end === 1 ? 'ends' : 'end') + ' the doubt. ', wrongly = groups + 'cause a wrong “go back”' + often;
+      const good = Math.max(single.end, many.end), end = plural(good, 'good answer') + ' in a row ' + (good === 1 ? 'ends' : 'end') + ' the doubt. ', wrongly = groups + 'cause a wrong “go back”' + often;
       // More answers are due since the doubt was seen and since the newest answer, or its table if that was opened later. After
       // a week with enough answers they are due in the next one.
       const newest = fresh.reduce((day, one) => [day, one.date, one.opened ?? ''].reduce((a, b) => b > a && b <= today ? b : a), switched.date);

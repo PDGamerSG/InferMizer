@@ -69,7 +69,7 @@ Seven words that the guides use:
 - It cannot tell if your checks represent real use. Take requests at random, from different people and days.
 - Near copies are found only if they differ in numbers, spaces or capitals. The same question in other words counts again. So does an answer whose request text is missing from the file.
 - First decision points out numbers that differ between two answers. It misses number words ("ten"), other units (5 kg and 5 g), rare currencies and two numbers that changed places. It can also name a number that does not matter.
-- After a switch, step 5 expects independent mistakes. Mistakes in groups send a good model back in about one of three half years. After a way back, only new answers count for another yes, and no study has measured that second try yet.
+- After a switch, step 5 expects independent mistakes. Mistakes in groups send a good model back in about one of three half years. After a way back, only answers to new questions count for another yes. So a task that always gets the same questions cannot get one under the same model name. In a simulation, a 90% model got a wrong second yes in 1.7% of runs.
 - A daily total cannot show the order inside a day. A fall inside one day shows at the end of that day.
 - The 5% limit for wrong approvals holds for one task of one person. In a simulated team of ten people with one task and a model just under the goal, someone got a wrong approval in about 20% of runs (`node evaluation/repeats.js`). More tasks add to this.
 - A judge that agrees with 30 of your labels can still be wrong on rare cases.

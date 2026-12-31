@@ -214,3 +214,16 @@ test('reading an old table counts as reading on that day', async () => {
   assert.doesNotMatch(signed(at), /Nobody has read/);
   assert.match(step5(await reopen(at, add(first, 17))), /^Since 2027-01-14 nobody has read/);
 });
+
+test('with several bad questions and their copies, the promised number is enough', async () => {
+  const at = await switched(300);
+  at.setToday(add(first, 1));
+  const bad = ['Where is order', 'Who pays for parcel', 'When comes invoice'].flatMap((ask, k) => Array.from({ length: 3 }, (_, i) => `${ask} ${i + 1}?,CU ${k}${i}x,SM ${k}${i}x`));
+  await at.open('answers', sheet(16, at.count) + '\n' + bad.join('\n'));
+  at.count += 16;
+  if (!at.raw('more').hidden) at.raw('more').events.click();
+  while (!at.raw('read').hidden) at.choose(/^Wh/.test(at.raw('request').textContent) ? at.raw('a').textContent.startsWith('SM') ? 'b' : 'a' : 'same');
+  const more = Number(step5(at).match(/(\d+) good answers? in a row/)[1]);
+  await at.table(more);
+  assert.doesNotMatch(step5(at), /more answers now|^Go back/);
+});
