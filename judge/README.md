@@ -26,11 +26,11 @@ With a judge on this computer, for example through Ollama, nothing leaves the ma
 node judge/run.js --pairs local-data/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1
 ```
 
-After you [checked the judge](#check-the-judge), add `--labels local-data/judge-labels.jsonl --csv local-data/usage.csv` to write a file for the dashboard. If several candidates were tested, choose one with `--candidate`.
+After you [checked the judge](#check-the-judge), add `--labels local-data/judge-labels.jsonl --checks local-data/checks.jsonl` to write the [checks file](../src/checks.md) for the dashboard. Open it there with **Add checks**. `--csv` writes daily totals for the spend, and they never approve a switch. If several candidates were tested, choose one with `--candidate`.
 
 The command and page count only the latest version of each candidate model. The latest check date decides. If two versions share that date, the first name in the alphabet counts, so the order of the file does not matter. They report how many older answers they leave out. If some answers have a version, a missing version counts as a failed check. Files with no versions still work, but cannot show a version change.
 
-The graded file keeps the number of candidates tried for the task and current model, even with `--candidate`. The page carries it into the CSV. For a file filtered by an older command, run the command again on the full input to recover that number.
+The graded file keeps the number of candidates tried for the task and current model, even with `--candidate`. The page carries it into the checks file. For a file filtered by an older command, run the command again on the full input to recover that number.
 
 Any service with an OpenAI-compatible chat API works. The key is read from the environment variable `OPENAI_API_KEY`, or the one named with `--key-env`. If a run stops, run the same command again and it continues. Answers that changed are graded again. The output lists the IDs of failed and critical pairs.
 
@@ -89,7 +89,7 @@ You can open several label files, together or one after the other. They add up. 
 
 Old label files still open. Without a hash, an old choice cannot qualify a task. The command keeps critical warnings and tells you to confirm the rest. To keep your work, open the old labels with the **original graded file** on the page. The checks are a preview. If these are the exact answers you read, choose **Confirm original answers and download labels**. Use that copy with the command. If you are unsure, open the graded file alone and label it again. Never confirm an old file against a new replay.
 
-Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV and gateway include only critical failures: those that a person marked, and warnings of the judge about answers that nobody has read. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
+Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV includes only critical failures: those that a person marked, and warnings of the judge about answers that nobody has read. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
 30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
 
@@ -101,7 +101,7 @@ The [gateway](../gateway/README.md) needs evidence for written answers. Turn on 
 node judge/run.js --pairs local-data/gateway/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --rubrics local-data/rubrics.json --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:8788
 ```
 
-The command sends totals. If the model fails for one person or writing system, those counts stand for the task. If there are critical failures, it sends the full counts so that none are lost. A stopped run exports nothing.
+The command sends the totals of its own decision, and answers without a grade count as not passed. If the decision is not "Recommend" for a reason that totals cannot show, it also sends that reason. The gateway then does not approve. If the model fails for one person or writing system, those counts stand for the task. If there are critical failures, it sends the full counts so that none are lost. A stopped run exports nothing.
 
 The command tries every result even if the gateway refuses one. It lists all errors at the end and exits with an error. Check each failed delivery. A task that did not reach the gateway keeps its previous evidence.
 

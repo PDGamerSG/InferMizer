@@ -5,10 +5,10 @@ Test whether a model on your own computer is good enough for a task, and what it
 ```sh
 node local/run.js
 node local/run.js --tasks local/tasks/ticket-routing.jsonl --model granite4:micro \
-  --current "Large model" --current-price 3,15 --kwh-price 0.09 --csv local-data/usage.csv
+  --current "Large model" --current-price 3,15 --kwh-price 0.09 --csv local-data/usage.csv --checks local-data/checks.jsonl
 ```
 
-The first command lists the runtimes and models it finds. The second runs every task once, compares each answer with the expected one, measures the power and writes a file for the [dashboard](../app.html). `--help` lists all options.
+The first command lists the runtimes and models it finds. The second runs every task once, compares each answer with the expected one, measures the power and writes two files for the [dashboard](../app.html): the CSV for spend, and the [checks file](../src/checks.md) for the decision. `--help` lists all options.
 
 ## A real result
 

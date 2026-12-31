@@ -36,7 +36,7 @@ const InferExplain = (() => {
     if (critical) return { tone: 'stop', decision: keep, reason: candidate + ' made ' + plural(critical, 'serious mistake') + ' in ' + plural(checked, 'checked answer') + '.',
       changes: 'Find the cause first. No number of good answers makes up for a serious mistake.', more: null };
     if (proof.reason === 'totals') return { tone: 'wait', decision: 'Totals only', reason: 'These are daily totals. To approve a switch, open the checks file from the judge.',
-      changes: 'Choose Add checks and select the JSONL file.', more: null };
+      changes: 'Choose Add checks and select the JSONL file.', single: true, more: null };
     if (proof.reason === 'judge') return { tone: 'wait', decision: keep, reason: 'The judge is not proven. Both the full set and the trusted checks must support a switch.',
       changes: 'Read and label more answers on the judge page.', more: null };
     if (proof.reason === 'cost') return { tone: 'wait', decision: keep, reason: 'Some checks have no price.', changes: 'Supply both costs for each answer.', more: null };
@@ -71,7 +71,7 @@ const InferExplain = (() => {
       changes: 'Better results in further checks, better instructions for ' + candidate + ', or another model.' };
   }
 
-  const checks = ({ more, first, open, many }) => many ? 'It would take many more good answers to change this result' : open ? 'Nobody can say. It depends on how good the next answers are' : more === null ? 'More checks would not change this' : more === 0 ? 'None to start. Keep checking a few after the switch' : 'About ' + count(round(more)) + (first ? ', if all of them are good enough' : ' more, if they stay as good');
+  const checks = ({ more, first, open, many, single }) => single ? 'Perhaps none. The same checks, one line each, can be enough' : many ? 'It would take many more good answers to change this result' : open ? 'Nobody can say. It depends on how good the next answers are' : more === null ? 'More checks would not change this' : more === 0 ? 'None to start. Keep checking a few after the switch' : 'About ' + count(round(more)) + (first ? ', if all of them are good enough' : ' more, if they stay as good');
 
   /**
    * What caution costs and what it avoids: money already measured, and bad answers as a range. They

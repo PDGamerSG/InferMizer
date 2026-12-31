@@ -5,12 +5,12 @@ Use this scorer for tasks with a single correct structured answer, such as ticke
 ## Run from the repository root
 
 ```sh
-node evaluation/score.js --demo > evaluation.csv
+node evaluation/score.js --demo --checks checks.jsonl > evaluation.csv
 node evaluation/score.js --demo --report
 node --test evaluation/*.test.js
 ```
 
-Import `evaluation.csv` in the dashboard. The synthetic demo has three workloads of 100 requests each, costing $2.50 per workload on the current model and $0.50 on the candidate. Ticket routing passes 99 checks and qualifies for $2.00 in projected savings. Invoice extraction passes 90, which supports only 78.7%, so it is withheld and needs more samples. Account changes passes 99 but fails one critical case and is withheld. These are constructed examples, not measured model performance.
+Open `evaluation.csv` in the dashboard, then add `checks.jsonl` with **Add checks**. The CSV holds daily totals for the spend and never approves a switch. The [checks file](../src/checks.md) has one line per check. The synthetic demo has three workloads of 100 requests each, costing $2.50 per workload on the current model and $0.50 on the candidate. Ticket routing passes 99 checks and qualifies for $2.00 in projected savings. Invoice extraction passes 90, which supports only 78.7%, so it is withheld and needs more samples. Account changes passes 99 but fails one critical case and is withheld. These are constructed examples, not measured model performance.
 
 ## Use local paired results
 
@@ -21,10 +21,11 @@ Keep sensitive data outside the repository or in the ignored `local-data/` direc
 ```
 
 ```sh
-node evaluation/score.js < local-data/pairs.jsonl > evaluation.csv
+node evaluation/score.js --checks local-data/checks.jsonl < local-data/pairs.jsonl > evaluation.csv
 node evaluation/score.js --report < local-data/pairs.jsonl
 ```
 
+- Add the request as `prompt` or `messages` if you can. Only its hash is written. Without it, the checks file cannot notice near copies and repeated questions.
 - Use a unique opaque ID for each independent example. Label the correct answer and criticality before inspecting either model. Run both models on the same inputs and tool state. Include failed requests with explicit failure objects that cannot match the expected answer.
 - Supply a UTC calendar date and nonempty metadata up to 80 characters. A person belongs to one team. Use pseudonyms or employee IDs. Both outputs include the grouping labels, including employee, team and task. Avoid personal details or request text in labels.
 - Specify actual or consistently estimated USD cost per request as a nonnegative decimal string with up to six decimal places. For each day, employee, task and current model, use a single distinct candidate. Run alternatives separately to avoid counting baseline spend twice.

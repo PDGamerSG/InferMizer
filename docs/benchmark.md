@@ -239,18 +239,18 @@ Work on experiments often combines the two sides. [Datadog](https://docs.datadog
 
 ## What the hold costs
 
-A workload with enough evidence can still be put on hold because of its newest checks. The rule in use (A) compares them with a *perfect* time before. Five failures in the newest group are then enough, whether it holds 50 checks or 100. Five in 100 are what a model with 95% right answers makes, so most holds are chance. An earlier note named 15% of looks. That is true only for 20 checks a day.
+A workload with enough evidence can still be put on hold because of its newest checks. The first rule for this (A) compared them with a *perfect* time before. Five failures in the newest group are then enough, whether it holds 50 checks or 100. Five in 100 are what a model with 95% right answers makes, so most holds are chance. An earlier note named 15% of looks. That is true only for 20 checks a day.
 
 [hold.js](../evaluation/hold.js) compares nine rules on the same simulated checks. Every rule comes on top of the main rule: all checks together must support the goal of 90%.
 
 | | The switch waits when |
 |---|---|
-| A | the newest 50 would be a fall after a perfect start (in use) |
+| A | the newest 50 would be a fall after a perfect start (used until 31 December 2026) |
 | B | the newest 50 fell against the checks before them, or are clearly under the goal |
 | C1, C2 | the newest 50 or 200 are proven to be under the goal |
 | C3 | the checks since any day are proven to be under the goal, with 5% shared among all days |
 | D1, D2 | more of the newest 100 or 200 are bad than the goal allows |
-| D3 | the same, for any group of newest days with at least 100 checks |
+| D3 | the same, for any group of newest days with at least 100 checks (in use) |
 
 ```sh
 node evaluation/hold.js
@@ -411,7 +411,7 @@ none: only all checks together                0            0            0       
 - A model exactly at the goal is held at some time under D. It is also rarely approved at all.
 - **Hidden order:** a daily total cannot show a fall inside the day. With one total of 300 checks, every rule waits until the end of that day.
 
-The product still uses A. A change waits for the review of the program.
+The product uses D3. [The guide of the workspace](../src/README.md#recent-failures) repeats the measurement with single check records in several files.
 
 ## Limits
 

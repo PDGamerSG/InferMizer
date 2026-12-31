@@ -42,7 +42,7 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 1. Open a usage CSV in the workspace. The workloads with the most spend and no checks appear under "What to do next".
 2. Open one of them and choose **Set up the gateway for this task**. The setup page opens with the task and both models filled in.
 3. Collect copies of real requests. Grade written answers with the judge.
-4. Choose **Add checks** in the workspace and open the CSV from the judge. The checks join your usage and the spend stays as it is. Checks from other days add up. For a day that already has checks, the worse numbers stay. A critical failure always counts.
+4. Choose **Add checks** in the workspace and open the checks file from the judge (`--checks`, or **Download checks** on its page). It has one line for each check. The checks join your usage and the spend stays as it is. Several files add up, in any order. A critical failure always counts.
 5. When the workload is ready, start the switch with the last command on the setup page.
 
 ## Usage data
@@ -53,6 +53,8 @@ Use aggregate daily records with this exact CSV header. Costs are total USD per 
 date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical
 2026-12-01,User A,Support,Triage,Large,Small,220,28.30,7.55,100,99,0
 ```
+
+**Daily totals never approve a switch.** They show spend, and they can reject or block. Totals cannot show near copies, repeated questions, ungraded answers or the order in which candidates were tested. For an approval, add the [checks file](src/checks.md).
 
 Checked counts are independent quality assessments of the candidate. Passed and critical failures are disjoint subsets of checked cases. Use zeroes when quality is unknown. Reports group by employee, team, task and model pair, anchored to the latest date in the input. The period filter changes the spend that you see. The evidence always comes from all days. The importer accepts single-line fields, 1–80 character labels, up to 50,000 rows and 8 MiB.
 

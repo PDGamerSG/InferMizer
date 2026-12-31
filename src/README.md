@@ -36,7 +36,13 @@ the overall rule stopped the switch, and the share stopped within 200 checks.
 
 ## Versions
 
-Only the newest version of a candidate counts. The newest is the version with the latest check date. If two versions have checks on that date, the first name in the alphabet counts. Checks without a version count as failed once any version is known. A critical failure counts whatever its version. The usage file can carry a `version` column after `compared`.
+Only the newest version of a candidate counts. The newest is the version with the latest check date. If two versions have checks on that date, each of them must qualify. A failed check of an old version can therefore not bring its old results back. Checks without a version count as failed once any version is known. A critical failure counts whatever its version. Each version counts as one more candidate, because every new start is another chance to be approved by luck. So a second version needs stronger evidence than the first.
+
+## Which evidence can approve
+
+Only single checks can approve a switch. [checks.md](checks.md) says what one check holds and which code may read it. Daily totals show spend, reject and block. Where they alone would pass, the status is "Totals only".
+
+An unproven judge can stop an approval and never support one. All graded answers and the sure ones alone must both pass.
 
 ## Near copies
 

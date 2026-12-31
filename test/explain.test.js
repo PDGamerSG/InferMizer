@@ -102,3 +102,11 @@ test('a hold because of recent failures says how many there are, how many are fi
   assert.equal(analyze(singles([...rows.slice(0, 9), day(10, 90)])).workloads[0].status, 'Recommend');
   assert.deepEqual(actions(list(analyze(rows), base, detectAll(rows))).map(step => step.title), ['Wait with Routing']);
 });
+
+test('daily totals ask for the same checks as single lines, not for more checks', () => {
+  const { parse, header } = require('../src/usage'), { analyze } = require('../src/engine');
+  const [found] = analyze(parse(header + '\n2026-12-01,P,T,Triage,large,small,5000,50,5,100,100,0')).workloads, words = explain(found, base);
+  assert.equal(found.status, 'Totals only');
+  assert.match(words.changes, /Add checks/);
+  assert.match(checks(words), /^Perhaps none/);
+});
