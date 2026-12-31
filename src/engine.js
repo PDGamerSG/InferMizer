@@ -184,8 +184,13 @@ const InferEngine = (() => {
     return { rate, low: Math.max(0, rate - spread) };
   }
 
+  // Each calibration builds fresh groups. A sweep can reuse their rate until
+  // the allowance changes, but must compare it with every new goal.
+  const judgeRates = new WeakMap();
   function judgeSupport(proof, row, limits = policy, penalty = comparison(row, limits).penalty) {
-    const { low } = stratifiedLower(proof.groups, penalty);
+    const cached = judgeRates.get(proof.groups);
+    const low = cached?.penalty === penalty ? cached.low : stratifiedLower(proof.groups, penalty).low;
+    if (cached?.penalty !== penalty) judgeRates.set(proof.groups, { penalty, low });
     return { ...proof, low, proven: proof.usable && supports(low, limits.threshold) };
   }
 

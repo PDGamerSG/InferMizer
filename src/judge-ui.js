@@ -7,7 +7,7 @@
   const states = { good: ['ready', 'Good'], warn: ['promising', 'Look closer'], bad: ['not-ready', 'Problem'], unknown: ['not-tested', 'Not known'] };
   const advice = {
     'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here.'],
-    'Not checked yet': ['Not checked yet', 'Find ' + need + ' answers that you and the judge both accept before relying on these grades.'],
+    'Not checked yet': ['Not checked yet', 'You and the judge must both accept at least ' + need + ' answers. Checking the rate after each label takes more labels than looking once.'],
     'Use with care': ['Use with care', 'Read the warnings below. The labels may still fall short of the goal.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
     Checked: ['The judge agrees with you', 'Check it again when the judge, the tasks or the models change.'] };

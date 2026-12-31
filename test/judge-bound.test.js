@@ -20,6 +20,7 @@ test('39 perfect labels still fall short after repeated looks', () => {
   const { decision } = sample(39);
   assert.equal(decision.status, 'Judge not checked');
   assert.equal(decision.judgeProof.low, engine.sequence(39, 39).low);
+  assert.equal(judge.supportedRate(decision.judgeProof.low), '89.9%');
   assert.equal(sample(40).decision.status, 'Recommend');
 });
 
@@ -28,12 +29,32 @@ test('a later candidate needs more labels and uses the penalty for each new goal
   assert.equal(decision.status, 'Judge not checked');
   assert.equal(records.filter(r => r.sure).length, 40);
   assert.equal(decision.judgeProof.low, engine.sequence(40, 40, 0.05 / decision.penalty).low);
-  assert.equal(sample(70, true).decision.status, 'Recommend');
+  assert.equal(sample(67, true).decision.status, 'Judge not checked');
+  assert.equal(sample(68, true).decision.status, 'Recommend');
   const limits = { ...engine.policy, threshold: 0.85 };
   const changed = engine.decide(decision, limits);
   assert.notEqual(changed.penalty, decision.penalty);
   assert.equal(changed.judgeProof.low, engine.sequence(40, 40, 0.05 / changed.penalty).low);
   assert.deepEqual(changed.judgeProof, checks.decide(records, limits)[0].judgeProof);
+});
+
+test('a sweep can reuse a rate but must check the goal and the number of candidates again', () => {
+  const { decision } = sample(40);
+  const stricter = engine.decide(decision, { ...engine.policy, threshold: 0.91 });
+  assert.equal(stricter.judgeProof.low, decision.judgeProof.low);
+  assert.equal(stricter.judgeProof.proven, false);
+  const compared = engine.decide({ ...decision, planned: 2 });
+  assert.equal(compared.judgeProof.low, engine.sequence(40, 40, 0.025).low);
+  assert.equal(compared.status, 'Judge not checked');
+  assert.equal(engine.decide(decision).status, 'Recommend');
+});
+
+test('unconfirmed labels cannot prove the judge in support or in the decision', () => {
+  const { pairs, labels } = sample(40);
+  const legacy = labels.map(({ id, choice }) => ({ id, choice }));
+  const [support] = judge.support(pairs, legacy);
+  assert.equal(support.low, judge.assess(pairs, legacy).decisions[0].judgeProof.low);
+  assert.equal(support.proven, false);
 });
 
 test('support, the saved grades command and the decision agree for a later candidate', t => {

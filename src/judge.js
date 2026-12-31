@@ -405,9 +405,9 @@ Reply with one JSON object and nothing else:
   const workload = pair => JSON.stringify([pair.task, pair.currentModel, pair.candidateModel]);
 
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
-  function support(pairs, labels, options = {}) {
-    const limits = { ...policy, ...options.limits, ...(options.threshold !== undefined && { threshold: options.threshold }) };
-    const rows = records(select(consistent(pairs), options.candidate), labels, options, true);
+  function support(pairs, labels, options = {}, preview = false) {
+    const limits = { ...policy, ...options.limits, threshold: options.threshold ?? options.limits?.threshold ?? policy.threshold };
+    const rows = records(select(consistent(pairs), options.candidate), labels, options, preview);
     return checks().decide(rows, limits).map(({ task, current, candidate, judgeProof, bound }) => {
       if (!judgeProof) return { task, current, candidate, judged: 0, low: bound, proven: true };
       const { groups: [pass, fail], low, proven } = judgeProof;
@@ -431,7 +431,8 @@ Reply with one JSON object and nothing else:
       pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical(pair)
         ? [{ ...pair, judge: undefined, review: { decision: 'fail', critical: true } }] : []);
     }
-    const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
+    // Only diagnostic totals may preview choices without an answer hash.
+    const ready = new Set(support(pairs, labels, options, true).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
     // Easy answers match word for word, and hard ones need a judge. If only the labelled part of the
     // hard ones counts, the same part of the easy ones may count, or the easy ones hide the hard ones.
     const labelled = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), judged = new Map();
