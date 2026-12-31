@@ -284,7 +284,7 @@
       load(added.rows, $('source').firstChild.textContent, sample, text, true);
       if (sample) $('source').lastChild.textContent = text;
     } catch (error) {
-      $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message + '.';
+      $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message.replace(/\.$/, '') + '.';
       $('problem').hidden = false;
       $('problem').scrollIntoView({ block: 'nearest' });
     }
