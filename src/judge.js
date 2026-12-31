@@ -545,7 +545,7 @@ Reply with one JSON object and nothing else:
     const counted = (row, pair) => {
       (row.hashes ??= []).push(answerHash(pair));
     };
-    return compare.tally(pairs, { ...options, counted }).map(row => ({ ...row,
+    return compare.tally(pairs, { ...options, counted }).map(row => ({ ...row, totalsOnly: true,
       ...costs.get(JSON.stringify([row.date, row.employee, row.team, row.task, row.current, row.candidate])) }));
   }
 

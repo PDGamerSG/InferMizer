@@ -64,7 +64,7 @@ const InferUsage = (() => {
         const cost = number(costUSD,true), candidateCost = number(altUSD,true);
         total += cost + candidateCost;
         if (!Number.isSafeInteger(total)) throw Error('Amounts exceed supported precision');
-        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical,...(compared > 1 && { compared }),...(version && { version }) };
+        return { date,employee,team,task,current,candidate,requests,cost,candidateCost,checked,passed,critical,totalsOnly:true,...(compared > 1 && { compared }),...(version && { version }) };
       } catch (err) { throw Error('Row '+(i+2)+' — '+err.message); }
     });
   }
