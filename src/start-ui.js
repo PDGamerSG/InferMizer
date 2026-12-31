@@ -4,7 +4,7 @@
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
   const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false });
-  let state = empty(), works = new Map(), shown;
+  let state = empty(), works = new Map(), shown, hint = {}, unsaved = false;
 
   const { words: text, request } = InferStart;
 
@@ -129,8 +129,14 @@
     $('bar').max = Math.max(1, result ? result.read + result.left : 1);
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
-    // One line says if it is worth stopping. It does not say in whose favour.
-    const enough = result.item.checked && InferStart.say(result, limits).tone !== 'wait';
+    // One line says if it is worth stopping. It does not say in whose favour. It looks at full tens of answers and
+    // leaves the newest one out, so choosing, looking and undoing tells nothing about that choice.
+    const tens = Math.max(0, Math.floor((labels.length - 1) / 10) * 10);
+    if (hint.pairs !== pairs || hint.tens !== tens) {
+      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier) : undefined;
+      hint = { pairs, tens, enough: Boolean(then?.item.checked) && InferStart.say(then, limits).tone !== 'wait' };
+    }
+    const { enough } = hint;
     $('soFar').textContent = result.read + result.settled < limits.minimum ? 'At least ' + limits.minimum + ' different answers are needed for a yes. You can stop at any time.'
       : enough ? 'There is enough for an answer. Stop to see it, or read on.' : 'Not enough for an answer yet. Read on.';
     const flip = InferStart.swapped(shown);
@@ -241,7 +247,7 @@
     if ((works.size || state.pairs.length && !state.example) && !globalThis.confirm?.('Replace the work on this page? Cancel to save it first.')) throw Error('Save your work before replacing it');
     works = new Map(others.map(one => [place(one.item), one]));
     state = { ...empty(), ...loaded };
-    kept = state.labels;
+    unsaved = false;
     fill();
     $('exampleNote').textContent = state.example ? 'These answers are invented.' : '';
   });
@@ -260,6 +266,7 @@
     const flip = InferStart.swapped(shown);
     state.labels = [...state.labels, { id: shown.id, hash: InferJudge.answerHash(shown), choice: choice === 'same' ? 'same' : (choice === 'a') === flip ? 'candidate' : 'current', critical: $(flip ? 'seriousA' : 'seriousB').checked }];
     Object.assign(state, { last: shown.id, stopped: false });
+    unsaved ||= !state.example;
     render();
     $(shown ? 'request' : 'stop').focus();
   });
@@ -272,12 +279,11 @@
   $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); $('decisionTitle').focus(); });
   $('more').addEventListener('click', () => { state.stopped = false; render(); $('request').focus(); });
   // Nothing is stored in the browser, so leaving with unsaved labels asks first.
-  let kept = state.labels;
-  addEventListener('beforeunload', event => { if (state.labels !== kept && state.labels.length && !state.example) event.preventDefault(); });
+  addEventListener('beforeunload', event => { if (unsaved) event.preventDefault(); });
   $('save').addEventListener('click', () => {
     remember();
     download('first-decision.json', InferStart.save(state, [...works.values()].filter(work => place(work.item) !== place(state.item))), 'application/json');
-    kept = state.labels;
+    unsaved = false;
   });
   $('template').addEventListener('click', () => download('answers.csv', InferStart.template));
 

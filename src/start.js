@@ -9,11 +9,12 @@ const InferStart = (() => {
   const { explain } = load(typeof InferExplain !== 'undefined' ? InferExplain : undefined, './explain');
   const checks = load(typeof InferChecks !== 'undefined' ? InferChecks : undefined, './checks');
   const limit = 16 * 1024 * 1024;
+  const { fold } = engine;
   const template = 'request,current_answer,smaller_answer,person,date\n'
     + '"Where is order 5100?","It left our warehouse today and arrives on Friday.","Order 5100 is on its way. It arrives on Friday.",,\n';
   const names = { request: 'request', prompt: 'request', question: 'request', current_answer: 'current', current: 'current',
     smaller_answer: 'candidate', candidate_answer: 'candidate', candidate: 'candidate', person: 'person', employee: 'person', date: 'date' };
-  const same = (a, b) => a.task === b.task && (a.currentModel ?? a.current) === b.current && (a.candidateModel ?? a.candidate) === b.candidate;
+  const same = (a, b) => fold(a.task) === fold(b.task) && fold(a.currentModel ?? a.current) === fold(b.current) && fold(a.candidateModel ?? a.candidate) === fold(b.candidate);
   const sum = (list, field) => list.reduce((total, row) => total + row[field], 0);
 
   // A spreadsheet export. A quoted field can hold several lines, commas and doubled quotes.
@@ -91,7 +92,11 @@ const InferStart = (() => {
   function answers(text, item, date) {
     if (text.length > limit) throw Error('The file is larger than 16 MB');
     if (text.trimStart().startsWith('{')) {
-      const pairs = judge.select(judge.parsePairs(text.trimStart()).filter(pair => pair.task === item.task && pair.currentModel === item.current), item.candidate);
+      const pairs = judge.select(judge.parsePairs(text.trimStart()).map(pair => {
+        // The page uses the spelling of the usage file. A mistake under another spelling must not drop out.
+        const known = (name, list) => list.find(one => fold(one) === fold(name)) ?? name;
+        return { ...pair, task: known(pair.task, [item.task]), currentModel: known(pair.currentModel, [item.current]), candidateModel: known(pair.candidateModel, [item.candidate]), employee: known(pair.employee, item.people) };
+      }).filter(pair => pair.task === item.task && pair.currentModel === item.current), item.candidate);
       if (!pairs.length) throw Error('The file has no answers for ' + item.task + ' from ' + item.current + ' and ' + item.candidate);
       // This page decides from what a person reads. Grades of a judge belong to the judge page.
       return pairs.map(ungraded);
@@ -109,7 +114,7 @@ const InferStart = (() => {
       if (line.length > head.length || line.length <= columns.indexOf('candidate')) fail('check the number of columns');
       if (!cell.request) fail('the request is empty');
       if (!cell.current) fail('the answer of ' + item.current + ' is empty');
-      const person = cell.person || (item.people.length === 1 ? item.people[0] : '');
+      const person = cell.person ? item.people.find(name => fold(name) === fold(cell.person)) ?? cell.person : item.people.length === 1 ? item.people[0] : '';
       if (!person) fail('add a column person, because several people do this task: ' + people(item));
       if (!item.people.includes(person)) fail('"' + person.slice(0, 80) + '" does not do this task in your usage file. It names ' + people(item));
       const when = cell.date || date;
@@ -193,8 +198,6 @@ const InferStart = (() => {
     .map(one => one.pair);
   /** How many different questions a table asks. Rows that differ only in numbers, spaces or capitals ask the same one. */
   const questions = pairs => new Set(pairs.map(pair => pair.messages?.length ? compare.family(pair.messages) : pair.id)).size;
-  // "large" and "Large " are the same name. Otherwise a new spelling would start with a clean slate.
-  const fold = name => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
   // An equal answer passes and a failed call fails without a reader.
   const settled = pair => compare.decide(pair).outcome !== 'unscored';

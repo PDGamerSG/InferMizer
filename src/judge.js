@@ -547,21 +547,21 @@ Reply with one JSON object and nothing else:
     if (!candidate) return all;
     const tasks = new Map();
     for (const pair of all) {
-      const key = JSON.stringify([pair.task, pair.currentModel]);
+      const key = JSON.stringify([pair.task, pair.currentModel].map(engine.fold));
       if (!tasks.has(key)) tasks.set(key, new Map());
       const trials = tasks.get(key);
       for (const item of [...(pair.tested ?? []), { candidate: pair.candidateModel, version: pair.candidate.version || undefined, since: pair.date }]) {
-        const id = JSON.stringify([item.candidate, item.version]);
+        const id = JSON.stringify([engine.fold(item.candidate), item.version]);
         if (!trials.has(id) || trials.get(id).since > item.since) trials.set(id, item);
       }
     }
     const saved = new Set();
-    return all.filter(pair => pair.candidateModel === candidate).map(pair => {
-      const trials = tasks.get(JSON.stringify([pair.task, pair.currentModel]));
+    return all.filter(pair => engine.fold(pair.candidateModel) === engine.fold(candidate)).map(pair => {
+      const trials = tasks.get(JSON.stringify([pair.task, pair.currentModel].map(engine.fold)));
       if (trials.size === 1) return pair;
       const first = !saved.has(trials);
       saved.add(trials);
-      return { ...pair, compared: Math.max(pair.compared ?? 1, new Set([...trials.values()].map(t => t.candidate)).size),
+      return { ...pair, compared: Math.max(pair.compared ?? 1, new Set([...trials.values()].map(t => engine.fold(t.candidate))).size),
         ...(first && { tested: [...trials.values()] }) };
     });
   }

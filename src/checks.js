@@ -198,9 +198,20 @@ const InferChecks = (() => {
     return { ...row, people: [...people.values()], checkDays: [...days.values()] };
   }
 
+  // One name has one spelling before anything is counted. `spell` can already know the names of a usage file.
+  function respell(records, spell = engine.names()) {
+    return records.map(r => {
+      const next = { ...r, task: spell.task(r.task), current: spell.model(r.current) };
+      if (r.tested) next.tested = r.tested.map(t => ({ ...t, candidate: spell.model(t.candidate) }));
+      if (r.candidate) next.candidate = spell.model(r.candidate);
+      if (r.employee) next.employee = spell.person(r.employee);
+      return next;
+    });
+  }
+
   function inputs(records, limits = engine.policy, byPerson = false) {
     const result = [];
-    for (const { models, tested, planned } of collect(records).values()) {
+    for (const { models, tested, planned } of collect(respell(records)).values()) {
       const trials = comparison({ models, tested, planned });
       for (const list of models.values()) {
         const { task, current, candidate } = list[0];
@@ -249,7 +260,9 @@ const InferChecks = (() => {
   }
   function add(rows, incoming) {
     const old = rows.records ?? [], next = rows.slice(), usage = new Set(rows.map(key));
-    const records = typeof incoming === 'string' ? parse(incoming) : incoming;
+    const spell = engine.names();
+    for (const r of [...rows, ...old]) { spell.task(r.task); spell.model(r.current); if (r.candidate) spell.model(r.candidate); if (r.employee) spell.person(r.employee); }
+    const records = respell(typeof incoming === 'string' ? parse(incoming) : incoming, spell);
     const unique = new Map(old.map(r => [JSON.stringify(r), r]));
     const added = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0, estimate: 0, measured: 0 };
     const changed = new Set(), repeated = new Set();
