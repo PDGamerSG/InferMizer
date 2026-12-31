@@ -220,12 +220,13 @@ The gateway checks counters against the last log event that concerns them.
 | `budget.json` | The logged spend includes outstanding reservations. Losing the file gives no extra budget. |
 | `alerts.json` | Alert history can be lost. The gateway checks current causes again. |
 
-The gateway writes changes before using them. Blocks and rollbacks take effect at once. If the log cannot be written, candidate traffic and copies stop. Status shows `logWritable: false` and a `cannot write` alert explains the pause. The gateway retries pending stops and blocks in order. Keep it running until the disk is fixed. A crash before a retry can lose a change that never reached the log.
+The gateway writes changes before using them. Blocks and rollbacks take effect at once. If the log cannot be written, candidate traffic and copies stop. Status shows `logWritable: false` and a `cannot write` alert explains the pause. The gateway retries pending stops and blocks in order. Keep it running until the disk is fixed. A crash before a retry can lose a change that never reached the log. The answer to a report then says `saved: false`, and the judge asks you to send it again.
 
 Known limits:
 
 - **The log grows.** A request that a candidate answers adds about three lines and 570 bytes. A log of 100,000 lines was read in 0.1 seconds at the start. Nothing shortens it yet.
 - **A cut at the end is not noticed.** If the last lines are gone, the log looks like one that ended earlier.
+- **No way back to an older version.** An older gateway writes lines without a number, and then this one refuses the log. Keep a copy of the folder before you upgrade.
 - **A power loss was not tested.** The gateway writes each line at once, but does not force it to the disk. The last lines can be lost.
 - **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.
 - **A provider that switches between two version names** starts the checks again each time. Such a model never collects enough evidence. An override works only until the name changes again.

@@ -169,3 +169,70 @@ test('8. more good evidence never ends a switch because a second candidate came 
   await g.evidence(report(90, 60));
   assert.equal(await g.served(), 'large', 'bad evidence still does');
 });
+
+// ---- Found by the review of these repairs ----
+
+test('9. after a half line and one failed write the gateway goes on, and keeps a block', async t => {
+  const g = await start(t), log = g.file('rollouts.jsonl'), append = fs.appendFileSync;
+  await g.promote({ evidence: report(100) });
+  let fail = 0;
+  t.after(() => { fs.appendFileSync = append; });
+  await g.restart(() => {
+    append(log, '{"n":99,"at":"2026');
+    fail = 1;
+    fs.appendFileSync = (file, ...rest) => { if (fail && String(file).endsWith('rollouts.jsonl')) { fail--; throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' }); } return append(file, ...rest); };
+  });
+  await g.ask();
+  await g.evidence(report(1, 1, { candidate: 'tiny' }));
+  assert.equal((await g.get('status')).logWritable, true);
+  await g.evidence(report(90, 89, { critical: 1 }));
+  fs.appendFileSync = append;
+  await g.restart();
+  assert.equal((await g.get('status')).decisions.find(item => item.candidate === 'small').status, 'Critical failure');
+});
+
+test('9b. a report that could not be saved says so', async t => {
+  const g = await start(t);
+  await g.evidence(report(100));
+  fs.chmodSync(g.file('rollouts.jsonl'), 0o444);
+  const { body } = await g.evidence(report(90, 89, { critical: 1 }));
+  fs.chmodSync(g.file('rollouts.jsonl'), 0o644);
+  assert.deepEqual([body.status, body.saved], ['Critical failure', false]);
+  assert.equal((await g.evidence(report(90, 89, { critical: 1 }))).body.saved, undefined);
+});
+
+for (const how of ['the counter file is lost', 'a hard kill']) test('10. restored answers keep the price that they were measured at: ' + how, async t => {
+  const g = await start(t, { sample: 1 });
+  await g.many(60);
+  assert.equal((await g.get('scorecards')).scorecards[0].status, 'Recommend');
+  const dear = () => { g.config.models.small.price = { input: 60, output: 300 }; g.config.shadow.sample = 0; };
+  if (how === 'a hard kill') { dear(); await g.kill(); } else await g.restart(() => { fs.rmSync(g.file('scorecards.json')); dear(); });
+  const [card] = (await g.get('scorecards')).scorecards;
+  assert.deepEqual([card.pairs, card.status], [60, 'Cost unknown']);
+  assert.equal((await g.promote()).status, 409);
+});
+
+test('11. a paused switch loses its old bar when its evidence ends', async t => {
+  const g = await start(t);
+  await g.promote({ evidence: report(45) });
+  await g.restart(() => { g.config.shadow.sample = 1; g.config.models.small.price = { input: 0.3, output: 1 }; });
+  await g.many(1);
+  g.time += 31 * day;
+  await g.get('status');
+  for (let i = 0; i < 44; i++) { assert.equal(await g.served(), 'large', 'after ' + i + ' new checks'); await g.settled(); }
+});
+
+test('12. an old part of the log without numbers cannot be cut away', async t => {
+  const g = await start(t), log = g.file('rollouts.jsonl');
+  await g.evidence(report(90, 89, { critical: 1 }));
+  const plain = () => fs.writeFileSync(log, g.lines().map(line => { const { n, ...entry } = JSON.parse(line); return JSON.stringify(entry); }).join('\n') + '\n');
+  await g.restart(plain);
+  await g.evidence(report(1, 1, { candidate: 'tiny' }));
+  await g.restart();
+  const numbered = g.lines().filter(line => JSON.parse(line).n);
+  assert.ok(numbered.length && numbered.length < g.lines().length);
+  const whole = fs.readFileSync(log, 'utf8');
+  await assert.rejects(g.restart(() => fs.writeFileSync(log, numbered.join('\n') + '\n')), /rollouts\.jsonl/);
+  fs.writeFileSync(log, whole);
+  await g.open();
+});

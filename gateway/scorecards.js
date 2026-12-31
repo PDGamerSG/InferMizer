@@ -135,6 +135,9 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     if (!rest.length || rest.at(-1).copy !== item.copy || !rest.every(({ facts }) => facts)) return false;
     const card = cardFor(item, rest[0].facts.date, item.epoch);
     for (const { copy, facts } of rest) { count(card, facts); card.event = copy; }
+    // These costs were measured at the logged prices. If the prices changed since, only the quality stays.
+    card.prices = item.prices;
+    reprice(card);
     changed();
     return true;
   }

@@ -118,7 +118,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const item = evidence.get(workload({ task, current, candidate }));
     const route = find(task, current);
     // A live switch keeps the bar that it passed. A candidate that comes later cannot raise it.
-    if (route?.candidate === candidate && route.penalty) return route.penalty;
+    // It lasts as long as the evidence behind it. After an expiry, new checks are a new start.
+    if (route?.candidate === candidate && route.penalty && !(item?.epoch > (route.since ?? 0))) return route.penalty;
     return penaltyNow(item ?? { task, current, candidate, since: today() });
   }
 
@@ -302,7 +303,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const result = item.blocked ? 'Critical failure' : refusal ?? status(item);
     const route = find(task, current);
     if (route?.candidate === candidate) review(route);
-    return { status: result, ...(hold && { hold }), ...(repeated && { repeated: true }) };
+    // Bad news acts at once. If it could not be written, a restart forgets it, so the sender must know.
+    return { status: result, ...(hold && { hold }), ...(repeated && { repeated: true }), ...(broken && { saved: false }) };
   }
 
   function block(item, fields) {
@@ -379,7 +381,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       route.accepted = { pairs, failed, missed };
     }
     const basis = evidence.get(workload(route));
-    if (!override) route.penalty = penaltyOf(route);
+    if (!override) Object.assign(route, { penalty: penaltyOf(route), since: journal.sequence });
     const details = { by: 'operator', evidence: result, ...(override && { override }) };
     if (result !== 'Recommend' && !override) {
       const detail = basis?.hold || (result === 'More samples needed' && basis?.reason);
@@ -500,7 +502,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     active: () => active.values(),
     critical: () => [...evidence.values()].filter(item => item.blocked),
     blocked: item => Boolean(evidence.get(workload(item))?.blocked),
-    list: () => [...active.values()].map(({ targets: _, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
+    list: () => [...active.values()].map(({ targets: _, since: _since, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
 }
 
 module.exports = { routes, Refused };
