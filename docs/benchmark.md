@@ -506,7 +506,7 @@ A model with 100 good checks behind it takes over a task. Then somebody reads a 
 - A large fall shows early even with ten a week.
 - With this rule, a model that is right 95% of the time gives a false alarm in about one of six half years. Step 5 now uses a better rule, see [below](#what-the-page-says-after-a-yes).
 - What the page says after a switch is in the next tables.
-- A running sum (CUSUM) notices a fall with fewer answers: with 15 a week in 76% of runs, but it also needs one more number to set, and its false alarms are not fewer. We kept the rule that people already see.
+- A running sum (CUSUM) notices a fall with fewer answers: with 15 a week in 76% of runs, but it also needs one more number to set, and in one step its false alarms are not fewer. Together with more reading at the first doubt they are, so step 5 uses it.
 - An outside guide gives a similar amount: [at least 100 fresh cases every two to four weeks](https://hamelhusain.substack.com/p/evals-faq) (July 2025).
 
 **Not covered:** a slow fall over months, answers that are not taken at random, and a reader who gets used to bad answers. To compare, somebody must still ask the larger model the same 25 requests.
