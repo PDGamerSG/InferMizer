@@ -113,3 +113,26 @@ test('the page writes into the file what it shows, also without prices', () => {
   assert.deepEqual(says({ tone: 'stop', decision: 'Go back to Large', reason: 'Another version.' }), ['no']);
   assert.deepEqual(says({ tone: 'wait', decision: 'Read on', reason: 'Ten are left.' }), ['not yet']);
 });
+test('a veto of one writer is no statement of another', async t => {
+  const g = await gateway(t), list = many(100), by = (writer, n) => ({ writer, made: time(n) });
+  await g.start();
+  await g.send(checks.file(list, [], by('First decision', 1)) + checks.file(list, [{ ...place, status: 'Below quality target', reason: 'One language fails.', veto: true }], by('judge', 2)));
+  assert.equal(await g.routes(), 0);
+  assert.match((await g.run('status')).text, /stopped by judge/);
+  await g.send(checks.file(list, [], by('judge', 3)));
+  assert.doesNotMatch((await g.run('status')).text, /stopped by/);
+});
+test('a fall of one of two versions without prices is a no', () => {
+  const free = { costMicros: null, candidateCostMicros: null };
+  const list = [...many(100, { ...free, version: 'v1' }), ...many(50, { ...free, version: 'v2' }), ...many(50, { ...free, version: 'v2', outcome: 'fail' })];
+  assert.deepEqual(checks.statements(checks.parse(checks.file(list, [], page(1)))).map(one => one.says), ['no']);
+});
+test('the log names what a person lifted', async t => {
+  const g = await gateway(t);
+  await g.send(checks.file(many(100), [{ ...place, status: 'Totals disagree', reason: 'x', veto: true }], page(1)));
+  await g.run('clear', '--task', 'Refund', '--current', 'Large', '--candidate', 'Small', '--reason', 'Fixed', '--writer', 'First decision');
+  const { text } = await g.run('log');
+  assert.doesNotMatch(text, /undefined/);
+  assert.match(text, /lift First decision/);
+  assert.match(text, /statement no/);
+});
