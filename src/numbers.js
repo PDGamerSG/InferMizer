@@ -1,13 +1,16 @@
 // Numbers that differ between two answers. A wrong amount is easy to miss when the sentence around it reads well.
 // This compares only what is certain. If a number can be read in two ways, it says so. It never says that numbers are equal.
 const InferNumbers = (() => {
-  const signs = { '$': 'USD', 'us$': 'USD', 'c$': 'CAD', 'ca$': 'CAD', 'a$': 'AUD', 'au$': 'AUD', 'nz$': 'NZD', 'hk$': 'HKD', 's$': 'SGD', '€': 'EUR', '£': 'GBP', '₹': 'INR', 'rs': 'INR', 'rs.': 'INR', 'inr': 'INR', 'usd': 'USD', 'eur': 'EUR', 'gbp': 'GBP', '%': '%' };
-  const money = '(?<!\\p{L})(?:US|CA|AU|NZ|HK|[CAS])\\$|[$€£₹]|\\b(?:Rs\\.?|INR|USD|EUR|GBP)(?![\\p{L}])';
+  const signs = { '$': 'USD', 'us$': 'USD', 'c$': 'CAD', 'ca$': 'CAD', 'a$': 'AUD', 'au$': 'AUD', 'nz$': 'NZD', 'hk$': 'HKD', 's$': 'SGD', 'r$': 'BRL', '¥': '¥', 'chf': 'CHF', 'zł': 'PLN', 'pln': 'PLN', '€': 'EUR', '£': 'GBP', '₹': 'INR', 'rs': 'INR', 'rs.': 'INR', 'inr': 'INR', 'usd': 'USD', 'eur': 'EUR', 'gbp': 'GBP', '%': '%' };
+  const money = '(?<!\\p{L})(?:US|CA|AU|NZ|HK|[CASR])\\$|[$€£₹¥]|(?<!\\p{L})(?:Rs\\.?|INR|USD|EUR|GBP|CHF|PLN|zł)(?![\\p{L}])';
   // A sign before, digits with separators between them, and a sign or a percent mark after. A space joins groups of three.
   // Without a sign it starts after anything but a letter or an earlier part of the same number. “order-446” is no minus.
   const pattern = new RegExp('(?:(' + money + ')\\s?|(?<!\\p{L}|\\p{Nd}[.,:/-]?))([-−])?(?:(' + money + ')\\s?)?(\\p{Nd}{1,3}(?:[ \\u00a0\\u202f\\u2009\'’]\\p{Nd}{3})+(?![\\p{Nd}])(?:[.,]\\p{Nd}+)?|(?:(?<![\\p{L}\\p{Nd}.)\\]"])\\.)?\\p{Nd}+(?:[.,:/-]\\p{Nd}+)*)(?:\\s?(%|(?:' + money + ')(?!\\p{Nd})))?', 'giu');
   // INV446 and GPT4. Such a code counts only if the other text has the same letters with another number.
   const coded = /(?<=\p{L})\p{Nd}+(?:[.,:/-]\p{Nd}+)*/gu;
+  // 3 million is 3,000,000. A single letter counts only right after the number, and a small m or b only for money, because “5m” is a length.
+  const scales = { thousand: 1e3, k: 1e3, lakh: 1e5, lakhs: 1e5, million: 1e6, mn: 1e6, m: 1e6, crore: 1e7, crores: 1e7, billion: 1e9, bn: 1e9, b: 1e9 };
+  const scaled = /^(?:([kKMBmb])|\s?(thousand|lakhs?|million|mn|crores?|billion|bn))(?!\p{L})/u, half = /^\s?([ap])\.?m(?!\p{L})/iu;
   const longest = 100000, most = 400;
 
   // Digits of every script become 0 to 9. In each script they stand in one row of ten.
@@ -19,7 +22,7 @@ const InferNumbers = (() => {
     if (digits.length > 40) return [digits]; // No amount is so long.
     const joined = digits.replace(/[ \u00a0\u202f\u2009'’]/g, '').replace(/^\./, '0.'), kinds = new Set(joined.match(/[^\d]/g) ?? []), text = [joined];
     if (!kinds.size) return [tidy(joined)];
-    if (/[:/-]/.test(joined)) return text;
+    if (/[:/-]/.test(joined)) return [joined.replace(/^0(?=\d:)/, '')];
     const parts = joined.split(/[.,]/), last = parts.at(-1), grouped = list => list[0].length <= 3 && list.slice(1).every((part, i) => part.length === (i === list.length - 2 ? 3 : list[1].length)) && [2, 3].includes(list[1]?.length ?? 3);
     if (kinds.size === 2) {
       // 1.234,50 and 1,234.50. The last separator is the point.
@@ -39,10 +42,15 @@ const InferNumbers = (() => {
     let due = 1, at = 0;
     const item = /^([ \t]*)(\p{Nd}{1,3})([.)])(?=\s)/gmu, whole = String(text ?? '').slice(0, longest).normalize('NFKC'), marks = [...whole.matchAll(item)].map(found => Number(plain(found[2])));
     const body = whole.replace(item, (all, space, digits, end) => { const value = marks[at++], first = value === 1 && (end === ')' || [1, 2].includes(marks[at]) || due === 2); if (!first && (value === 1 || value !== due)) return all; due = value + 1; return space; }), found = new Map();
-    for (const [whole, first, minus, second, digits, after] of body.matchAll(pattern)) {
-      const unit = signs[(first ?? second ?? after ?? '').toLowerCase()] ?? '', written = plain(digits), values = readings(written).map(value => (minus ? '-' : '') + value), shown = whole.trim();
+    for (const one of body.matchAll(pattern)) {
+      const [whole, first, minus, second, digits, after] = one, rest = body.slice(one.index + whole.length, one.index + whole.length + 12), size = rest.match(scaled), day = !size && rest.match(half);
+      const unit = signs[(first ?? second ?? after ?? '').toLowerCase()] ?? '', written = plain(digits), times = size && !(/^[mb]$/.test(size[1]) && !unit) && scales[(size[1] ?? size[2]).toLowerCase()], plainly = readings(written).map(value => (minus ? '-' : '') + (times && /^\d+(\.\d+)?$/.test(value) ? String(Number((value * times).toPrecision(12))) : value));
+      const hour = day && plainly[0].replace(/:00$/, ''), values = day ? [hour + day[1].toLowerCase() + 'm', hour] : plainly, shown = whole.trim() + ((times ? size[0] : undefined) ?? day?.[0] ?? '');
       // Without a currency, 1.10 can also be a version, and then it is not 1.1.
-      found.set(shown, { shown, unit, values, open: values.length > 1 || !unit && /\.\d*0$/.test(written) && !/\.0+$/.test(written), written });
+      // [1,2,3] is a list, and the same one as [1, 2, 3]. 5-10 is a range, and the same one as 5 to 10. A date has two hyphens.
+      const several = digits.length < 40 && !times && !day && (/^\d{1,2}(,\d{1,2}){2,}$/.test(written) ? written.split(',') : written.split('-').length === 2 && written.split('-'));
+      if (several) { for (const part of several) { const values = readings(part); found.set(part, { shown: part, unit, values, open: values.length > 1, written: part }); } continue; }
+      found.set(shown, { shown, unit, values, open: values.length > 1 || !unit && /\.\d*0$/.test(written) && !/\.0+$/.test(written), written, day: Boolean(day) });
       if (found.size >= most) break;
     }
     return [...found.values()];
@@ -61,7 +69,7 @@ const InferNumbers = (() => {
   }
 
   const units = (a, b) => a === b || !a && b !== '%' || !b && a !== '%';
-  const same = (a, b) => units(a.unit, b.unit) && (a.written === b.written && a.values[0] === b.values[0] || !a.open && !b.open && a.values[0] === b.values[0]);
+  const same = (a, b) => units(a.unit, b.unit) && (a.written === b.written && a.values[0] === b.values[0] || (!a.open && !b.open || a.day && b.day) && a.values[0] === b.values[0]);
   const perhaps = (a, b) => (units(a.unit, b.unit) || [a.unit, b.unit].includes('%') && [a.unit, b.unit].includes('')) && a.values.some(value => b.values.includes(value));
 
   /** `a` and `b` are the numbers that stand in only one of the texts, `open` the pairs that can be equal or not. */

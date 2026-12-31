@@ -243,10 +243,11 @@ const InferChecks = (() => {
     const result = [], spelled = respell(records), vetoes = new Map();
     // A no that the checks cannot show. The order of files does not matter, so a serious one wins.
     for (const r of spelled) if (r.veto && vetoes.get(pairKey(r))?.status !== 'Critical failure') vetoes.set(pairKey(r), { status: r.status, reason: r.reason });
-    // The writer still waits for something, such as unread answers. A newer file of the same kind of writer ends this.
+    // The writer still waits for something, such as unread answers, or went back after a switch. A newer file of the same
+    // kind of writer ends this.
     const last = new Map();
     for (const r of spelled) if (r.type === 'decision') { const id = JSON.stringify([pairKey(r), r.writer]); if (!last.has(id) || (r.made ?? '') >= (last.get(id).made ?? '')) last.set(id, r); }
-    for (const r of last.values()) if (r.status === 'On hold' && !vetoes.has(pairKey(r))) vetoes.set(pairKey(r), { status: r.status, reason: r.reason });
+    for (const status of ['Go back', 'On hold']) for (const r of last.values()) if (r.status === status && !vetoes.has(pairKey(r))) vetoes.set(pairKey(r), { status, reason: r.reason });
     for (const { models, tested, planned } of collect(spelled).values()) {
       const trials = comparison({ models, tested, planned });
       for (const list of models.values()) {
