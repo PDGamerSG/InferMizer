@@ -1,5 +1,7 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
+
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -22,7 +24,7 @@ function readFile(file, fallback) {
  * Add JSON lines to a file. A crash or a full disk can leave half a line at the end. It is
  * removed first, or the next entry would be joined to it and lost as well.
  */
-function journal(file, existing = false) {
+function journal(file, existing = false, needsNewline = false) {
   let clean = false;
   function repair() {
     let handle;
@@ -40,7 +42,10 @@ function journal(file, existing = false) {
     } finally { fs.closeSync(handle); }
   }
   return value => {
-    if (!clean) repair();
+    if (needsNewline) {
+      fs.appendFileSync(file, '\n', { flag: fs.constants.O_APPEND | fs.constants.O_WRONLY });
+      needsNewline = false;
+    } else if (!clean) repair();
     clean = false;
     const flag = existing ? fs.constants.O_APPEND | fs.constants.O_WRONLY : 'a';
     fs.appendFileSync(file, JSON.stringify(value) + '\n', { mode: 0o600, flag });
@@ -99,7 +104,7 @@ function budget(file, cap, now = () => new Date(), { latest, write = writeFile, 
   let { day, spent } = saved, held = 0;
   // A clock that moves back must not give the same day a second budget.
   const roll = () => { if (day < today()) { day = today(); spent = 0; held = 0; } };
-  const save = () => write(file, { day, spent: spent + held, event: require('node:crypto').randomUUID() });
+  const save = () => write(file, { day, spent: spent + held, event: randomUUID() });
   const status = () => { roll(); return { day, spentMicros: spent, reservedMicros: held, capMicros: cap }; };
   return {
     reserve(amount) {

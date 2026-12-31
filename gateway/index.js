@@ -76,12 +76,17 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   }
   const quietly = work => { try { return work(); } catch { /* A failed write was counted by track. */ } };
   const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
-  const addPair = journal(file('pairs.jsonl')), addEvent = journal(file('rollouts.jsonl'), fs.existsSync(file('rollouts.jsonl')));
-  const book = readLog(file('rollouts.jsonl')), changed = new Set();
+  const rolloutFile = file('rollouts.jsonl'), book = readLog(rolloutFile), changed = new Set();
+  const addPair = journal(file('pairs.jsonl')), addEvent = journal(rolloutFile, fs.existsSync(rolloutFile), book.needsNewline);
   const log = entry => track('rollouts.jsonl', () => addEvent(entry));
   const clock = () => new Date(now?.() ?? Date.now()).toISOString();
   const previousCards = readFile(file('scorecards.json'), []);
+  const previous = readFile(file('costs.json'), []), storedVersions = readFile(file('versions.json'), []);
+  const storedBudget = readFile(file('budget.json'), null);
   if (!book.modern) {
+    if (storedBudget?.event || [...previous, ...previousCards, ...storedVersions].some(item => item.event)) {
+      throw new Error('Missing rollouts.jsonl for these counters. Restore the log before starting.');
+    }
     const saved = readFile(file('routes.json'), null);
     if (saved || book.legacy.size || previousCards.length) {
       const evidence = imported(book, saved ?? {});
@@ -98,7 +103,6 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
       apply(book, entry);
     }
   }
-  const storedVersions = readFile(file('versions.json'), []);
   const served = versions([...book.versions.values()], config.models, (name, from, to) => {
     live.forget(name);
     ledger.forget(name);
@@ -108,7 +112,7 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   if (JSON.stringify(served.save()) !== JSON.stringify(storedVersions)) changed.add('versions.json');
   const { targets } = served;
   const spend = budget(file('budget.json'), Math.round(config.shadow.dailyCapUsd * 1e6), now && (() => new Date(now())), {
-    latest: book.budget, report: notices.budget,
+    latest: book.budget ?? storedBudget, report: notices.budget,
     write(name, value) {
       live.commit({ action: 'budget', at: clock(), value });
       track('budget.json', () => writeFile(name, value));
@@ -116,17 +120,22 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   const valid = previousCards.filter(card => card.event && book.evidence.get(workload(card))?.copy === card.event);
   if (valid.length !== previousCards.length) changed.add('scorecards.json');
   const cards = scorecards(valid, config.policy, targets, () => changed.add('scorecards.json'), (place, totals) => live.copy(place, totals));
-  const previous = readFile(file('costs.json'), []);
-  const relevant = previous.filter(row => row.event && book.costs.get(workload({ task: row.task, current: row.asked, candidate: row.served })) === row.event);
+  const relevant = previous.filter(row => row.event && book.costs.get(workload({ task: row.task, current: row.asked, candidate: row.served }))?.event === row.event);
   const ledger = costs(relevant, targets, (asked, served) => prices(config.models, asked, served),
     ({ task, asked: current, served: candidate }, event) => live.commit({ action: 'cost', at: clock(), task, current, candidate, event }));
   if (ledger.save().length !== previous.length) changed.add('costs.json');
   const live = routes({ settings: config.rollout, policy: config.policy, cards, journal: book, targets, random, now, log,
     currentVersion: served.current, ended: notices.ended, checked: notices.quality });
+  // A later restore of an old file cannot bring back a price or a missing row.
+  const kept = new Set(ledger.save().map(row => row.event));
+  for (const { task, current, candidate, event } of book.costs.values()) if (!kept.has(event)) {
+    live.commit({ action: 'cost', at: clock(), task, current, candidate, reason: 'Cost missing or model or price changed' }, true);
+  }
   live.check(config.models);
 
   // Counters are saved once per second. A write that fails is tried again the next time.
-  const writers = { 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': served.save };
+  if (book.budget && book.budget.event !== storedBudget?.event) changed.add('budget.json');
+  const writers = { 'budget.json': () => book.budget, 'scorecards.json': cards.save, 'costs.json': ledger.save, 'versions.json': served.save };
   const note = (name, version) => { if (served.note(name, version)) changed.add('versions.json'); };
   let swept = '';
   function maintain() {
@@ -148,9 +157,10 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
       // One half can be older than a change of its model. Such a pair compares nothing that exists.
       if (!served.current(pair.currentModel, pair.current.version) || !served.current(pair.candidateModel, pair.candidate.version)) return;
       if (gradePair) {
-        const grading = live.stamp(), identity = targets(pair.currentModel, pair.candidateModel);
+        const grading = live.stamp(), version = () => [pair.currentModel, pair.candidateModel].map(name => book.versions.get(name)?.event).join('\n');
+        const identity = version();
         pair = await gradePair(pair);
-        if (!pair.review?.critical && (!live.accepts(pair, grading) || identity !== targets(pair.currentModel, pair.candidateModel))) return;
+        if (!pair.review?.critical && (!live.accepts(pair, grading) || identity !== version())) return;
       }
       const counted = !pair.review?.critical && cards.add(pair);
       changed.add('scorecards.json');

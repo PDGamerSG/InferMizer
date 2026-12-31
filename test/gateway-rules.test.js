@@ -529,3 +529,35 @@ test('lost, old and temporarily unwritable files cannot grant permission or stop
   assert.equal(await ask(place.task), 'small');
   assert.notEqual((await status()).decisions.find(item => item.task === 'Other').status, 'Recommend');
 });
+
+test('only counted fingerprints are spent, including when a digest is sent with edited totals', () => {
+  const m = machine(), digest = 'ab'.repeat(32);
+  m.gate.supply(report(100, 100, { digest }));
+  assert.notEqual(m.gate.supply(report(150, 150, { digest })).status, 'Recommend');
+  m.restart();
+  assert.equal(m.gate.supply(report(150)).status, 'Recommend');
+});
+
+test('a repeat cannot extend copied checks, while new checks keep the whole history', () => {
+  const m = machine(), add = i => m.cards.add(asked(String(i), 'A', word(i)));
+  for (let i = 0; i < 60; i++) add(i);
+  for (let i = 0; i < 29; i++) m.apply('day');
+  add(60);
+  for (let i = 0; i < 29; i++) m.apply('day');
+  assert.equal(m.status(), 'Recommend');
+  assert.equal(m.cards.list()[0].pairs, 61);
+  add(60);
+  m.apply('day');
+  assert.match(m.status(), /expired/i);
+  m.restart();
+  assert.equal(m.apply('promote'), false);
+});
+
+test('a restored clock uses the last applicable reset and refuses the day of that reset', () => {
+  const m = machine();
+  for (const event of ['good', 'model', 'more', 'jump']) m.apply(event);
+  assert.match(m.status(), /expired/i);
+  for (const event of ['return', 'day', 'restart']) m.apply(event);
+  assert.match(m.gate.supply(report(200, 200, { newest: '2026-12-01' })).status, /reset/);
+  assert.equal(m.gate.supply(report(200, 200, { newest: '2026-12-02' })).status, 'Recommend');
+});

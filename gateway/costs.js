@@ -1,5 +1,7 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
+
 const keep = 30, most = 2000; // Days of history, and the largest number of rows.
 
 /**
@@ -18,7 +20,7 @@ function costs(saved = [], targets, quote = () => undefined, write) {
 
   function stamp(row) {
     if (!write) return;
-    const event = require('node:crypto').randomUUID();
+    const event = randomUUID();
     write(row, event);
     row.event = event;
   }

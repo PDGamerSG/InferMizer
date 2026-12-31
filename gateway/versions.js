@@ -1,5 +1,7 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
+
 const { identity } = require('./config');
 
 /**
@@ -17,7 +19,7 @@ function versions(saved = [], models, changed, write = () => {}) {
       const before = seen.get(name)?.version;
       if (!version || version === before) return false;
       const old = target(name);
-      const event = require('node:crypto').randomUUID();
+      const event = randomUUID();
       write({ name, target: models.get(name).target, version, event });
       seen.set(name, { version, event });
       if (before || old !== target(name)) changed(name, before, version);

@@ -61,7 +61,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     }
   }
 
-  let models, epochOf = () => undefined, before = () => {}, clock = Date.now;
+  let models, penaltyOf, epochOf = () => undefined, before = () => {}, clock = Date.now;
   function reprice(card) {
     const quote = prices(models, card.current, card.candidate);
     if (!models || card.prices === quote) return;
@@ -119,7 +119,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   // `since` existed fall back to their oldest day.
   const candidates = (task, current) => [...cards.values()].filter(card => card.task === task && card.current === current)
     .map(card => ({ candidate: card.candidate, starts: card.starts, since: card.since ?? Object.keys(card.days).sort()[0] ?? '' }));
-  const own = card => penaltyFor(candidates(card.task, card.current), card.candidate, limits.threshold);
+  const own = card => penaltyOf?.(card) ?? penaltyFor(candidates(card.task, card.current), card.candidate, limits.threshold);
   // The checks already prove that this candidate misses the target.
   const hopeless = (task, current, candidate) => { const card = cards.get(JSON.stringify([task, current, candidate])); return Boolean(card && summary(card, own(card)).missed); };
 
@@ -157,7 +157,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   return {
     add, forget, reset, hopeless, configure,
     raw: ({ task, current, candidate }) => cards.get(JSON.stringify([task, current, candidate])),
-    candidates, observe(read, expire, now) { epochOf = read; before = expire; clock = now; },
+    candidates, observe(read, expire, now, penalty) { penaltyOf = penalty; epochOf = read; before = expire; clock = now; },
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */
     get(task, current, candidate, penalty) {
       const card = cards.get(JSON.stringify([task, current, candidate]));

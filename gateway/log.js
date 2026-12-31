@@ -60,9 +60,17 @@ function apply(s, entry) {
     if (list.length > entry.size) list.shift();
     s.windows.set(id, window);
   }
-  if (action === 'version') s.versions.set(entry.name, entry);
+  if (action === 'version') {
+    if (s.versions.has(entry.name)) {
+      for (const [key, row] of s.costs) if (row.current === entry.name || row.candidate === entry.name) s.costs.delete(key);
+    }
+    s.versions.set(entry.name, entry);
+  }
   if (action === 'budget') s.budget = entry.value;
-  if (action === 'cost') s.costs.set(workload(entry), entry.event);
+  if (action === 'cost') {
+    if (entry.event) s.costs.set(workload(entry), entry);
+    else s.costs.delete(workload(entry));
+  }
   if (!entry.format && !item && ['critical', 'clear', 'roll back'].includes(action) &&
       (action !== 'roll back' || entry.by !== 'operator')) {
     const key = workload(entry), old = s.legacy.get(key) ?? {};
@@ -101,6 +109,14 @@ function readLog(file) {
   try { fd = fs.openSync(file, 'r'); } catch (error) { if (error.code === 'ENOENT') return s; throw error; }
   const buffer = Buffer.alloc(1 << 20), decoder = new TextDecoder('utf-8', { fatal: true });
   let tail = Buffer.alloc(0), line = 0;
+  function accept(entry) {
+    if (entry.format !== undefined && entry.format !== 1) throw new Error();
+    if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',
+      'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
+    if ((visible(entry) || entry.action === 'critical') && ![entry.task, entry.current, entry.candidate].every(value => typeof value === 'string' && value)) throw new Error();
+    if (entry.format && ['critical', 'clear', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy'].includes(entry.action) && !entry.item) throw new Error();
+    apply(s, entry);
+  }
   try {
     for (;;) {
       const n = fs.readSync(fd, buffer);
@@ -109,13 +125,21 @@ function readLog(file) {
       let start = 0, end;
       while ((end = bytes.indexOf(10, start)) !== -1) {
         line++;
-        const entry = JSON.parse(decoder.decode(bytes.subarray(start, end)));
-        if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',
-          'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
-        apply(s, entry);
+        accept(JSON.parse(decoder.decode(bytes.subarray(start, end))));
         start = end + 1;
       }
       tail = Buffer.from(bytes.subarray(start));
+    }
+    if (tail.length) {
+      line++;
+      let entry;
+      try { entry = JSON.parse(decoder.decode(tail)); }
+      catch (error) {
+        if (!tail.toString().trimStart().startsWith('{')) throw error;
+        return s;
+      }
+      accept(entry);
+      s.needsNewline = true;
     }
   } catch (cause) { throw new Error('Cannot read rollouts.jsonl at line ' + (line || 1) + '. Restore the log before starting.', { cause }); }
   finally { fs.closeSync(fd); }
