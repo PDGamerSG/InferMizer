@@ -7,7 +7,7 @@ const { plan, eligible, measuredFailure, toMicros } = require('../src/planner');
 const row = { date: '2026-12-27', employee: 'Ana', team: 'Sales', task: 'Email', current: 'Big', candidate: 'Small',
   requests: 200, cost: 1000, candidateCost: 200, checked: 100, passed: 99, critical: 0 };
 const list = [row, { ...row, employee: 'Bea', cost: 2000, candidateCost: 500, passed: 100 },
-  { ...row, employee: 'Cam', cost: 4000, candidateCost: 100, critical: 1, passed: 98 }];
+  { ...row, employee: 'Cam', task: 'Routing', cost: 4000, candidateCost: 100, critical: 1, passed: 98 }];
 const analysis = analyze(require('./checked')(list));
 const key = name => analysis.workloads.find(item => item.employee === name).key;
 
