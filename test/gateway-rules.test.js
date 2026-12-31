@@ -414,6 +414,15 @@ rule('8. another candidate or task cannot end a healthy switch', events => {
   }
 }, () => extended().map(events => events.map((event, i) => ['other', 'task', 'restart', 'ok'][(event.length + i) % 4])));
 
+test('a full disk never makes the choice of a model or the status fail', () => {
+  const m = machine();
+  for (const event of ['good', 'promote', 'price', 'full', 'price']) m.apply(event);
+  assert.equal(m.live(), false);
+  assert.equal(m.gate.decisions()[0].status, 'Cost unknown');
+  m.apply('repair');
+  assert.equal(m.live(), false, 'the new price is still unknown');
+});
+
 test('a hold can reject or block, and cannot approve or be lifted by a repeat', () => {
   const m = machine();
   m.apply('refused');

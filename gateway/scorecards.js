@@ -23,7 +23,10 @@ function decision(row, limits, prices = row) {
   // A few known prices say nothing about the others, which can be the dear ones.
   if (!missed && prices.priced !== undefined && ['Recommend', 'No savings'].includes(strict) &&
       prices.priced < Math.max(limits.minimum, 0.8 * (prices.answered ?? (prices.pairs - prices.failed)))) return { missed, status: 'Cost unknown' };
-  return { missed, status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
+  // Without grades nobody knows what repeated answers would cost, so ungraded pairs are no missing saving.
+  const best = strict === 'No savings' && verdict({ cost, candidateCost, checked: pairs, passed: pairs - failed, critical }, limits);
+  const open = strict === 'Below quality target' || (best && best !== 'No savings');
+  return { missed, status: missed ? 'Below quality target' : open ? 'Needs review' : strict };
 }
 
 // Each discarded batch is another chance to approve the same candidate. Count it like an earlier day.

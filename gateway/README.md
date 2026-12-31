@@ -222,6 +222,11 @@ The gateway checks counters against the last log event that concerns them.
 
 The gateway writes changes before using them. Blocks and rollbacks take effect at once. If the log cannot be written, candidate traffic and copies stop. Status shows `logWritable: false` and a `cannot write` alert explains the pause. The gateway retries pending stops and blocks in order. Keep it running until the disk is fixed. A crash before a retry can lose a change that never reached the log.
 
+Two limits:
+
+- **The log grows.** A request that a candidate answers adds about three lines and 540 bytes. A log of 100,000 lines was read in 0.1 seconds at the start. Nothing shortens it yet.
+- **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.
+
 ## Limits
 
 - Only chat completions are supported. The gateway accepts connections from this computer only.

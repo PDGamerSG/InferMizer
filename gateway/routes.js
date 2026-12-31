@@ -140,7 +140,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const quote = prices(configured, item.current, item.candidate);
     if (configured && item.prices !== quote) {
       const card = cards.raw(item), copy = item.copy && randomUUID();
-      update('price', { ...item, copy, prices: quote, priceDay: today(), repriced: true }, { reason: 'Price changed' });
+      update('price', { ...item, copy, prices: quote, priceDay: today(), repriced: true }, { reason: 'Price changed' }, true); // It only restricts, so it acts first.
       if (card && copy) card.event = copy;
     }
   }
@@ -162,9 +162,9 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     expire(item);
     let supplied = evidence.get(workload(item));
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
+    if (supplied) { checkPrices(supplied); supplied = evidence.get(workload(item)); }
     // A block applies again when the switch that covered it ends.
     if (supplied?.blocked && (supplied.blocked > override || supplied.cancelled > override)) return 'Critical failure';
-    if (supplied) { checkPrices(supplied); supplied = evidence.get(workload(item)); }
     const fresh = supplied?.checked !== undefined && !supplied.forgotten;
     // Only the checks already known when the operator gave the reason are covered.
     if (override && !(supplied?.cancelled > override)) {
@@ -466,7 +466,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   /** Choose a model for one request. The returned step ties the result to the right share. */
   function pick(tags, current) {
     const route = find(tags.task, current);
-    if (!route || !retry() || !allowed(route)) return null;
+    // A problem with the log must never fail the user's request. The current model answers it.
+    try { if (!route || !retry() || !allowed(route)) return null; } catch { return null; }
     // A sticky split keeps each person on one model, and only adds people as the share grows.
     const point = route.split === 'random' ? random()
       : createHash('sha256').update(route.id + '\n' + tags.employee).digest().readUInt32BE() / 2 ** 32;
