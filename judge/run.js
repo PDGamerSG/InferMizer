@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const { parseArgs } = require('node:util');
+const engine = require('../src/engine');
 const judge = require('../src/judge');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
@@ -144,6 +145,8 @@ function evidence(rows) {
       console.log(task + ': ' + item.status + '. Withholding passes from the gateway.');
       total.passed = 0;
     }
+    // The report can name at most 100 tries. If these counts alone would pass, the gateway must hear that they do not.
+    else if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status;
     return total;
   });
 }
@@ -161,7 +164,7 @@ function failingResult(total, weak, reason) {
 }
 
 // The gateway answers with a status, or says why the result does not count.
-const answers = /^(Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+const answers = /^(On hold|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
 
 async function sendEvidence(url, token, items, transport = fetch) {
   const errors = [];
@@ -175,7 +178,7 @@ async function sendEvidence(url, token, items, transport = fetch) {
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
       } else if (reply.saved === false) errors.push('The gateway could not save the result for ' + name + '. Free its disk and send it again');
-      else console.log('Gateway, ' + item.task + ': ' + reply.status);
+      else console.log('Gateway, ' + item.task + ': ' + reply.status + (reply.status === 'On hold' && item.hold ? '. ' + item.hold : ''));
     } catch { errors.push('Could not reach the gateway for ' + name); }
   }
   if (errors.length) throw new Error(errors.join('\n'));
@@ -206,8 +209,13 @@ async function resume(file, pairs, rubrics, model) {
       updated ||= pair.compared !== count;
       input.compared = pair.compared = count;
     }
-    // The newest input knows all candidates that were tried so far. An older file can know more than a filtered input.
-    const tested = [...new Map([...(pair.tested ?? []), ...(input.tested ?? [])].map(one => [one.candidate, one])).values()];
+    // Both can know a try that the other does not. Each version is its own try and keeps its first day.
+    const tries = new Map();
+    for (const one of [...(pair.tested ?? []), ...(input.tested ?? [])]) {
+      const id = JSON.stringify([one.candidate, one.version]), old = tries.get(id);
+      if (!old || one.since < old.since) tries.set(id, one);
+    }
+    const tested = [...tries.values()];
     if (tested.length) {
       updated ||= JSON.stringify(pair.tested) !== JSON.stringify(tested);
       input.tested = pair.tested = tested;
