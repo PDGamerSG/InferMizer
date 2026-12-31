@@ -30,6 +30,9 @@ const InferExplain = (() => {
     const proof = policy.evidence({ ...item, change, ending }, { minimum, threshold }), keep = 'Keep ' + current, good = engine.showCount(passed) + ' of ' + plural(checked, 'checked answer') + (passed === 1 ? ' was' : ' were') + ' good enough';
     if (proof.reason === 'ending') return { tone: 'stop', decision: 'Do not switch to ' + candidate, reason: ending.candidate.text,
       changes: 'Test ' + ending.candidate.to + ' or another model. Checks of ' + candidate + ' say nothing about a different model.', more: null };
+    if (proof.reason === 'other') return { tone: 'stop', decision: keep,
+      reason: engine.otherFailure(item),
+      changes: 'Review the failure before switching anyone on this task.', more: null };
     if (proof.reason === 'unmatched') return { tone: 'stop', decision: keep,
       reason: plural(item.unmatched, 'critical failure') + ' for this task and model pair had no matching usage.',
       changes: 'Review these failures and open the complete usage file.', more: null };
@@ -90,8 +93,8 @@ const InferExplain = (() => {
     const money = current + ' cost ' + usd(extra) + ' more ' + (days > 1 ? 'in these ' + count(days) + ' days' : 'on this day') + ' than ' + candidate + ' would have, by the costs in this file.';
     const range = least === most ? 'about ' + most : 'between ' + least + ' and ' + most;
     return { extra, least, most, limit, checked: item.checked > 0,
-      wait: money + (ready ? ' This estimate excludes checks and repeated answers.' : item.critical ? ' We cannot tell the price of keeping serious mistakes out without checking the current model too.' : item.reason === 'recent' ? ' No saving counts during a hold.' : ' It is a missed saving only if ' + candidate + ' turns out to be good enough.'),
-      risk: item.checked ? 'Of 100 answers of ' + candidate + ', ' + range + ' could be bad. The limit is ' + limit + '.' + (ready || item.critical ? '' : ' More checks make this range smaller in most cases. A new failure can widen it.')
+      wait: money + (ready ? ' This estimate excludes checks and repeated answers.' : item.critical || item.otherCritical ? ' We cannot tell the price of keeping serious mistakes out without checking the current model too.' : item.reason === 'recent' ? ' No saving counts during a hold.' : ' It is a missed saving only if ' + candidate + ' turns out to be good enough.'),
+      risk: item.checked ? 'Of 100 answers of ' + candidate + ', ' + range + ' could be bad. The limit is ' + limit + '.' + (ready || item.critical || item.otherCritical ? '' : ' More checks make this range smaller in most cases. A new failure can widen it.')
         : 'Nobody knows yet how many answers of ' + candidate + ' would be bad. The limit is ' + limit + ' of 100.' };
   }
 

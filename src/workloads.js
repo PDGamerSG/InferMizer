@@ -44,6 +44,7 @@ const InferWorkloads = (() => {
   const totals = result => result.workloads;
 
   function verdict({ item, proof, falling, ending }) {
+    if (proof.reason === 'other') return engine.otherFailure(item);
     if (ending.candidate?.urgent) return 'Choose another candidate.';
     if (proof.reason === 'disagree') return 'Totals disagree. Review the usage file.';
     if (proof.reason === 'recent') return 'Wait. Recent failures exceed your goal.';
@@ -58,6 +59,7 @@ const InferWorkloads = (() => {
   function advice({ item, proof, falling, ending }, limits) {
     // Evidence about a model that ends does not carry over to its successor.
     if (ending.candidate?.urgent) return 'Test ' + ending.candidate.to + ' or another model instead. The checks of ' + item.candidate + ' do not count for a different model.';
+    if (proof.reason === 'other') return engine.otherFailure(item);
     if (item.critical) return 'Review the failed ' + (item.critical === 1 ? 'answer' : 'answers') + ' first, and keep the current model until you know the cause.';
     if (!proof.cheaper) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
     if (proof.reason === 'retry') return 'The candidate costs less on average, but in these checks ' + percent((item.checked - item.passed) / item.checked, 1) + ' of its answers failed. Answering those again with ' + item.current + (proof.equal ? ' would use up the whole saving.' : ' costs more than the estimated saving.');
@@ -116,7 +118,7 @@ const InferWorkloads = (() => {
     const ready = best(e => e.proof.stage === 'Ready' && !e.ending.candidate?.urgent, e => e.item.savings);
     const waiting = best(e => ['recent', 'overlap'].includes(e.proof.reason), e => e.item.cost);
     const promising = best(e => e.proof.stage === 'Promising' && !e.ending.candidate?.urgent, e => -e.proof.needed);
-    const critical = best(e => e.item.critical > 0, e => e.item.cost);
+    const critical = best(e => e.item.critical > 0 || e.item.otherCritical > 0, e => e.item.cost);
     const untested = best(e => e.proof.stage === 'Not tested' && !e.ending.candidate?.urgent, e => e.item.cost);
     return [
       ending && { entry: ending, title: 'Replace ' + ending.item.current + ' in ' + ending.item.task, reason: ending.ending.current.text },
@@ -128,7 +130,7 @@ const InferWorkloads = (() => {
       promising && { entry: promising, title: 'Finish checking ' + promising.item.task,
         reason: 'About ' + plural(promising.proof.needed, 'more check') + ' at the same pass rate could clear the target.' },
       critical && { entry: critical, title: 'Review the failure in ' + critical.item.task,
-        reason: plural(critical.item.critical, 'critical failure') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' },
+        reason: critical.item.critical ? plural(critical.item.critical, 'critical failure') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' : engine.otherFailure(critical.item) },
       untested && { entry: untested, title: 'Start checking ' + untested.item.task,
         reason: 'No answers checked yet for ' + usd(untested.item.cost) + ' of spend.' }
     ].filter(Boolean).slice(0, 4);

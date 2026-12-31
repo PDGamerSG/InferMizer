@@ -4,6 +4,7 @@ const InferEngine = (() => {
 
   const showCount = n => (Number.isInteger(n) ? '' : 'about ') + Math.floor(n).toLocaleString('en-US');
   const wait = item => item.reason === 'recent' ? item.hold.needed + ' good answers in a row would end the wait.' : '';
+  const otherFailure = item => 'This model made ' + item.otherCritical + ' serious mistake' + (item.otherCritical === 1 ? '' : 's') + ' for another person.';
   const repeats = 'Repeated questions count once, with their average.';
 
   // ln of the gamma function (Lanczos approximation), for positive numbers.
@@ -119,7 +120,7 @@ const InferEngine = (() => {
   function decide(row, limits = policy) {
     if (row.views) {
       const answers = row.views.map(view => {
-        const input = { ...view, ending: row.ending, unmatched: row.unmatched, critical: Math.max(view.critical, row.critical) };
+        const input = { ...view, ending: row.ending, unmatched: row.unmatched, otherCritical: row.otherCritical, critical: Math.max(view.critical, row.critical) };
         return { ...input, ...decide(input, limits) };
       });
       const answer = answers.find(a => a.status !== 'Recommend') ?? answers.reduce((a, b) => a.savings < b.savings ? a : b);
@@ -135,7 +136,7 @@ const InferEngine = (() => {
 
   function assess(row, limits) {
     const all = one(row, limits);
-    if (!row.sureView || row.critical || row.unmatched || all.reason === 'ending') return all;
+    if (!row.sureView || row.critical || row.otherCritical || row.unmatched || all.reason === 'ending') return all;
     if (row.judgeProof?.usable && supports(row.judgeProof.low, limits.threshold)) return all;
     const sure = one({ ...row, ...row.sureView }, limits);
     if (all.status === 'Recommend' && sure.status === 'Recommend' || all.reason === 'recent' && sure.reason === 'recent') return all;
@@ -166,6 +167,7 @@ const InferEngine = (() => {
       supported: low >= limits.threshold, cheaper: !price, equal: retry === 0 };
     const result = (status, reason) => ({ ...evidence, status, reason, savings: status === 'Recommend' ? cost - candidateCost : 0 });
     if (row.critical) return result('Critical failure', 'critical');
+    if (row.otherCritical) return result('Critical failure', 'other');
     if (row.unmatched) return result('Critical failure', 'unmatched');
     if (ending?.candidate?.urgent) return result('Model ending', 'ending');
     if (weak) return result('Below quality target', 'person');
@@ -310,6 +312,15 @@ const InferEngine = (() => {
       group.candidateCost += row.candidateCost;
       daily.push({ row, group });
     }
+    // Count each person once across teams, before filtering spend or people.
+    const taskKey = row => JSON.stringify([row.task, row.current, row.candidate]);
+    const blocks = new Map();
+    for (const [id, total] of quality) {
+      const count = Math.max(total.critical, singles?.get(id)?.critical ?? 0);
+      if (!count) continue;
+      const key = JSON.stringify(JSON.parse(id).slice(1));
+      blocks.set(key, (blocks.get(key) ?? 0) + count);
+    }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
       const total = quality.get(identity(item)), single = singles?.get(identity(item));
@@ -327,6 +338,7 @@ const InferEngine = (() => {
         item.tested = trials;
       }
       item.unmatched = unmatched.reduce((count, row) => count + (row.task === item.task && row.current === item.current && row.candidate === item.candidate ? row.critical : 0), 0);
+      item.otherCritical = (blocks.get(taskKey(item)) ?? 0) - item.critical + item.unmatched;
       item.ending = notices(item.current, item.candidate, today);
       Object.assign(item, decide(item, limits));
 
@@ -361,6 +373,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { showCount, wait, repeats, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;
