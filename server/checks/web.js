@@ -9,7 +9,7 @@ const { Client } = require('pg');
 const { missing, start, until, stop } = require('./support');
 const { migrate, createTenant, setMember, inviteMember } = require('../migrate');
 const { connect } = require('../database');
-const { createServer, siteAddress } = require('../web');
+const { createServer, providers, siteAddress } = require('../web');
 const { main: setup, addresses } = require('../setup');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -281,7 +281,15 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
         assert.deepEqual(found, calls['/' + name + '.html'] ?? [], name + ' sends something that it does not name');
       }
       const teamPage = (await read('/team.html')).text;
-      assert.match(teamPage, /whole file goes to the server, with the names in it/);
+      assert.match(teamPage, /whole file goes to the server, with the real names in it/);
+      assert.match(teamPage, /Ask the person who runs this server where it and its database are/);
+      const neon = 'postgres://u:secret@ep-x.eu-central-1.aws.neon.tech/db';
+      assert.equal(providers({ RENDER: 'true', DATABASE_URL: neon }), 'Render runs this server, and Neon holds the database. Both are outside companies.');
+      assert.equal(providers({ DATABASE_URL: 'postgres://u:secret@localhost/db' }), undefined);
+      assert.match(providers({ DATABASE_URL: neon }), /^Neon holds the database\. Ask/);
+      assert.doesNotMatch(providers({ RENDER: 'true', DATABASE_URL: neon }), /secret|ep-x/);
+      const named = createServer(database, { origin: 'http://localhost:1', key, places: providers({ RENDER: 'true', DATABASE_URL: neon }) }), namedPort = await named.listen();
+      try { assert.match(await new Promise(resolve => http.get({ port: namedPort, path: '/team.html', headers: { host: 'localhost:1' } }, async response => { let text = ''; for await (const part of response) text += part; resolve(text); })), /<span id="places">Render runs this server, and Neon holds the database\./); } finally { named.close(); }
       assert.match(teamPage, /stored in the database of this server/);
       assert.doesNotMatch((await read('/team.html')).text + (await read('/join.html')).text, /<script>|style=|onclick=/);
       const safe = createServer(database, { origin: 'https://team.example.com', key }), safePort = await safe.listen();
