@@ -5,6 +5,8 @@ const InferExplain = (() => {
   const engine = inPage ? InferEngine : require('./engine');
   const policy = inPage ? InferPolicy : require('./policy');
 
+  const { estimate } = inPage ? InferWorth : require('./worth');
+
   const count = n => n.toLocaleString('en-US');
   const plural = (n, word) => count(n) + ' ' + word + (n === 1 ? '' : 's');
   const usd = micros => (micros / 1e6).toLocaleString('en-US', { style: 'currency', currency: 'USD',
@@ -85,25 +87,61 @@ const InferExplain = (() => {
 
   const checks = ({ more, first, open, many, single, streak }) => streak || (single ? 'Perhaps none. The same checks, one line each, can be enough' : many ? 'It would take many more good answers to change this result' : open ? 'Nobody can say. It depends on how good the next answers are' : more === null ? 'More checks would not change this' : more === 0 ? 'None to start. Keep checking a few after the switch' : 'About ' + count(round(more)) + (first ? ', if all of them are good enough' : ' more, if they stay as good'));
 
-  /**
-   * What caution costs and what it avoids: money already measured, and bad answers as a range. They
-   * stay two facts, because nobody has measured what a bad answer costs. `days` is the length of the
-   * period behind the costs. Null when the candidate would not be cheaper.
-   */
+  // Keep small rates visible, even when a single request saves less than a micro-dollar.
+  const short = n => n.toLocaleString('en-US', { maximumSignificantDigits: 5 });
+  const unit = micros => '$' + short(micros / 1e6);
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
+
+  function breakEven(item, { perRequest, measured, highest }) {
+    const bad = item.checked - item.passed;
+    const checks = Number.isInteger(bad) ? count(bad) + ' of ' + count(item.checked) + ' answers ' + (bad === 1 ? 'was' : 'were') + ' bad.'
+      : 'about ' + short(measured.share * 100) + '% of answers were bad after counting repeated questions once.';
+    return 'The switch saves ' + unit(perRequest) + ' per request. In the checks, ' + checks
+      + (measured ? ' At that rate, the switch pays if one bad answer costs less than ' + unit(measured.limit) + '.' : '')
+      + ' At the highest rate the checks still allow (about ' + short(highest.share * 100) + '%), '
+      + 'the switch pays if one bad answer costs less than ' + unit(highest.limit) + '.';
+  }
+
+  // The report and the live result use exactly the same words. Only the field shows errors.
+  function costs(item, input) {
+    const result = estimate(item, input);
+    if (result?.price === undefined) return { text: '', problem: result?.problem };
+    const { price, saving, measured, highest, outcome, perThousand } = result;
+    const amount = micros => price && !micros ? 'under $0.000001' : usd(micros);
+    const totals = 'At ' + dollars.format(price + 'E-6') + ' per bad answer, the switch would save ' + usd(saving) + ' this period before mistakes.'
+      + (measured ? ' Bad answers would cost ' + amount(measured.cost) + ' at the measured rate.' : '')
+      + ' At the highest rate the checks allow, they would cost ' + amount(highest.cost) + '.';
+    const conclusion = outcome === 'pays' ? 'The switch pays even at that higher rate.'
+      : outcome === 'loss' ? 'The switch does not pay at the measured rate if all mistakes are extra.'
+      : 'At the highest rate, it depends on how many of these mistakes the current model makes too.';
+    const point = !price ? 'Free mistakes cannot use up the saving.'
+      : 'The saving runs out at about ' + short(perThousand) + ' extra bad ' + (perThousand === 1 ? 'answer' : 'answers') + ' per 1,000 requests.'
+        + (perThousand > 1000 ? ' That is more than one per request.' : '');
+    return { text: totals + ' ' + conclusion + ' ' + point };
+  }
+
+  // The price difference and the range of bad answers describe the same workload.
   function caution(item, limits, days) {
     const { threshold } = policy.check(limits), extra = item.cost - item.candidateCost, { current, candidate } = item;
-    const { bound: low, high, cheaper, status } = engine.decide(item, policy.check(limits));
+    const decision = engine.decide(item, policy.check(limits));
+    const { bound: low, high, cheaper, status } = decision;
+    if (status === 'Critical failure') return { wait: 'We cannot tell the price of keeping serious mistakes out without checking the current model too.',
+      risk: 'A serious mistake has no price here and always blocks the switch.' };
     if (!cheaper) return null;
+    if (!item.checked) return { risk: 'Nobody knows yet how many answers of ' + candidate + ' would be bad.' };
+    const figures = estimate({ ...item, ...decision });
     // Rounded outwards, so the range never looks narrower than it is.
     const least = Math.floor((1 - high) * 100 + 1e-9), most = Math.ceil((1 - low) * 100 - 1e-9), limit = Math.round((1 - threshold) * 100), ready = status === 'Recommend';
     const money = current + ' cost ' + usd(extra) + ' more ' + (days > 1 ? 'in these ' + count(days) + ' days' : 'on this day') + ' than ' + candidate + ' would have, by the costs in this file.';
     const range = least === most ? 'about ' + most : 'between ' + least + ' and ' + most;
-    return { extra, least, most, limit, checked: item.checked > 0,
-      wait: money + (ready ? ' This estimate excludes checks and repeated answers.' : item.critical || item.otherCritical ? ' We cannot tell the price of keeping serious mistakes out without checking the current model too.' : item.reason === 'recent' ? ' No saving counts during a hold.' : ' It is a missed saving only if ' + candidate + ' turns out to be good enough.'),
-      risk: item.checked ? 'Of 100 answers of ' + candidate + ', ' + range + ' could be bad. The limit is ' + limit + '.' + (ready || item.critical || item.otherCritical ? '' : ' More checks make this range smaller in most cases. A new failure can widen it.')
-        : 'Nobody knows yet how many answers of ' + candidate + ' would be bad. The limit is ' + limit + ' of 100.' };
+    return { extra, least, most, limit, checked: true,
+      wait: money + (ready ? ' This estimate excludes checks and repeated answers.' : decision.reason === 'recent' ? ' No saving counts during a hold.' : ' It is a missed saving only if ' + candidate + ' turns out to be good enough.'),
+      risk: 'Of 100 answers of ' + candidate + ', ' + range + ' could be bad. The limit is ' + limit + '.' + (ready ? '' : ' More checks make this range smaller in most cases. A new failure can widen it.'),
+      assumption: 'The usage file does not say how often the current model makes mistakes. We count every bad answer as extra. That is the worst case for the candidate.',
+      breakEven: figures ? breakEven(item, figures) : '',
+      reminder: ready ? '' : 'The decision above still counts. This estimate cannot approve a switch.' };
   }
 
-  return { explain, checks, goal, caution };
+  return { explain, checks, goal, caution, costs };
 })();
 if (typeof module !== 'undefined') module.exports = InferExplain;

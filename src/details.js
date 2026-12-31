@@ -2,6 +2,8 @@
 const InferDetails = (() => {
   const { make, usd, plural } = InferUI;
   const { setupLink, explainDrift } = InferWorkloads;
+  // Shared by workloads of one task for as long as this page stays open.
+  const prices = new Map();
 
   function save(name, text, type) {
     const link = make('a', { download: name, href: URL.createObjectURL(new Blob([text], { type })) });
@@ -15,7 +17,7 @@ const InferDetails = (() => {
 
   function report(item, rows, options) {
     const status = make('p', { class: 'note small', role: 'status' });
-    const text = () => InferReport.markdown(rows, item.key, options);
+    const text = () => InferReport.markdown(rows, item.key, { ...options, badAnswerCost: prices.get(item.task) });
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text());
@@ -45,18 +47,42 @@ const InferDetails = (() => {
   const notices = ({ ending }) => [ending.current, ending.candidate].filter(Boolean).map(({ text, note, source, urgent }) =>
     make('div', { class: 'ending' + (urgent ? ' urgent' : '') }, make('p', {}, text), make('p', { class: 'note small' }, make('a', { href: source, rel: 'noreferrer' }, 'Source'), '. ' + note)));
 
+  function priceField(item, sides) {
+    const result = make('p', { id: 'answerCostResult', 'aria-live': 'polite', 'aria-atomic': 'true' });
+    const field = make('input', { id: 'answerCost', type: 'text', inputmode: 'decimal', size: 14, autocomplete: 'off',
+      'aria-describedby': 'answerCostHelp answerCostResult', oninput: () => {
+        if (field.value.trim()) prices.set(item.task, field.value);
+        else prices.delete(item.task);
+        update();
+      } });
+    function update() {
+      const { text, problem } = InferExplain.costs(item, field.value);
+      field.setAttribute('aria-invalid', Boolean(problem));
+      result.className = problem ? 'problem' : '';
+      result.textContent = problem || text;
+    }
+    field.value = prices.get(item.task) ?? '';
+    update();
+    return [make('p', { class: 'note' }, sides.assumption), make('p', {}, sides.breakEven),
+      make('label', { for: field.id }, 'What does one bad answer cost your team?'),
+      make('p', { class: 'note small', id: 'answerCostHelp' }, 'In US dollars, count time to spot and fix it, a refund or a lost customer.'),
+      field, result, ...(sides.reminder ? [make('p', { class: 'note' }, sides.reminder)] : [])];
+  }
+
   // The two sides of waiting. The bar shows bad answers per 100 against the limit.
   function balance(item, limits, days) {
     const sides = InferExplain.caution(item, limits, days);
     if (!sides) return [];
+    if (!sides.checked) return [part('Waiting and risk', make('p', {}, sides.risk))];
     const scale = Math.max(20, Math.min(100, sides.most * 1.15)), at = value => value / scale * 100 + '%';
     const range = make('i', { class: item.status === 'Recommend' ? 'ok' : item.reason === 'low' ? 'bad' : '' }), line = make('b', {}), name = make('span', {}, 'limit ' + sides.limit);
     range.style.left = at(sides.least);
     range.style.width = at(Math.max(1, sides.most - sides.least));
     line.style.left = name.style.left = at(sides.limit);
     return [part('Waiting and risk', make('p', {}, sides.wait), make('p', {}, sides.risk),
-      ...(sides.checked ? [make('div', { class: 'risk', role: 'img', 'aria-label': 'Bad answers per 100: ' + sides.least + ' to ' + sides.most + ', limit ' + sides.limit }, range, line),
-        make('p', { class: 'risk-ends', 'aria-hidden': 'true' }, make('span', {}, '0 bad'), name, make('span', {}, Math.round(scale) + ' of 100'))] : []))];
+      make('div', { class: 'risk', role: 'img', 'aria-label': 'Bad answers per 100: ' + sides.least + ' to ' + sides.most + ', limit ' + sides.limit }, range, line),
+      make('p', { class: 'risk-ends', 'aria-hidden': 'true' }, make('span', {}, '0 bad'), name, make('span', {}, Math.round(scale) + ' of 100')),
+      ...priceField(item, sides))];
   }
 
   const head = (title, onclose) => make('header', { class: 'panel-head' },
