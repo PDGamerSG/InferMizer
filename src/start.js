@@ -133,7 +133,7 @@ const InferStart = (() => {
    * Pairs of a newer table. What a person read stays, also when the new table no longer has it. Otherwise somebody
    * could replace the bad answers and turn a no into a yes. New answers come after the old ones in the reading order.
    */
-  function renew(old, labels, next) {
+  function renew(old, labels, next, opened) {
     const known = new Map(old.map(pair => [pair.id, pair])), here = new Set(next.map(pair => pair.id)), read = new Set(judge.matchingLabels(old, labels).map(label => label.id));
     for (const pair of next) {
       const prior = known.get(pair.id);
@@ -150,7 +150,7 @@ const InferStart = (() => {
     // Keeping only the equal ones would add good answers and drop the hard ones.
     const { taken, next: shown } = progress(old, labels), reached = new Set([...taken, shown]);
     const kept = old.filter(pair => !here.has(pair.id) && (reached.has(pair) || read.has(pair.id) || pair.candidate.version || pair.tested || pair.compared)), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
-    return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
+    return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch, ...(opened && { opened }) })], kept: kept.length };
   }
 
   const day = text => typeof text === 'string' && /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(Date.parse(text));
@@ -183,6 +183,7 @@ const InferStart = (() => {
     const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(ungraded) : [];
     if (!pairs.every(pair => same(pair, item))) throw Error('The saved answers belong to another task');
     if (pairs.some(pair => pair.batch !== undefined && (!Number.isSafeInteger(pair.batch) || pair.batch < 1))) throw Error('Invalid reading order');
+    if (pairs.some(pair => pair.opened !== undefined && !day(pair.opened))) throw Error('Invalid day of a table');
     const labels = judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels)));
     if (labels.length !== state.labels.length || state.labels.some(one => typeof one.critical !== 'boolean' || !one.hash)) throw Error('A saved label does not match its answer');
     const read = new Set(labels.map(one => one.id));
@@ -311,9 +312,18 @@ const InferStart = (() => {
     return { date: pair.date, batch: pair.batch ?? 1, kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
   });
 
+  // Answers opened after a switch are news, also with an old date beside them. Without this, an old date would hide them
+  // behind the good answers from before.
+  const dated = new WeakMap();
+  function fresh(pair, switched) {
+    if (!switched || (pair.batch ?? 1) <= switched.batch || pair.date >= switched.date) return pair;
+    if (!dated.has(pair)) dated.set(pair, { ...pair, date: pair.opened > switched.date ? pair.opened : switched.date });
+    return dated.get(pair);
+  }
+
   /** Decide once for all people, with the same single checks as the judge. */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed) {
-    const { taken, next, ...counts } = progress(pairs, labels, prepared);
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed, switched) {
+    const { taken: found, next, ...counts } = progress(pairs, labels, prepared), taken = found.map(pair => fresh(pair, switched));
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
@@ -337,7 +347,7 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
-    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, get answers() { return tally(taken, given); }, shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, get answers() { return tally(found, given); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;
@@ -388,7 +398,7 @@ Remove names, bank details and other private data first, and ask before you give
     const bad = rejected(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
     const quote = value => value.split('\n').map(line => '> ' + safe(line)).join('\n'), dates = pairs.map(pair => pair.date).sort();
     return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
-      '- What would change it: ' + safe(text.changes), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
+      ...(text.changes ? ['- What would change it: ' + safe(text.changes)] : []), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
       '- Somebody typed these costs or took them from a usage file. The saving is only as right as they are.', '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal, or one was missing: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
       ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They stay in the reading list.'] : []),
       ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate + (one.version ? ' (' + one.version + ')' : ''))).join(', ') + '. Each further try needs stronger evidence.'] : []), '',

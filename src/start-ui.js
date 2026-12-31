@@ -137,7 +137,7 @@
     // leaves the newest one out, so choosing, looking and undoing tells nothing about that choice.
     const tens = Math.max(0, Math.floor((labels.length - 1) / 10) * 10);
     if (hint.pairs !== pairs || hint.tens !== tens) {
-      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier, undefined, state.assumed || undefined) : undefined;
+      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier, undefined, state.assumed || undefined, state.switched) : undefined;
       hint = { pairs, tens, enough: Boolean(then?.item.checked) && InferStart.say(then, limits).tone !== 'wait' };
     }
     const { enough } = hint;
@@ -191,10 +191,11 @@
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
     if (!ready) return;
-    const { item } = result, words = InferStart.say(result, limits);
+    const { item } = result, { switched } = state, now = switched?.back ? { ...switched.back, state: 'back' } : switched?.now;
+    const words = now ? InferWatch.after(InferStart.say(result, limits), now, item) : InferStart.say(result, limits);
     $('decision').replaceChildren(make('div', { class: 'decision ' + words.tone },
       make('p', { class: 'decision-title' }, words.decision),
-      make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
+      make('dl', {}, ...[['Why', words.reason], ...(words.changes ? [['What would change it', words.changes]] : []), ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
         .map(([name, value]) => make('div', {}, make('dt', {}, name), make('dd', {}, value))))));
     if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
@@ -210,13 +211,13 @@
     $('watchDone').textContent = 'Switched on ' + switched.date;
     if (!open && !switched.back) {
       const found = InferWatch.watch({ item: result.item, answers: result.answers, switched, today: local() }, limits);
-      if (found.state === 'back') { switched.back = { title: found.title, text: found.text, date: local() }; unsaved ||= !state.example; }
+      if (found.state === 'back') { switched.back = { title: found.title, text: found.text, date: local(), ...(found.version && { version: true }) }; unsaved ||= !state.example; }
       else switched.now = found;
     }
     const shown = switched.back ? { state: 'back', title: switched.back.title, text: switched.back.text + ' Found on ' + switched.back.date + '.' }
       : open ? { state: 'read', title: 'Hidden while you read', text: 'Stop in step 3 to see how the smaller model does.' } : switched.now;
-    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', done: 'go' }[shown.state] ?? 'wait') }, make('p', { class: 'decision-title' }, shown.title), ...(shown.parts ?? [shown.text]).map(part => make('p', {}, part))));
-    $('returned').hidden = !switched.back;
+    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', cost: 'stop', done: 'go' }[shown.state] ?? 'wait') }, make('p', { class: 'decision-title' }, shown.title), ...(shown.parts ?? [shown.text]).map(part => make('p', {}, part))));
+    $('returned').hidden = !['back', 'cost'].includes(shown.state);
     $('redate').hidden = Boolean(switched.back);
   }
 
@@ -227,11 +228,12 @@
       previous = state.pairs;
       prepared = InferStart.prepare(previous);
     }
-    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared, state.assumed || undefined) : undefined;
+    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared, state.assumed || undefined, state.switched) : undefined;
     lastItem = result?.item;
     showReading(result);
-    showDecision(result);
+    // Step 5 first, because step 4 repeats its answer after a switch.
     showWatch(result);
+    showDecision(result);
   }
 
   // Say what went wrong beside its step, and leave the page as it was.
@@ -284,7 +286,7 @@
     $('exampleNote').textContent = state.example ? 'These answers are invented.' : '';
   });
   picked('answers', 'readProblem', content => {
-    const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()));
+    const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()), state.switched && local());
     Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false, last: undefined, stopped: false });
   });
   $('tasks').addEventListener('change', event => attempt('readProblem', () => {
@@ -323,7 +325,7 @@
   const answered = same => () => {
     const version = InferStart.mixedVersion(state.pairs);
     state.assumed = same ? version : false;
-    if (same && state.switched && !state.switched.version) state.switched = { ...state.switched, version, back: undefined };
+    if (same && state.switched && !state.switched.version) state.switched = { ...state.switched, version, back: state.switched.back?.version ? undefined : state.switched.back };
     unsaved ||= !state.example;
     render();
     $('readTitle').focus();

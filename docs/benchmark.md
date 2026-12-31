@@ -517,14 +517,26 @@ The same command, 4,000 runs for each line. A model gets its yes at the first ra
 
 | Rate before and after | Holds, less certain | Look closer | Go back | "Look closer" not later than "Go back" |
 |---|---|---|---|---|
-| 95%, no change | 53% | 19% | 1% | 100% |
+| 95%, no change | 53% | 20% | 1% | 100% |
 | 97%, no change | 26% | 5% | 0% | 100% |
 | 98%, no change | 14% | 1% | 0% | |
 | 99%, no change | 4% | 0% | 0% | |
-| 95% to 88% | 63% | 90% | 67% | 100% |
-| 95% to 85% | 41% | 98% | 91% | 100% |
+| 95% to 88% | 53% | 91% | 67% | 100% |
+| 95% to 85% | 31% | 99% | 91% | 100% |
 | 95% to 70% | 1% | 100% | 100% | 100% |
 
-- **Look closer:** more than 10% of the newest answers are bad. The newest tables with 50 answers or more count, or all since the switch if there are fewer.
+Over 26 weeks, 2,000 runs for each line, the messages come more often:
+
+| Rate, no change | Holds, less certain | Look closer | Go back |
+|---|---|---|---|
+| 95% | 55% | 60% | 17% |
+| 97% | 26% | 12% | 0% |
+| 98% | 12% | 2% | 0% |
+| 99% | 2% | 0% | 0% |
+
+So a model that is right in 95% of answers will probably cause one "look closer" within half a year, and in about one of six cases a "go back", without having changed. A model close to the goal costs attention.
+
+- **Look closer:** more than 10% of the answers are bad in the newest table, the two newest and so on, once they have 50 answers together, or in all since the switch. The worst group counts, so one more bad answer never gives a milder message. A simulation with 3,000 random sequences of tables checks this. Copies of a question do not count as good answers. The page says how many good answers in a row end the message.
+- **Costs too much:** the smaller model costs as much as today's model or more. The page then says to go back or to correct the costs.
 - **Holds, less certain:** the newest answers are above the goal, but all checks together prove it less clearly than at the yes. This is one quiet line, because it is common for a model that passes only just.
 - One table alone (25 answers) would have said "look closer" in 15% of runs for a model that is right 97% of the time. All answers since the switch would have missed one in five falls to 88%.

@@ -7,33 +7,55 @@ const InferWatch = (() => {
   const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
 
   const wrong = list => list.filter(one => one.kind === 'rejected' || one.kind === 'failed').length;
+  const key = one => one.question ?? one;
   // Everything from a table after the switch is new, whatever date somebody wrote beside it.
   const since = (answers, switched) => answers.filter(one => one.batch > switched.batch);
-  /** The newest whole tables with 50 answers or more, or all of them if there are fewer. */
-  function newest(answers, switched) {
-    const fresh = since(answers, switched), tables = [...new Set(fresh.map(one => one.batch))].sort((a, b) => b - a);
-    let group = [];
-    for (const table of tables) if (group.length < 50) group = group.concat(fresh.filter(one => one.batch === table));
-    return { checked: group.length, bad: wrong(group) };
+  /**
+   * The worst share of bad answers since the switch. It looks at the newest table, the two newest and so on, as soon as they
+   * have 50 answers together, and at all tables. Looking at one group only would let a bad answer move the group and so
+   * hide older bad ones. A good answer counts when its question is asked for the first time. A bad one always counts, but
+   * once for each question. Returns { checked, bad, more }: `more` good answers in a row bring every group back to the goal.
+   */
+  function newest(answers, switched, { threshold } = engine.policy) {
+    const known = new Set(answers.filter(one => one.batch <= switched.batch).map(key)), tables = new Map();
+    for (const one of since(answers, switched).sort((a, b) => a.batch - b.batch)) {
+      if (!tables.has(one.batch)) tables.set(one.batch, { good: new Set(), bad: new Set() });
+      if (wrong([one])) tables.get(one.batch).bad.add(key(one)); else if (!known.has(key(one))) tables.get(one.batch).good.add(key(one));
+      known.add(key(one));
+    }
+    const good = new Set(), bad = new Set(), list = [...tables.values()].reverse();
+    let worst = { checked: 0, bad: 0 }, more = 0;
+    for (const [i, table] of list.entries()) {
+      for (const one of table.bad) { bad.add(one); good.delete(one); }
+      for (const one of table.good) if (!bad.has(one)) good.add(one);
+      const checked = good.size + bad.size, needed = Math.ceil(bad.size / (1 - threshold) - 1e-9), whole = i === list.length - 1;
+      if (whole || checked >= 50 || needed > 50) more = Math.max(more, needed - checked);
+      if ((whole || checked >= 50) && (!worst.checked || bad.size * worst.checked >= worst.bad * checked)) worst = { checked, bad: bad.size };
+    }
+    return { ...worst, more };
   }
-  const stands = (item, answers, switched, limits = engine.policy) => engine.afterSwitch(item, switched.version, newest(answers, switched), limits);
+  const stands = (item, answers, switched, limits = engine.policy) => engine.afterSwitch(item, switched.version, newest(answers, switched, limits), limits);
 
   /**
    * `item` is the decision over all checks. `answers` are the counted ones, each with its date, table (`batch`), `kind`
    * and `question`. `switched` holds the day, the number of the last table before it and the approved version.
-   * Returns { state, title, text }: `back`, `closer`, `less`, `read` or `done`.
+   * Returns { state, title, text, stands }: the state is `back`, `cost`, `closer`, `less`, `read` or `done`.
    */
-  function watch({ item, answers, switched, today }, limits = engine.policy) {
-    const { current, candidate, hold } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), bad = wrong(fresh);
-    const seen = fresh.length ? bad + ' of the ' + plural(fresh.length, 'answer') + ' since the switch ' + (bad === 1 ? 'was' : 'were') + ' bad. ' : '';
+  function watch(data, limits = engine.policy) {
+    return { ...message(data, limits), stands: stands(data.item, data.answers, data.switched, limits) };
+  }
+  function message({ item, answers, switched, today }, limits) {
+    const { current, candidate, hold } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), all = newest(fresh.map(one => ({ ...one, batch: switched.batch + 1 })).concat(answers.filter(one => one.batch <= switched.batch)), switched, limits), { bad } = all;
+    const seen = all.checked ? bad + ' of the ' + plural(all.checked, 'answer') + ' since the switch ' + (bad === 1 ? 'was' : 'were') + ' bad. ' : '';
     if (state === 'version') {
-      return { state: 'back', title: 'Go back to ' + current, text: 'The newest answers come from ' + (item.version ? 'version ' + item.version : 'an unknown version') + ' of ' + candidate + '. The approval was for '
+      return { state: 'back', version: true, title: 'Go back to ' + current, text: 'The newest answers come from ' + (item.version ? 'version ' + item.version : 'an unknown version') + ' of ' + candidate + '. The approval was for '
         + (switched.version ? 'version ' + switched.version : 'answers without a version') + '. A new version needs its own approval.' };
     }
     if (state === 'back') {
       const reason = hold ? hold.bad + ' of the newest ' + hold.checked + ' answers were bad, and your goal allows ' + hold.allowed + '.' : explain(item, limits).reason;
       return { state: 'back', title: 'Go back to ' + current, text: reason + ' The approval from before does not hold any more. Move the requests back first, and look for the cause then.' };
     }
+    if (state === 'cost') return { state: 'cost', title: 'Go back to ' + current + ', or correct the costs', text: explain(item, limits).reason + ' So the switch saves nothing now. Check the numbers in step 1. If they are right, move the requests back.' };
     // Weeks count from the switch. A copy of an older question tells nothing new, so it does not fill a week.
     const number = Math.max(0, Math.floor((Date.parse(today) - Date.parse(switched.date)) / 86400000 / week)), before = new Set(answers.filter(one => one.batch <= switched.batch).map(one => one.question)), weeks = Array.from({ length: number + 1 }, () => new Set());
     for (const one of fresh) {
@@ -42,9 +64,9 @@ const InferWatch = (() => {
     }
     const until = add(switched.date, (number + 1) * week), left = perWeek - weeks[number].size, missed = weeks.slice(0, -1).filter(questions => questions.size < perWeek).length;
     if (state === 'closer') {
-      const group = newest(answers, switched);
+      const group = newest(answers, switched, limits);
       return { state: 'closer', title: 'Look closer', text: group.bad + ' of the newest ' + group.checked + ' answers were bad. That is more than your goal allows, but it can be chance. Do not move more requests now. Read '
-        + Math.max(left, perWeek) + ' more new answers in the next days, or go back to ' + current + ' if a bad answer is expensive.' };
+        + Math.max(left, perWeek) + ' new answers in the next days. This warning ends after ' + plural(group.more, 'more good answer') + ' in a row. If a bad answer is expensive, go back to ' + current + ' now.' };
     }
     const gaps = missed ? missed + ' of the ' + plural(number, 'week') + ' before had fewer than ' + perWeek + ' new questions, so a fall can stay hidden for longer. ' : '';
     const needed = state === 'less' ? engine.fewest(item, limits) : null;
@@ -55,6 +77,12 @@ const InferWatch = (() => {
     return say('read', 'Read ' + plural(left, 'more answer') + ' by ' + until, seen + quiet, 'Take requests of this week at random and get both answers. ' + gaps,
       'With ' + perWeek + ' a week, a fall to 85% good answers shows within four weeks in about 9 of 10 cases. With 10 a week it shows in about 1 of 7.');
   }
-  return { watch, stands, newest, perWeek };
+  /** The words of the decision after a switch. “Keep the current model” would speak as if nothing had moved. */
+  function after(words, shown, { current }) {
+    if (['back', 'cost', 'closer'].includes(shown.state)) return { ...words, tone: shown.state === 'closer' ? 'wait' : 'stop', decision: shown.title, reason: shown.text, changes: '' };
+    const less = shown.stands === 'less';
+    return { ...words, tone: less ? 'wait' : 'go', decision: 'The switch may go on' + (less ? ', with less certainty' : ''), changes: 'A serious mistake, or clearly worse answers. Then go back to ' + current + '.' };
+  }
+  return { watch, stands, newest, after, perWeek };
 })();
 if (typeof module !== 'undefined') module.exports = InferWatch;

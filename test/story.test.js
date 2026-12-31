@@ -77,3 +77,28 @@ test('from an invoice to a yes, four weeks of reading, a fall and the way back',
 test('the files of the story say that they are invented', () => {
   assert.match(story('2026-12-31').invoice, /^INVENTED/);
 });
+
+test('the page: a cost above today, a date before the switch, and step 4 after a switch', async () => {
+  const today = '2026-12-31', { costs, first, weeks } = story(today), read = at => { for (let n = 0; !at.raw('read').hidden && n < 300; n++) { const [a, b] = ['a', 'b'].map(side => /\$\d/.test(at.raw(side).textContent)); at.choose(a === b ? 'same' : a ? 'a' : 'b'); } at.raw('stop').events.click(); };
+  const begin = async () => { const at = page({ today }); await at.enter(costs); await at.open('answers', first); read(at); at.raw('switched').value = '2026-12-03'; await at.raw('switch').events.submit({ preventDefault() {} }); return at; };
+  const at = await begin();
+  assert.match(at.raw('decision').text, /^The switch may go on/);
+  await at.enter({ ...costs, candidateCost: '90' });
+  assert.match(at.raw('watchText').text, /Go back to Large, or correct the costs/);
+  assert.match(at.raw('decision').text, /^Go back to Large, or correct the costs/);
+  assert.equal(at.raw('returned').hidden, false);
+  // A typing error in the cost leaves no mark behind.
+  await at.enter(costs);
+  assert.match(at.raw('decision').text, /^The switch may go on/);
+  // The same bad answers weigh the same with an old date, with today's date and without one.
+  const bad = Array.from({ length: 4 }, (_, i) => weeks[i]).map(text => { let n = 0; return text.replace(/Your \$\d+ for/g, m => n++ < 7 ? 'Your refund for' : m); }), said = [];
+  for (const date of ['2026-11-01', today, '']) {
+    const one = await begin();
+    for (const text of bad) { await one.open('answers', text.replaceAll(/\d{4}-\d\d-\d\d/g, date)); read(one); }
+    said.push(one.raw('watchText').text.replace(/Found on.*/, ''));
+    assert.match(one.raw('decision').text, /^Go back to Large/);
+    assert.doesNotMatch(one.raw('decision').text, /Keep Large for now/);
+  }
+  assert.match(said[0], /Go back to Large/);
+  assert.equal(new Set(said).size, 1, said.join('\n'));
+});

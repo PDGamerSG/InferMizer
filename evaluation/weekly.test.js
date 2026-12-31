@@ -70,3 +70,56 @@ test('a wrong date hides nothing, and copies of an old question fill no week', (
   for (const one of zone.answers) one.date = '2026-12-02';
   assert.equal(watch({ ...zone, today: '2026-12-02' }).title, 'Read 25 more answers by 2026-12-08');
 });
+
+// How bad a message is. A cost or another version also sends the requests back.
+const weight = { done: 0, read: 0, less: 0, closer: 1, cost: 2, back: 2 };
+test('A. one more bad answer never gives a milder message', () => {
+  const said = weeks => watch({ ...after(weeks), today: '2026-12-25' });
+  const before = said([['2026-12-03', 25, 8], ['2026-12-10', 25, 0], ['2026-12-17', 24, 0]]), later = said([['2026-12-03', 25, 8], ['2026-12-10', 25, 0], ['2026-12-17', 25, 1]]);
+  assert.deepEqual([before.state, later.state], ['closer', 'closer']);
+  // The message says how it ends, and it ends exactly then.
+  const more = Number(later.text.match(/after (\d+) more good answers? in a row/)[1]), end = n => said([['2026-12-03', 25, 8], ['2026-12-10', 25, 0], ['2026-12-17', 25, 1], ['2026-12-24', n, 0]]).state;
+  assert.deepEqual([end(more - 1), end(more) === 'closer'], ['closer', false]);
+});
+test('A. the same for any tables, with copies: a good answer turned bad, or a bad one added', () => {
+  const { random } = require('./repeats'), next = random(77), int = n => Math.floor(next() * n), seen = {};
+  const build = answers => {
+    const groups = new Map();
+    // As in the checks file: copies of a question count once, with their average.
+    for (const one of answers) { if (!groups.has(one.question)) groups.set(one.question, []); groups.get(one.question).push(one); }
+    const days = new Map();
+    for (const list of groups.values()) { const date = list.at(-1).date, day = days.get(date) ?? { date, checked: 0, passed: 0 }; day.checked++; day.passed += list.every(one => one.kind === 'good') ? 1 : 0; days.set(date, day); }
+    const checkDays = [...days.values()].sort((a, b) => a.date < b.date ? -1 : 1), sum = name => checkDays.reduce((n, day) => n + day[name], 0);
+    const row = { task: 'T', current: 'Large', candidate: 'Small', cost: 1000000, candidateCost: 100000, requests: 1000, checked: sum('checked'), passed: sum('passed'), critical: 0, checkDays };
+    return watch({ item: { ...row, ...decide(row, policy) }, answers, switched: { date: '2026-12-01', batch: 1 }, today: '2027-01-30' });
+  };
+  for (let run = 0; run < 3000; run++) {
+    const answers = Array.from({ length: 50 + int(150) }, (_, i) => ({ date: '2026-11-30', batch: 1, kind: next() < 0.03 ? 'rejected' : 'good', question: 'a' + i })), tables = 1 + int(6), risk = [0.02, 0.08, 0.12, 0.3][int(4)];
+    for (let t = 0; t < tables; t++) for (let i = 0, n = 1 + int(60); i < n; i++) answers.push({ date: '2026-12-' + String(2 + t * 5).padStart(2, '0'), batch: t + 2, kind: next() < risk ? 'rejected' : 'good', question: next() < 0.15 ? answers[int(answers.length)].question : 't' + t + '-' + i });
+    const base = build(answers), fresh = answers.filter(one => one.batch > 1 && one.kind === 'good');
+    seen[base.state] = (seen[base.state] ?? 0) + 1;
+    if (fresh.length) {
+      const turned = fresh[int(fresh.length)], worse = build(answers.map(one => one === turned ? { ...one, kind: 'rejected' } : one));
+      assert.ok(weight[worse.state] >= weight[base.state], 'run ' + run + ': ' + base.state + ' became ' + worse.state + '\n' + base.text + '\n' + worse.text);
+    }
+    const added = build([...answers, { ...answers.at(-1), kind: 'rejected', question: 'new' }]);
+    assert.ok(weight[added.state] >= weight[base.state], 'run ' + run + ', added: ' + base.state + ' became ' + added.state + '\n' + base.text + '\n' + added.text);
+  }
+  assert.ok(seen.closer > 200 && seen.back > 200 && (seen.done ?? 0) + (seen.read ?? 0) + (seen.less ?? 0) > 200, JSON.stringify(seen));
+});
+test('B. copies of a question do not thin out the bad answers', () => {
+  const weeks = [['2026-12-03', 25, 5], ['2026-12-04', 30, 0]];
+  assert.equal(watch({ ...after(weeks.slice(0, 1)), today: '2026-12-05' }).state, 'closer');
+  const found = watch({ ...after(weeks, { old: [1] }), today: '2026-12-05' });
+  assert.equal(found.state, 'closer');
+  assert.match(found.text, /5 of the newest 25 answers were bad/);
+  // A bad copy is still a bad answer.
+  assert.equal(watch({ ...after([['2026-12-03', 25, 2], ['2026-12-04', 3, 3]], { old: [1] }), today: '2026-12-05' }).text.match(/^\d+ of the newest \d+/)?.[0], '3 of the newest 26');
+});
+test('C. a smaller model that costs more is no reason to go on', () => {
+  const data = after([['2026-12-03', 25]]), row = { ...data.item, cost: 40000000, candidateCost: 50000000 };
+  const found = watch({ ...data, item: { ...row, ...decide(row, policy) }, today: '2026-12-04' });
+  assert.deepEqual([found.state, found.title], ['cost', 'Go back to Large, or correct the costs']);
+  assert.match(found.text, /\$50(\.00)? instead of \$40/);
+  assert.doesNotMatch(found.text, /few answers|may go on/);
+});
