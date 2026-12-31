@@ -152,7 +152,8 @@ function evidence(decisions) {
     // The gateway cannot see that a price is missing, so every no of the checks goes along as a hold. If no price is known at
     // all, the totals alone would only say that the switch saves nothing. The gateway can learn prices later, so a fall that
     // the totals do not show must stay visible too.
-    const priced = row => engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }).status;
+    // Two versions from one day are decided one by one, and the worse one counts.
+    const paid = row => ({ ...row, unknownCost: false, cost: 1e6, candidateCost: 0, ...(row.views && { views: row.views.map(paid) }) }), priced = row => engine.decide(paid(row)).status;
     const hidden = item.status === 'Cost unknown' && priced(item) !== 'Recommend' ? priced(item) : undefined;
     if (item.status !== 'Recommend' && (engine.decide(total).status === 'Recommend' || hidden && priced(total) === 'Recommend')) total.hold = (hidden ?? item.status).slice(0, 200);
     if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
