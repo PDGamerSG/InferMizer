@@ -254,3 +254,28 @@ test('opening a different saved file warns before replacing current labels', asy
   assert.equal(get('count').textContent, '1 read, 1 left');
   assert.match(get('costProblem').textContent, /save|replace/i);
 });
+
+test('spreadsheet headers ignore quoted separators and leading empty lines', () => {
+  for (const sep of [';', '\t', ',']) {
+    const header = ['"Notes, costs, dates, etc."', 'Smaller Answer', 'Request', 'Current Answer', 'Extra'].join(sep);
+    const line = ['memo', '"Sales\nteam"', '"He said ""Hi"""', '"Desk; A"', 'extra'].join(sep);
+    for (const prefix of ['\uFEFF\r\n', '\uFEFFsep=' + sep + '\r\n']) {
+      const [one] = start.answers(prefix + header + '\r\n\r\n' + line + '\r\n', item, date);
+      assert.deepEqual([one.current.text, one.candidate.text, one.messages[0].content], ['Desk; A', 'Sales\nteam', 'He said "Hi"']);
+    }
+  }
+  assert.equal(start.answers(sheet(5000).replaceAll('\n', '\r'), item, date).length, 5000);
+});
+
+test('misaligned cells cannot silently replace the smaller answer', () => {
+  for (const text of [head + ',candidate\nWhere,Desk,Wrong,Desk', head + '\nWhere,Desk,Desk,Wrong',
+    head + '\nWhere,"Desk"x,Deskx', head + '\nWhere,Desk']) {
+    assert.throws(() => start.answers(text, item, date), /column|quote|row/i);
+  }
+  assert.equal(start.answers(head + ',notes\nWhere,Desk,Inbox,Some notes', item, date)[0].candidate.text, 'Inbox');
+});
+
+test('a comma in the wrong place must not multiply a price by a thousand', () => {
+  for (const cost of [',250', '2.50,000', '1234,567']) assert.throws(() => start.typed({ ...fields, cost }, date), /cost/);
+  assert.equal(start.tasks(usage.parse(start.typed({ ...fields, cost: '$1,234.50' }, date)))[0].cost, 1234500000);
+});

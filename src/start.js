@@ -17,21 +17,26 @@ const InferStart = (() => {
 
   // A spreadsheet export. A quoted field can hold several lines, commas and doubled quotes.
   function table(text) {
-    const source = text.replace(/^\uFEFF/, ''), head = source.slice(0, source.search(/\r?\n|$/));
+    const source = text.replace(/^\uFEFF/, '').replace(/^(?:[ \t]*[\r\n])+/, '').replace(/^sep=[,;\t]\r?\n/i, '');
+    const head = source.split(/[\r\n]/, 1)[0].replace(/"[^"]*"/g, '');
     const comma = [',', ';', '\t'].reduce((best, c) => head.split(c).length > head.split(best).length ? c : best);
     const rows = [[]];
-    let value = '', quoted = false;
-    const next = () => { rows.at(-1).push(value.trim()); value = ''; };
+    let value = '', quoted = false, closed = false;
+    const next = () => { rows.at(-1).push(value.trim()); value = ''; closed = false; };
     for (let i = 0; i < source.length; i++) {
       const c = source[i];
       if (quoted) {
         if (c !== '"') value += c;
         else if (source[i + 1] === '"') { value += '"'; i++; }
-        else quoted = false;
-      } else if (c === '"' && !value.trim()) { value = ''; quoted = true; }
-      else if (c === comma) next();
-      else if (c === '\n') { next(); rows.push([]); }
-      else if (c !== '\r') value += c;
+        else { quoted = false; closed = true; }
+      } else if (c === comma) next();
+      else if (c === '\n' || c === '\r') {
+        next();
+        rows.push([]);
+        if (c === '\r' && source[i + 1] === '\n') i++;
+      } else if (closed && c.trim() || c === '"' && value.trim()) throw Error('Check the quotes in row ' + rows.length);
+      else if (c === '"') { value = ''; quoted = true; }
+      else value += c;
     }
     if (quoted) throw Error('A quote in the file never ends');
     next();
@@ -58,7 +63,8 @@ const InferStart = (() => {
   function typed({ task, current, candidate, requests, cost, candidateCost }, date) {
     const cell = value => '"' + String(value).trim().replaceAll('"', '""') + '"';
     const number = (value, name, field) => {
-      const text = String(value).trim().replace(/^\$/, '').replace(/,(?=\d{3}(\D|$))/g, '');
+      const raw = String(value).trim().replace(/^\$/, '');
+      const text = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) ? raw.replaceAll(',', '') : raw;
       if (!(field ? /^\d{1,9}(\.\d{1,6})?$/ : /^[1-9]\d{0,8}$/).test(text)) throw Object.assign(Error('Write ' + name + ' as a ' + (field ? 'number, such as 40 or 2.50' : 'whole number, such as 2000')), { field: field ?? 'requests' });
       return text;
     };
@@ -88,12 +94,15 @@ const InferStart = (() => {
       return pairs.map(ungraded);
     }
     const [head = [], ...lines] = table(text), columns = head.map(name => names[name.toLowerCase().trim().replace(/[ -]+/g, '_')]);
+    const known = columns.filter(name => typeof name === 'string');
+    if (new Set(known).size !== known.length) throw Error('Use each answer table column only once');
     const missing = ['request', 'current', 'candidate'].filter(name => !columns.includes(name));
     if (missing.length) throw Error('The first line needs the columns request, current_answer and smaller_answer');
     if (!lines.length) throw Error('The file has no answers');
     const seen = new Map(), cost = { current: Math.floor(item.cost / item.requests), candidate: Math.ceil(item.candidateCost / item.requests) };
     return lines.map((line, i) => {
       const cell = Object.fromEntries(columns.map((name, at) => [name, line[at] ?? ''])), fail = why => { throw Error('Row ' + (i + 2) + ': ' + why); };
+      if (line.length > head.length || line.length <= columns.indexOf('candidate')) fail('check the number of columns');
       if (!cell.request) fail('the request is empty');
       if (!cell.current) fail('the answer of ' + item.current + ' is empty');
       const person = cell.person || (item.people.length === 1 ? item.people[0] : '');
