@@ -43,15 +43,17 @@
       <div class="panel-body part">
         <ul>
           <li><strong>No person or company has used it for a real switch.</strong> So nobody has measured real savings, compared them with a provider’s invoice or tried a month of real traffic. Most providers were not tried.</li>
-          <li><strong>Some findings are not repaired yet.</strong> The page First decision does not point out numbers that differ between two answers. Compare every amount yourself. The README lists the smaller ones.</li>
+          <li><strong>Nobody checked each of the 96 older repairs again.</strong> The records say that all known faults are repaired or their code was taken out.</li>
           <li>A planned test of the approval rule on real models has not run yet.</li>
           <li>It cannot tell if your checks represent real use. Take requests at random, from different people and days.</li>
           <li>The 5% limit for wrong approvals holds for one task of one person. In a simulated team of ten people with one task and a model just under the goal, someone got a wrong approval in about 20% of runs.</li>
           <li>A judge model that agrees with 30 of your labels can still be wrong on rare cases.</li>
           <li>A good model waits sometimes. Without any bad answer, a yes takes 40 checks. With one bad answer in 20, it takes more than 100.</li>
+          <li>First decision points out numbers that differ between two answers. It misses number words, some units and two numbers that changed places. Compare every amount yourself.</li>
+          <li>After a switch, mistakes that come in groups can send a good model back.</li>
           <li>The gateway cannot notice that the end of its log was cut. A power loss was not tested.</li>
         </ul>
-        <p>The records say that all other known faults are repaired or their code was taken out. These known limits stay: <a href="https://github.com/PDGamerSG/InferMizer/blob/main/README.md#what-it-cannot-do">evidence and files</a>, <a href="https://github.com/PDGamerSG/InferMizer/blob/main/gateway/README.md#limits">the gateway</a>, <a href="https://github.com/PDGamerSG/InferMizer/blob/main/gateway/README.md#files">its log</a>, <a href="https://github.com/PDGamerSG/InferMizer/blob/main/judge/README.md#limits">the judge</a> and <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/benchmark.md#limits">the simulations</a>.</p>
+        <p>These lists name the known limits that stay: <a href="https://github.com/PDGamerSG/InferMizer/blob/main/README.md#what-it-cannot-do">evidence and files</a>, <a href="https://github.com/PDGamerSG/InferMizer/blob/main/gateway/README.md#limits">the gateway</a>, <a href="https://github.com/PDGamerSG/InferMizer/blob/main/gateway/README.md#files">its log</a>, <a href="https://github.com/PDGamerSG/InferMizer/blob/main/judge/README.md#limits">the judge</a> and <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/benchmark.md#limits">the simulations</a>.</p>
       </div>
     </section>
 
@@ -64,13 +66,14 @@
           <li><strong>Ways to a wrong yes, 38 faults:</strong> a serious mistake was forgotten after a full disk or a damaged file.</li>
           <li><strong>The gateway, 35 faults:</strong> after an automatic way back, 100 old answers and one new one approved a switch again.</li>
           <li><strong>Checks in files, 18 faults and one review without a count:</strong> a file that was cut lost a serious mistake and was still accepted.</li>
-          <li><strong>First decision and the weekly check, 11 faults and one review without a count:</strong> after a switch, one more bad answer gave a milder message.</li>
-          <li><strong>From a decision to the gateway, 22 faults:</strong> a page that said no could become a yes at the gateway, through a command that was taken out and is not released.</li>
-          <li><strong>Simulated users, not counted:</strong> six of them tried the guides, and the guides were changed after each.</li>
+          <li><strong>First decision, 15 faults and one review without a count:</strong> a serious mistake was forgotten after the built-in example was opened again, and the page said yes. This was live until 31 December 2026.</li>
+          <li><strong>After a switch, 24 faults:</strong> 25 nearly equal questions had only bad answers, and the page said that the switch may go on. This was never released.</li>
+          <li><strong>From a decision to the gateway, 39 faults:</strong> a page that said no could become a yes at the gateway, through a command that was taken out and is not released.</li>
+          <li><strong>Simulated users, not counted:</strong> six tried the guides. Two tried the live site, where an answer with $4460 instead of $446 was accepted and the page did not point at it.</li>
         </ul>
         <details>
           <summary>See every review in a table</summary>
-          <p>Each row is one part that was reviewed, tried or repaired. “Not counted” means that the records give no number. The counted rows add up to 133.</p>
+          <p>Each row is one part that was reviewed, tried or repaired. “Not counted” means that the records give no number. The counted rows add up to 178.</p>
           <div class="scroll" tabindex="0" role="region" aria-labelledby="roundsTitle"><table>
           <thead><tr><th scope="col">What it looked at</th><th scope="col">Faults</th><th scope="col">The worst one</th></tr></thead>
           <tbody>
@@ -98,22 +101,31 @@
             <tr><th scope="row">Checks beside a usage file, by a reviewer that had not seen the code before</th><td>Not counted</td><td>Models that were tried earlier were forgotten, so a later one got a yes too easily.</td></tr>
           </tbody>
           <tbody>
-            <tr class="group"><th scope="rowgroup" colspan="3">First decision and the weekly check</th></tr>
+            <tr class="group"><th scope="rowgroup" colspan="3">First decision</th></tr>
             <tr><th scope="row">The page First decision</th><td>Not counted</td><td>A serious mistake was forgotten when the reader saved the work and came back to the first model.</td></tr>
+            <tr><th scope="row">First decision with extreme data, by a separate tester. The records give 6 groups of faults, and each group counts as one</th><td>6</td><td>A serious mistake was forgotten after the built-in example was opened again, and the page said yes. This was live until 31 December 2026.</td></tr>
+            <tr><th scope="row">The repairs after that test, by a fresh reviewer</th><td>5</td><td>A “go back” did not reach the workspace.</td></tr>
+            <tr><th scope="row">The repairs after the visit of the live site</th><td>4</td><td>“Total:446” and “Total:4460” gave no note about the numbers.</td></tr>
+          </tbody>
+          <tbody>
+            <tr class="group"><th scope="rowgroup" colspan="3">After a switch</th></tr>
             <tr><th scope="row">The weekly check after a switch, three reviews (6, 3 and 2)</th><td>11</td><td>One more bad answer gave a milder message.</td></tr>
+            <tr><th scope="row">The rule in two steps, by a fresh reviewer, three reviews (6, 6 and 1)</th><td>13</td><td>25 nearly equal questions had only bad answers, and the page said that the switch may go on. This was never released.</td></tr>
           </tbody>
           <tbody>
             <tr class="group"><th scope="rowgroup" colspan="3">From a decision to the gateway</th></tr>
             <tr><th scope="row">A command that takes a decision to the gateway, four reviews (8, 3, 5 and 4). It was taken out and is not released</th><td>20</td><td>A page that said no could become a yes at the gateway.</td></tr>
             <tr><th scope="row">Missing prices on the way from the judge to the gateway, two reviews (1 and 1)</th><td>2</td><td>Two versions had answers from one day, and the fall of one of them was lost.</td></tr>
+            <tr><th scope="row">A statement that stops a switch at the gateway, four reviews (5, 6, 4 and 2)</th><td>17</td><td>After a no, the gateway could not start again.</td></tr>
           </tbody>
           <tbody>
             <tr class="group"><th scope="rowgroup" colspan="3">Simulated users</th></tr>
             <tr><th scope="row">The guides to a first decision, with three simulated new users</th><td>Not counted</td><td>Not recorded.</td></tr>
             <tr><th scope="row">The way from a yes to a switch, with three simulated users</th><td>Not counted</td><td>Not recorded.</td></tr>
+            <tr><th scope="row">The live site, with two simulated visitors, one of them on a phone</th><td>Not counted</td><td>An answer with $4460 instead of $446 was accepted, and nothing on the page pointed at it.</td></tr>
           </tbody>
           </table></div>
-          <p>For the judge rule and the names of tasks, the records list the repairs but do not say how the faults were found. In the first review of the weekly check, 3 of the 6 faults were smaller ones.</p>
+          <p>For the judge rule and the names of tasks, the records list the repairs but do not say how the faults were found. In the first review of the weekly check, 3 of the 6 faults were smaller ones. The last 2 faults of the statement were false alerts.</p>
         </details>
         <p>The same few kinds of faults came back in new places. <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/fault-kinds.md">Read which kinds, and the test for each</a>.</p>
       </div>
@@ -122,7 +134,7 @@
     <section class="panel" id="tests" aria-labelledby="testsTitle">
       <div class="panel-head"><h2 class="heading" id="testsTitle">The tests today</h2></div>
       <div class="panel-body part">
-        <p>On 31 December 2026, 951 tests passed on Node.js 22, 24 and 26. 32 storage checks passed with a real Postgres 18 database.</p>
+        <p>On 31 December 2026, 1,025 tests passed on Node.js 22, 24 and 26. 32 storage checks passed with a real Postgres 18 database.</p>
         <p>Some tests make random cases and check what must always be true:</p>
         <ul>
           <li>Another spelling of a name never changes a decision.</li>
