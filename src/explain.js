@@ -4,7 +4,6 @@ const InferExplain = (() => {
   const inPage = typeof InferEngine !== 'undefined';
   const engine = inPage ? InferEngine : require('./engine');
   const policy = inPage ? InferPolicy : require('./policy');
-
   const { estimate } = inPage ? InferWorth : require('./worth');
 
   const count = n => n.toLocaleString('en-US');
@@ -94,7 +93,7 @@ const InferExplain = (() => {
 
   function breakEven(item, { perRequest, measured, highest }) {
     const bad = item.checked - item.passed;
-    const checks = Number.isInteger(bad) ? count(bad) + ' of ' + count(item.checked) + ' answers ' + (bad === 1 ? 'was' : 'were') + ' bad.'
+    const checks = Number.isInteger(bad) ? count(bad) + ' of ' + plural(item.checked, 'answer') + ' ' + (bad === 1 ? 'was' : 'were') + ' bad.'
       : 'about ' + short(measured.share * 100) + '% of answers were bad after counting repeated questions once.';
     return 'The switch saves ' + unit(perRequest) + ' per request. In the checks, ' + checks
       + (measured ? ' At that rate, the switch pays if one bad answer costs less than ' + unit(measured.limit) + '.' : '')
@@ -107,14 +106,14 @@ const InferExplain = (() => {
     const result = estimate(item, input);
     if (result?.price === undefined) return { text: '', problem: result?.problem };
     const { price, saving, measured, highest, outcome, perThousand } = result;
-    const amount = micros => price && !micros ? 'under $0.000001' : usd(micros);
-    const totals = 'At ' + dollars.format(price + 'E-6') + ' per bad answer, the switch would save ' + usd(saving) + ' this period before mistakes.'
-      + (measured ? ' Bad answers would cost ' + amount(measured.cost) + ' at the measured rate.' : '')
-      + ' At the highest rate the checks allow, they would cost ' + amount(highest.cost) + '.';
-    const conclusion = outcome === 'pays' ? 'The switch pays even at that higher rate.'
+    const amount = micros => price && !micros ? 'under $0.000001' : micros < 1e6 ? dollars.format(micros / 1e6) : usd(micros);
+    const totals = 'At ' + dollars.format(price + 'E-6') + ' per bad answer, the switch would save ' + amount(saving) + ' this period before mistakes.'
+      + ' Bad answers would cost ' + (measured ? amount(measured.cost) + ' at the measured rate and ' : '')
+      + amount(highest.cost) + ' at the highest rate the checks allow.';
+    const conclusion = outcome === 'pays' ? 'The switch pays even at the highest rate.'
       : outcome === 'loss' ? 'The switch does not pay at the measured rate if all mistakes are extra.'
-      : 'At the highest rate, it depends on how many of these mistakes the current model makes too.';
-    const point = !price ? 'Free mistakes cannot use up the saving.'
+      : 'At that higher rate, whether the switch pays depends on how many of these mistakes the current model makes too.';
+    const point = !price ? 'At zero cost, extra bad answers cannot use up the saving.'
       : 'The saving runs out at about ' + short(perThousand) + ' extra bad ' + (perThousand === 1 ? 'answer' : 'answers') + ' per 1,000 requests.'
         + (perThousand > 1000 ? ' That is more than one per request.' : '');
     return { text: totals + ' ' + conclusion + ' ' + point };
@@ -122,8 +121,8 @@ const InferExplain = (() => {
 
   // The price difference and the range of bad answers describe the same workload.
   function caution(item, limits, days) {
-    const { threshold } = policy.check(limits), extra = item.cost - item.candidateCost, { current, candidate } = item;
-    const decision = engine.decide(item, policy.check(limits));
+    const checkedLimits = policy.check(limits), { threshold } = checkedLimits, extra = item.cost - item.candidateCost, { current, candidate } = item;
+    const decision = engine.decide(item, checkedLimits);
     const { bound: low, high, cheaper, status } = decision;
     if (status === 'Critical failure') return { wait: 'We cannot tell the price of keeping serious mistakes out without checking the current model too.',
       risk: 'A serious mistake has no price here and always blocks the switch.' };

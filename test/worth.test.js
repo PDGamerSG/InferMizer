@@ -170,3 +170,23 @@ test('the field stays with its task, updates in place and supplies the current r
   type('');
   assert.equal(open().field.value, '');
 });
+
+test('small prices and savings still read as money throughout the report', () => {
+  const rows = [{ ...row, date: '2026-12-01', employee: 'Ana', team: 'Support', task: 'Routing',
+    requests: 100000, checked: 1000, passed: 960, cost: 2, candidateCost: 1 }];
+  const [item] = analyze(rows).workloads;
+  const text = markdown(rows, item.key, { badAnswerCost: '0.000001' });
+  // Totals alone still count zero savings. The cost rows all have positive amounts.
+  assert.match(text, /Totals only.*\$0\.00\./);
+  assert.doesNotMatch(text, /^\| Cost .*\$0\.00\b/m);
+  assert.match(text, /\$0\.000001 per bad answer/);
+  assert.match(costs(workload({ cost: 9000, candidateCost: 1000 }), '.00015').text, /\$0\.008 .*\$0\.006 /);
+});
+
+test('a rejected price cannot leak into a report, even for another workload of the same task', () => {
+  for (const change of [{ critical: 1 }, { checked: 0, passed: 0 }, { candidateCost: row.cost }]) {
+    const rows = [{ ...row, date: '2026-12-01', employee: 'Ana', team: 'Support', task: 'Routing', ...change }];
+    const [item] = analyze(rows).workloads;
+    assert.equal(markdown(rows, item.key, { badAnswerCost: '1' }), markdown(rows, item.key));
+  }
+});

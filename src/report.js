@@ -7,8 +7,8 @@ const InferReport = (() => {
   const rollout = inPage ? InferRollout : require('./rollout');
   const { explain, checks, caution, costs } = inPage ? InferExplain : require('./explain');
 
-  const usd = micros => '$' + (micros / 1e6).toLocaleString('en-US', { minimumFractionDigits: 2,
-    maximumFractionDigits: micros && Math.abs(micros) < 1e6 ? 4 : 2 });
+  const usd = micros => '$' + (micros / 1e6).toLocaleString('en-US', micros && Math.abs(micros) < 10000
+    ? { maximumSignificantDigits: 4 } : { minimumFractionDigits: 2, maximumFractionDigits: Math.abs(micros) < 1e6 ? 4 : 2 });
   const percent = (value, digits = 1) => (value * 100).toFixed(digits) + '%';
   const count = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
   // Labels come from usage files. Escape them so they cannot add links, HTML or table cells.
