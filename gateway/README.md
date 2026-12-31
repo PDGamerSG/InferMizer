@@ -81,7 +81,7 @@ The command sends 48 invented support tickets through the gateway to one current
 
 A name such as `small-latest` can point to a new model from one day to the next, and some vendors send requests for an old model to a newer one. Then every earlier check is about a model that nobody uses any more.
 
-Each check belongs to the two models that answered. For each model the gateway hashes the provider address, model ID, fixed settings, dropped fields, limit field and version named in the reply. Until a reply names a version it uses the configured model ID. The hash keeps private settings out of the files. Provider keys are excluded.
+Each check belongs to the two models that answered. For each model the gateway hashes the provider address, model ID, fixed settings, dropped fields, limit field and version named in the reply. The first version that a reply names says what already answered, so it changes nothing. Evidence that names another version ends then. Every later change of the name starts the checks again. The hash keeps private settings out of the files. Provider keys are excluded.
 
 Changing any of these fields starts the checks again. Earlier passes and failures no longer count. A change of version raises an alert. Traffic returns to the current model and any override ends. Resending the same totals does not make them new. A critical block stays with the task and the two configured names.
 
@@ -204,9 +204,9 @@ An `override` needs a reason. It covers known failures, including a critical blo
 
 ## Files
 
-Keep one gateway per `dataDir`. Protect the files like other company data. They include task and model names, operator reasons and hold text. When enabled, `pairs.jsonl` holds full prompts and answers without encryption. Set `shadow.retentionDays` to remove old pairs.
+Only one gateway can use a `dataDir`. A second one does not start, because of the file `gateway.lock`. The lock of a gateway that no longer runs is taken over. Protect the files like other company data. They include task and model names, operator reasons and hold text. When enabled, `pairs.jsonl` holds full prompts and answers without encryption. Set `shadow.retentionDays` to remove old pairs.
 
-**Back up `rollouts.jsonl`.** At startup the gateway reads it from the first line. It rebuilds routes, checks after a switch, supplied evidence, starts, critical blocks and overrides. It records refused and repeated reports and why evidence ended. An incomplete last line can be discarded. An unreadable complete line stops startup and the error names the line. Restore the log from a good backup. Losing the only log can lose blocks and reset history.
+**Back up `rollouts.jsonl`.** At startup the gateway reads it from the first line. It rebuilds routes, checks after a switch, supplied evidence, starts, critical blocks and overrides. It records refused and repeated reports and why evidence ended. An incomplete last line can be discarded. An unreadable complete line stops startup and the error names the line. Every line has a running number. A missing beginning, a missing or repeated line, an empty file and lines of another gateway stop the start as well. While the gateway runs, it pauses candidate traffic if another program changes or shortens the log. So never rotate it. Restore the log from a good backup. Losing the only log can lose blocks and reset history.
 
 On the first upgrade the gateway imports an old `routes.json` once. It leaves that file alone. Older files lack the full model identity. The import keeps blocks, used reports and earlier starts. Old approvals require fresh checks. Once the log has state, the gateway ignores `routes.json`.
 
@@ -214,7 +214,7 @@ The gateway checks counters against the last log event that concerns them.
 
 | File lost or out of date | What happens |
 | --- | --- |
-| `scorecards.json` | Affected comparisons need fresh checks. Other switches keep their evidence. |
+| `scorecards.json` | The log holds the facts of the last 500 compared answers of each pair, without any text. The gateway counts them again, also after a hard kill. If more are missing, that pair needs fresh checks. |
 | `costs.json` | Live savings for affected rows start again. |
 | `versions.json` | The latest reported versions come from the log. |
 | `budget.json` | The logged spend includes outstanding reservations. Losing the file gives no extra budget. |
@@ -222,10 +222,14 @@ The gateway checks counters against the last log event that concerns them.
 
 The gateway writes changes before using them. Blocks and rollbacks take effect at once. If the log cannot be written, candidate traffic and copies stop. Status shows `logWritable: false` and a `cannot write` alert explains the pause. The gateway retries pending stops and blocks in order. Keep it running until the disk is fixed. A crash before a retry can lose a change that never reached the log.
 
-Two limits:
+Known limits:
 
-- **The log grows.** A request that a candidate answers adds about three lines and 540 bytes. A log of 100,000 lines was read in 0.1 seconds at the start. Nothing shortens it yet.
+- **The log grows.** A request that a candidate answers adds about three lines and 570 bytes. A log of 100,000 lines was read in 0.1 seconds at the start. Nothing shortens it yet.
+- **A cut at the end is not noticed.** If the last lines are gone, the log looks like one that ended earlier.
+- **A power loss was not tested.** The gateway writes each line at once, but does not force it to the disk. The last lines can be lost.
 - **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.
+- **A provider that switches between two version names** starts the checks again each time. Such a model never collects enough evidence. An override works only until the name changes again.
+- **The clock.** A step back of up to 10 minutes changes nothing. A larger one pauses candidate traffic until the time of the last check is reached, or new checks arrive.
 
 ## Limits
 

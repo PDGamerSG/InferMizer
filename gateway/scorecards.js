@@ -78,30 +78,39 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     for (const card of cards.values()) reprice(card);
   }
 
-  function add(pair) {
-    const { task, currentModel: current, candidateModel: candidate, date } = pair;
-    before({ task, current, candidate });
+  const cardFor = ({ task, current, candidate }, date, epoch) => {
     const key = JSON.stringify([task, current, candidate]);
-    if (!cards.has(key)) cards.set(key, { task, current, candidate, epoch: epochOf({ task, current, candidate }), targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
-    const card = cards.get(key), { days, seen } = card;
+    if (!cards.has(key)) cards.set(key, { task, current, candidate, epoch, targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    return cards.get(key);
+  };
+
+  /** What a compared answer adds to a card. The log keeps the same facts, without any text. */
+  function add(pair) {
+    const place = { task: pair.task, current: pair.currentModel, candidate: pair.candidateModel };
+    before(place);
+    const card = cardFor(place, pair.date, epochOf(place));
     reprice(card);
-    const outcome = outcomeOf(pair);
-    const print = pair.messages && fingerprint(pair.messages, limits.copies);
-    const repeat = print && seen.includes(print);
-    if (write) card.event = write({ task, current, candidate }, { checked: card.all.pairs + (repeat ? 0 : 1),
-      passed: card.all.passed + (!repeat && outcome === 'pass' ? 1 : 0) });
+    const outcome = outcomeOf(pair), print = pair.messages && fingerprint(pair.messages, limits.copies), repeat = Boolean(print && card.seen.includes(print));
+    const costs = !pair.candidate.error && known(pair.current.costMicros) && known(pair.candidate.costMicros) ? [pair.current.costMicros, pair.candidate.costMicros] : undefined;
+    const facts = { outcome, date: pair.date, at: clock(), ...(print && { print }), ...(repeat && { repeat }), ...(costs && { costs }), ...(!card.event && { first: true }),
+      person: createHash('sha256').update(pair.task + '\n' + pair.employee).digest('base64url').slice(0, 12) };
+    if (write) card.event = write(place, { checked: card.all.pairs + (repeat ? 0 : 1), passed: card.all.passed + (!repeat && outcome === 'pass' ? 1 : 0) }, facts);
+    return count(card, facts);
+  }
+
+  function count(card, { outcome, date, at, print, repeat, costs, person: id }) {
     // Only a code of the person is kept, to notice when the candidate fails for somebody. This check
     // can only stop a switch, so it sees near copies too.
-    const id = createHash('sha256').update(task + '\n' + pair.employee).digest('base64url').slice(0, 12), person = card.people[id] ??= [0, 0];
+    const { days, seen } = card, person = card.people[id] ??= [0, 0];
     person[0]++;
     if (outcome === 'fail') person[1]++;
+    if (repeat) { card.repeated++; return false; }
     if (print) {
-      if (repeat) { card.repeated++; return false; }
       seen.push(print);
       if (seen.length > remembered) seen.shift();
     }
     const day = days[date] ??= Object.fromEntries(fields.map(field => [field, 0]));
-    card.newest = clock();
+    card.newest = at;
     day.pairs++;
     day[outcome === 'pass' ? 'passed' : outcome === 'fail' ? 'failed' : 'unscored']++;
     card.all.pairs++;
@@ -109,12 +118,24 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     if (outcome === 'fail') card.all.failed++;
     // A failed call costs little, so it must not make the candidate look cheaper.
     if (outcome !== 'fail') day.answered++;
-    if (!pair.candidate.error && known(pair.current.costMicros) && known(pair.candidate.costMicros)) {
+    if (costs) {
       day.priced++;
-      day.cost += pair.current.costMicros;
-      day.candidateCost += pair.candidate.costMicros;
+      day.cost += costs[0];
+      day.candidateCost += costs[1];
     }
     for (const old of Object.keys(days).sort().slice(0, -keep)) delete days[old];
+    return true;
+  }
+
+  /** Bring a card up to the last logged comparison. False if the log no longer holds all that is missing. */
+  function recover(item, list = []) {
+    const old = cards.get(JSON.stringify([item.task, item.current, item.candidate]));
+    const at = old?.event ? list.findIndex(({ copy }) => copy === old.event) : list[0]?.facts?.first ? -1 : undefined;
+    const rest = at === undefined || (old?.event && at < 0) ? [] : list.slice(at + 1);
+    if (!rest.length || rest.at(-1).copy !== item.copy || !rest.every(({ facts }) => facts)) return false;
+    const card = cardFor(item, rest[0].facts.date, item.epoch);
+    for (const { copy, facts } of rest) { count(card, facts); card.event = copy; }
+    changed();
     return true;
   }
 
@@ -158,7 +179,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   }
 
   return {
-    add, forget, reset, hopeless, configure,
+    add, recover, forget, reset, hopeless, configure,
     raw: ({ task, current, candidate }) => cards.get(JSON.stringify([task, current, candidate])),
     candidates, observe(read, expire, now, penalty) { penaltyOf = penalty; epochOf = read; before = expire; clock = now; },
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */

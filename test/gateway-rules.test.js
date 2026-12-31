@@ -514,7 +514,8 @@ test('lost, old and temporarily unwritable files cannot grant permission or stop
       assert.equal(result.decisions.find(row => row.task === place.task && row.candidate === 'tiny').status, 'Critical failure');
       assert.equal(await ask(place.task), 'small');
       assert.equal((await call('/api/evidence', report(900, 900, { candidate: 'tiny', task: 'Other', version: 'first' }))).status.includes('version'), true);
-      if (name === 'scorecards.json' || op === 'crash') assert.deepEqual((await call('/api/scorecards')).scorecards, []);
+      // The log holds the facts of the last comparisons, so a lost or old card is brought up to date.
+      assert.deepEqual((await call('/api/scorecards')).scorecards.map(card => [card.candidate, card.pairs]), [['tiny', 1]]);
       if (name === 'costs.json') assert.equal(result.costs.length, 0);
       await gateway.close();
     } catch (error) { assert.fail('Seed 0x31beef, smallest case ' + JSON.stringify([op, name]) + '\n' + error.stack); }
