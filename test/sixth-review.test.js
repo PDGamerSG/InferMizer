@@ -313,23 +313,38 @@ test('14b. a hold and a failure under one spelling count for the other', async t
   assert.equal((await g.promote({ task: 't' })).status, 409, 'failed');
 });
 
-test('14c. a log that already holds two spellings starts, keeps a running switch and needs new checks otherwise', async t => {
-  const g = await start(t), log = g.file('rollouts.jsonl');
-  const split = task => () => fs.writeFileSync(log, g.lines().map(line => JSON.stringify(JSON.parse(line), (key, value) => key === 'task' && value === 'Other' ? task : value)).join('\n') + '\n');
-  await g.evidence(report(100));
-  await g.evidence(report(100, 100, { task: 'Other' }));
-  await g.restart(split('t'));
-  for (const task of ['t', 'T']) assert.equal((await g.promote({ task })).status, 409, task);
-  assert.equal((await g.promote({ evidence: report(150) })).status, 200);
-  await g.restart();
-  assert.equal(await g.served(), 'small');
+test('14c. a log from an older version with two spellings of one task is refused with a way out', async t => {
+  for (const other of [{ task: 'Other' }, { task: 'Other', current: 'mid' }]) {
+    const g = await start(t), log = g.file('rollouts.jsonl');
+    g.config.models.mid = structuredClone(g.config.models.large);
+    await g.restart();
+    await g.evidence(report(100));
+    await g.evidence(report(100, 100, other));
+    const old = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.stringify(JSON.parse(line), (key, value) => key === 'task' && value === 'Other' ? 't' : value)).join('\n') + '\n';
+    await assert.rejects(g.restart(() => fs.writeFileSync(log, old)), error => /“T” and “t”/.test(error.message) && /dataDir/.test(error.message) && /critical/.test(error.message));
+    assert.equal(fs.readFileSync(log, 'utf8'), old, 'the log is not changed');
+    assert.equal(fs.existsSync(g.file('gateway.lock')), false);
+    // The way out: another folder, with new checks.
+    g.config.dataDir = g.file('new');
+    await g.open();
+    assert.equal((await g.promote()).status, 409);
+    assert.equal((await g.promote({ evidence: report(100) })).status, 200);
+  }
+});
 
-  const h = await start(t), other = () => fs.writeFileSync(h.file('rollouts.jsonl'), h.lines().map(line => JSON.stringify(JSON.parse(line), (key, value) => key === 'task' && value === 'Other' ? 't' : value)).join('\n') + '\n');
-  await h.promote({ evidence: report(100) });
-  await h.evidence(report(100, 98, { task: 'Other', critical: 1 }));
-  assert.equal(await h.served(), 'small');
-  await h.restart(other);
-  assert.equal(await h.served(), 'large', 'the block under the other spelling ends the switch');
+test('14e. the name of a task never changes at a restart', async t => {
+  const g = await start(t);
+  await g.evidence(report(1, 1, { task: 't' }));
+  await g.promote({ task: 'T', evidence: report(100, 100, { task: 'T' }) });
+  const names = async () => [...new Set((await g.get('status')).decisions.map(item => item.task))];
+  assert.deepEqual(await names(), ['t']);
+  await g.post('/api/rollback', { task: 'T', current: 'large' });
+  await g.restart();
+  assert.deepEqual(await names(), ['t']);
+  await g.restart();
+  assert.equal((await g.evidence(report(150, 150, { task: 'T' }))).body.status, 'Recommend');
+  await g.restart();
+  assert.equal((await g.promote({ task: 'T' })).status, 200, 'new checks stay after a restart');
 });
 
 test('14d. tasks that only look alike stay apart', async t => {

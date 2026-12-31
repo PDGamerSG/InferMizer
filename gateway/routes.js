@@ -44,8 +44,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   const size = Math.max(200, settings.requests * 2);
 
   const find = (task, current) => [...active.values()].find(route => route.task === task && route.current === current);
-  // Each task has one name here: the one of its running switch, else the first one in the log. Requests, reports and
-  // commands use it, so no spelling has checks, a hold or a switch of its own.
+  // Each task has one name here, the first one in the log. Requests, reports and commands use it, so no spelling has
+  // checks, a hold or a switch of its own.
   const known = new Map();
   let counted = '';
   function named(task) {
@@ -53,30 +53,20 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const size = evidence.size + '/' + active.size;
     if (counted !== size) {
       counted = size;
-      for (const item of [...active.values(), ...evidence.values()]) if (item.task && !known.has(fold(item.task))) known.set(fold(item.task), item.task);
+      for (const item of [...evidence.values(), ...active.values()]) if (item.task && !known.has(fold(item.task))) known.set(fold(item.task), item.task);
     }
     return known.get(fold(task)) ?? task;
   }
   const naming = work => input => work(input && typeof input === 'object' ? { ...input, task: named(input.task) } : input);
-  // An older version could write two spellings to the log. Their checks were counted apart, so both start again. A
-  // running switch keeps its own.
-  function joinNames() {
-    const groups = new Map();
-    for (const item of evidence.values()) {
-      const id = JSON.stringify([fold(item.task), item.current]);
-      if (!groups.has(id)) groups.set(id, new Set());
-      groups.get(id).add(item.task);
-    }
-    for (const item of [...evidence.values()]) {
-      if (groups.get(JSON.stringify([fold(item.task), item.current])).size < 2 || find(item.task, item.current)) continue;
-      if (item.forgotten || (item.checked === undefined && !item.copy)) continue;
-      retire(item, 'Two spellings of this task are one now. Send new checks');
-    }
-    const seen = new Set();
-    for (const route of [...active.values()]) {
-      const id = JSON.stringify([fold(route.task), route.current]);
-      if (seen.has(id)) end(route, 'Another spelling of this task has a switch', 'gateway');
-      seen.add(id);
+  // An older version could write two spellings of one task to the log. Their checks, blocks and switches were counted
+  // apart, and nobody can join them safely afterwards.
+  function oneName() {
+    const first = new Map();
+    for (const { task } of [...evidence.values(), ...active.values()]) {
+      const old = first.get(fold(task));
+      if (old !== undefined && old !== task) throw new Error('The log holds two names for one task: “' + old + '” and “' + task + '”. Keep this folder, set another dataDir, '
+        + 'and send new checks there. Send critical failures again too, because the new folder does not know them.');
+      first.set(fold(task), task);
     }
   }
   const windowOf = id => {
@@ -127,6 +117,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       for (const entry of past) apply(journal, entry);
       commit(event('import', {}, { evidence: imported(journal, saved) }), true);
     }
+    oneName(); // Before anything is written.
     cards.configure(models);
     for (const item of evidence.values()) {
       const card = cards.raw(item);
@@ -138,7 +129,6 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
         checkPrices(item);
       }
     }
-    joinNames();
     if (active.size) {
       try { commit(event('resume', {})); } catch { /* Leave all traffic on the current models. */ }
     }
