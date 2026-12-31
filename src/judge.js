@@ -389,12 +389,13 @@ Reply with one JSON object and nothing else:
    * Lowest pass rate supported once the judge's own mistakes are counted. Each group holds
    * pairs with the same grade: `size` pairs, of which a person labelled `labels` and accepted
    * `passed`. Labels must be a random sample within a group. Without labels a group counts as
-   * failed. Read it once enough labels exist, not after every label.
+   * failed. The rate stays right when a person adds labels and looks again. `penalty` is the
+   * price of several candidates.
    */
-  function stratifiedLower(groups) {
+  function stratifiedLower(groups, penalty = 1) {
     const total = groups.reduce((sum, group) => sum + group.size, 0);
     if (!total) return { rate: 0, low: 0 };
-    const parts = groups.filter(group => group.size).map(({ size, passed, labels }) => ({ weight: size / total, rate: labels ? passed / labels : 0, low: labels ? interval(passed, labels).low : 0 }));
+    const parts = groups.filter(group => group.size).map(({ size, passed, labels }) => ({ weight: size / total, rate: labels ? passed / labels : 0, low: labels ? engine.lowerBound(passed, labels, penalty) : 0 }));
     const sum = f => parts.reduce((value, part) => value + f(part), 0);
     const rate = sum(part => part.weight * part.rate);
     const spread = Math.sqrt(sum(part => (part.weight * (part.rate - part.low)) ** 2) + 1.96 ** 2 * sum(part => part.weight * (part.rate - rate) ** 2) / total);
@@ -405,7 +406,17 @@ Reply with one JSON object and nothing else:
 
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
   function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold, copies } = {}) {
-    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map();
+    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map(), tried = new Map();
+    // Every further candidate is one more chance of a wrong approval, as in the decision itself.
+    for (const { task, currentModel, candidateModel: candidate, date: since, compared = 1 } of pairs) {
+      const place = JSON.stringify([task, currentModel]), trials = tried.get(place) ?? new Map(), old = trials.get(candidate);
+      tried.set(place, trials);
+      trials.set(candidate, { candidate, since: old && old.since < since ? old.since : since, compared: Math.max(compared, old?.compared ?? 1) });
+    }
+    const penalty = item => {
+      const trials = [...tried.get(JSON.stringify([item.task, item.current])).values()];
+      return Math.max(engine.standing(trials, item.candidate, threshold).penalty, ...trials.map(trial => trial.compared));
+    };
     for (const pair of examples(consistent(pairs), byId, { copies, tolerance })) {
       const key = workload(pair);
       if (!tasks.has(key)) tasks.set(key, { task: pair.task, current: pair.currentModel, candidate: pair.candidateModel, judged: 0,
@@ -421,7 +432,7 @@ Reply with one JSON object and nothing else:
       }
     }
     return [...tasks.values()].map(({ pass, fail, rules, ...item }) => {
-      const { low } = stratifiedLower([pass, fail, rules]);
+      const { low } = stratifiedLower([pass, fail, rules], penalty(item));
       return { ...item, low, proven: !item.judged || engine.supports(low, threshold) };
     });
   }

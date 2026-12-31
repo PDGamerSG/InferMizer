@@ -91,7 +91,7 @@ Old label files still open. Without a hash, an old choice cannot qualify a task.
 
 Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV and gateway include only critical failures: those that a person marked, and warnings of the judge about answers that nobody has read. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
-30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
+30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. You can look after every label: with a look after every five labels, a model that is right 89.9% of the time passed in 9.5% of simulated runs before this rule and in under 5% now. If you and the judge agree on every answer, a first candidate needs about 40 labels, and a later one needs more. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
 
 ## Send the result to the gateway
 

@@ -78,11 +78,10 @@ test('custom tolerance applies to comparisons, calibration and support', async (
   assert.equal(decide(p).outcome, 'fail');
   assert.equal(judge.audit([p], labels).people.bothFail, 1);
   const good = await one({ ...rule, tolerance:0 }, () => ({ ...reply, criteria:[{ a:true, b:true }] }));
-  good.id = 'ok';
-  good.messages = pair('Triage', 1).messages; // A second independent example.
-  // Two separately labelled groups give a lower bound of 43.9%. Pooling them gives 34.2%.
-  const both = [p, good].map(item => ({ id:item.id, rubric:item.judge.rubric, choice:'same' }));
-  assert.equal(judge.support([p, good], both)[0].low.toFixed(3), '0.439');
+  // Two labels support nothing yet. Ten accepts make the difference visible.
+  const list = [p, ...Array.from({ length: 10 }, (_, i) => ({ ...good, id:'ok' + i, messages:pair('Triage', i + 1).messages }))];
+  const all = list.map(item => ({ id:item.id, rubric:item.judge.rubric, choice:'same' }));
+  assert.equal(judge.support(list, all)[0].low.toFixed(3), '0.723');
   assert.equal(judge.usageRows([p])[0].passed, 0);
 });
 
