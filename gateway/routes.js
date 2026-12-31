@@ -13,7 +13,7 @@ class Refused extends Error {
 
 const { state, apply, workload, imported } = require('./log');
 
-// "Refund", "refund " and a full-width spelling are one task. A block under one name holds for all of them.
+// One task has one name here. See `fold` in src/engine.js for what counts as the same name.
 const { fold } = engine;
 const sameTask = (a, b) => a.current === b.current && a.candidate === b.candidate && fold(a.task) === fold(b.task);
 
@@ -44,6 +44,41 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   const size = Math.max(200, settings.requests * 2);
 
   const find = (task, current) => [...active.values()].find(route => route.task === task && route.current === current);
+  // Each task has one name here: the one of its running switch, else the first one in the log. Requests, reports and
+  // commands use it, so no spelling has checks, a hold or a switch of its own.
+  const known = new Map();
+  let counted = '';
+  function named(task) {
+    if (typeof task !== 'string') return task;
+    const size = evidence.size + '/' + active.size;
+    if (counted !== size) {
+      counted = size;
+      for (const item of [...active.values(), ...evidence.values()]) if (item.task && !known.has(fold(item.task))) known.set(fold(item.task), item.task);
+    }
+    return known.get(fold(task)) ?? task;
+  }
+  const naming = work => input => work(input && typeof input === 'object' ? { ...input, task: named(input.task) } : input);
+  // An older version could write two spellings to the log. Their checks were counted apart, so both start again. A
+  // running switch keeps its own.
+  function joinNames() {
+    const groups = new Map();
+    for (const item of evidence.values()) {
+      const id = JSON.stringify([fold(item.task), item.current]);
+      if (!groups.has(id)) groups.set(id, new Set());
+      groups.get(id).add(item.task);
+    }
+    for (const item of [...evidence.values()]) {
+      if (groups.get(JSON.stringify([fold(item.task), item.current])).size < 2 || find(item.task, item.current)) continue;
+      if (item.forgotten || (item.checked === undefined && !item.copy)) continue;
+      retire(item, 'Two spellings of this task are one now. Send new checks');
+    }
+    const seen = new Set();
+    for (const route of [...active.values()]) {
+      const id = JSON.stringify([fold(route.task), route.current]);
+      if (seen.has(id)) end(route, 'Another spelling of this task has a switch', 'gateway');
+      seen.add(id);
+    }
+  }
   const windowOf = id => {
     if (!windows.has(id)) windows.set(id, { candidate: [], current: [] });
     return windows.get(id);
@@ -103,6 +138,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
         checkPrices(item);
       }
     }
+    joinNames();
     if (active.size) {
       try { commit(event('resume', {})); } catch { /* Leave all traffic on the current models. */ }
     }
@@ -500,7 +536,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     review(route);
   }
 
-  return { check, pick, status, decisions, record, compared, promote, rollback, supply, clear, forget, retry, find, quality,
+  return { check, named, pick, status, decisions, record, compared, promote: naming(promote), rollback: naming(rollback), supply: naming(supply), clear: naming(clear), forget, retry, find, quality,
     commit, copy, writable: () => !broken, stamp: () => journal.sequence,
     accepts: (pair, stamp) => !(evidence.get(workload({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel }))?.epoch > stamp),
     active: () => active.values(),

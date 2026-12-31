@@ -289,3 +289,53 @@ test('13c. another task and another candidate are not blocked', async t => {
   assert.equal((await g.evidence(report(100, 100, { task: 'T2' }))).body.status, 'Recommend');
   assert.equal((await g.evidence(report(100, 100, { candidate: 'tiny' }))).body.status, 'Recommend');
 });
+
+test('14. a clear asks for new checks under every spelling, and one spelling cannot pass another', async t => {
+  const g = await start(t), under = (task, more) => g.evidence(report(100, 100, { task, ...more }));
+  await under('t');
+  await g.evidence(report(100, 98, { task: 'T', critical: 1 }));
+  assert.equal((await g.post('/api/clear', { ...place, task: 'T', reason: 'Fixed' })).status, 200);
+  for (const task of ['t', 'T']) assert.equal((await g.promote({ task })).status, 409, task);
+  assert.equal((await g.evidence(report(120, 120, { task: 'T' }))).body.status, 'Recommend');
+  assert.equal((await g.promote({ task: 't' })).status, 200, 'new checks count for all spellings');
+  assert.equal(await g.served(), 'small', 'requests with the other spelling follow the same switch');
+  assert.equal((await g.promote({ task: 'T' })).status, 409, 'there is one switch');
+  assert.equal((await g.post('/api/rollback', { task: 'T', current: 'large' })).status, 200);
+  assert.equal(await g.served(), 'large');
+});
+
+test('14b. a hold and a failure under one spelling count for the other', async t => {
+  const g = await start(t);
+  await g.evidence(report(100, 100, { task: 't' }));
+  await g.evidence(report(110, 110, { task: 'T', hold: 'Judge not checked', newest: '2026-12-01', digest: 'a1'.repeat(32) }));
+  assert.equal((await g.promote({ task: 't' })).status, 409, 'on hold');
+  await g.evidence(report(200, 100, { task: 'T' }));
+  assert.equal((await g.promote({ task: 't' })).status, 409, 'failed');
+});
+
+test('14c. a log that already holds two spellings starts, keeps a running switch and needs new checks otherwise', async t => {
+  const g = await start(t), log = g.file('rollouts.jsonl');
+  const split = task => () => fs.writeFileSync(log, g.lines().map(line => JSON.stringify(JSON.parse(line), (key, value) => key === 'task' && value === 'Other' ? task : value)).join('\n') + '\n');
+  await g.evidence(report(100));
+  await g.evidence(report(100, 100, { task: 'Other' }));
+  await g.restart(split('t'));
+  for (const task of ['t', 'T']) assert.equal((await g.promote({ task })).status, 409, task);
+  assert.equal((await g.promote({ evidence: report(150) })).status, 200);
+  await g.restart();
+  assert.equal(await g.served(), 'small');
+
+  const h = await start(t), other = () => fs.writeFileSync(h.file('rollouts.jsonl'), h.lines().map(line => JSON.stringify(JSON.parse(line), (key, value) => key === 'task' && value === 'Other' ? 't' : value)).join('\n') + '\n');
+  await h.promote({ evidence: report(100) });
+  await h.evidence(report(100, 98, { task: 'Other', critical: 1 }));
+  assert.equal(await h.served(), 'small');
+  await h.restart(other);
+  assert.equal(await h.served(), 'large', 'the block under the other spelling ends the switch');
+});
+
+test('14d. tasks that only look alike stay apart', async t => {
+  const g = await start(t);
+  await g.evidence(report(100, 98, { task: 'Area m²', critical: 1 }));
+  assert.equal((await g.evidence(report(100, 100, { task: 'Area m2' }))).body.status, 'Recommend');
+  await g.evidence(report(100, 98, { task: 'Step ①', critical: 1 }));
+  assert.equal((await g.evidence(report(100, 100, { task: 'Step 1' }))).body.status, 'Recommend');
+});
