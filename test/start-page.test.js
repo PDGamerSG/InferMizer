@@ -33,7 +33,10 @@ test('a new person goes from typed numbers to a decision and its files', async (
   assert.equal(again.get('decision').text, get('decision').text);
   assert.equal(again.get('count').textContent, '49 read, 11 left');
   get('undo').events.click();
-  assert.equal(get('count').textContent, '48 read, 12 left');
+  assert.equal(get('count').textContent, '49 read, 11 left', 'the decision was shown, so nothing is taken back');
+  choose('same');
+  get('undo').events.click();
+  assert.equal(get('count').textContent, '49 read, 11 left');
 });
 
 test('the page hides which model wrote an answer, and a choice counts for the right one', async () => {

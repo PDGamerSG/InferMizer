@@ -3,7 +3,7 @@
   const { make, usd, plural } = InferUI;
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
-  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false });
+  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false });
   let state = empty(), works = new Map(), shown;
 
   const { words: text, request } = InferStart;
@@ -17,45 +17,66 @@
     make('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const reading = (file, id) => { if (id !== 'saved' && file.size > InferStart.limit) throw Error('The file is larger than 16 MB'); return file.text(); };
+  const reading = (file, id) => { if (/\.(xlsx?|numbers|ods)$/i.test(file.name ?? '')) throw Error('This is a spreadsheet file. In Excel, Numbers or Sheets, save the table as CSV and open that file.'); if (id !== 'saved' && file.size > InferStart.limit) throw Error('The file is larger than 16 MB'); return file.text(); };
 
   // Each task and model pair keeps its own answers. A candidate that somebody read before counts as a try.
-  const place = item => JSON.stringify([item.task, item.current, item.candidate]);
+  const { fold } = InferStart;
+  const place = item => JSON.stringify([item.task, item.current, item.candidate].map(fold));
+  const sameTask = (a, b) => fold(a.task) === fold(b.task) && fold(a.current) === fold(b.current);
+  const known = row => row.checked || row.version || row.compared;
+  const evidence = (rows, item) => rows.filter(row => known(row) && sameTask(row, item)).map(({ requests, cost, candidateCost, ...row }) => JSON.stringify(row));
+  // Keep what the usage file knows about every task, not only about the one on the page.
   function remember() {
-    if (!state.example && (state.pairs.length || state.rows.some(row => row.checked || row.version || row.compared))) {
-      works.set(place(state.item), { ...state });
+    if (state.example || !state.item) return;
+    for (const item of InferStart.tasks(state.rows)) if (place(item) !== place(state.item) && item.rows.some(known)) {
+      works.set(place(item), { ...empty(), ...works.get(place(item)), csv: state.csv, rows: state.rows, item });
     }
+    if (state.pairs.length || state.rows.some(row => known(row) && sameTask(row, state.item))) works.set(place(state.item), { ...state });
   }
   function choose(item) {
     const prior = works.get(place(item));
-    const sameTask = one => one.task === item.task && one.current === item.current;
+    // Another candidate of this task can hold checks that the new file leaves out. Those stay as a try. The same
+    // candidate cannot lose them.
     if (prior && prior.csv !== state.csv) {
-      const evidence = rows => rows.filter(row => sameTask(row) && (row.checked || row.compared || row.version))
-        .map(({ requests, cost, candidateCost, ...row }) => JSON.stringify(row));
-      const current = new Set(evidence(state.rows));
-      if (evidence(prior.rows).some(row => !current.has(row))) throw Error('This would remove earlier checks. Keep them in the usage CSV when changing costs');
+      const current = new Set(evidence(state.rows, item));
+      if (evidence(prior.rows, item).some(row => fold(JSON.parse(row).candidate) === fold(item.candidate) && !current.has(row))) {
+        throw Error('This would remove earlier checks of ' + item.task + '. Keep them in the usage CSV when changing costs');
+      }
     }
     const earlier = new Map();
     function tried(one) {
-      const key = JSON.stringify([one.candidate, one.version]);
-      if (one.candidate !== item.candidate && (!earlier.has(key) || one.since < earlier.get(key).since)) earlier.set(key, one);
+      const key = JSON.stringify([fold(one.candidate), one.version]);
+      if (fold(one.candidate) !== fold(item.candidate) && (!earlier.has(key) || one.since < earlier.get(key).since)) earlier.set(key, one);
     }
     // Opening a table does not reserve a place. The first decision does.
     if (prior && InferStart.progress(prior.pairs, prior.labels).taken.length) prior.earlier.forEach(tried);
     else for (const work of works.values()) {
-      if (!sameTask(work.item)) continue;
+      if (!sameTask(work.item, item)) continue;
       work.earlier.forEach(tried);
+      for (const row of work.rows) if (row.checked && sameTask(row, item)) tried({ candidate: row.candidate, version: row.version, since: row.date });
       for (const pair of InferStart.progress(work.pairs, work.labels).taken) {
         tried({ candidate: work.item.candidate, version: pair.candidate.version || undefined, since: pair.date });
       }
     }
-    state = { ...empty(), ...prior, earlier: [...earlier.values()], csv: state.csv, rows: state.rows, item };
+    state = { ...empty(), ...prior, earlier: [...earlier.values()], csv: state.csv, rows: state.rows, item, last: undefined, stopped: false };
   }
   function costs(csv) {
-    const rows = InferUsage.parse(csv), [first] = InferStart.tasks(rows);
+    const rows = InferUsage.parse(csv);
     remember();
+    // One name has one spelling, because answers and labels carry it.
+    const spelled = new Map([...works.values()].flatMap(({ item }) => [item.task, item.current, item.candidate]).map(name => [fold(name), name]));
+    for (const row of rows) for (const name of [row.task, row.current, row.candidate]) {
+      const before = spelled.get(fold(name));
+      if (before && before !== name) throw Error('This file writes “' + name + '”, and your work here has “' + before + '”. Use one spelling');
+    }
     state = { ...state, csv, rows };
-    choose(first);
+    choose(InferStart.tasks(rows)[0]);
+  }
+  // Somebody who types gets the spelling that the page already knows.
+  function respell(values) {
+    const names = [state.item, ...[...works.values()].map(work => work.item)].filter(Boolean).flatMap(item => [item.task, item.current, item.candidate]);
+    for (const field of ['task', 'current', 'candidate']) values[field] = names.find(name => fold(name) === fold(values[field])) ?? values[field];
+    return values;
   }
 
   // Saved numbers and the example show in the form too, so that somebody can correct them.
@@ -77,33 +98,41 @@
       one.task + ': ' + one.current + ' to ' + one.candidate + (one.cost > one.candidateCost ? ', could save up to ' + usd(one.cost - one.candidateCost) : ', saves nothing'))));
   }
 
+  // While somebody reads, the page says nothing that depends on which model won. The reader stops first.
+  const reads = result => Boolean(result && (result.next || state.last)) && !state.stopped;
   function showReading(result) {
     const { item, pairs, labels } = state;
     $('readWait').hidden = Boolean(item);
     $('open').hidden = !item;
-    if (!item) { for (const id of ['read', 'finished', 'readFiles', 'bar']) $(id).hidden = true; $('count').textContent = ''; return; }
+    $('stop').hidden = !reads(result) || !result.read;
+    $('more').hidden = !result?.next || !state.stopped;
+    if (!item) { for (const id of ['read', 'finished', 'readFiles', 'bar', 'copies', 'soFar']) $(id).hidden = true; $('count').textContent = ''; return; }
     $('columns').textContent = 'The first line names the columns: request, current_answer, smaller_answer.' + (item.people.length > 1 ? ' Add person, because ' + item.people.length + ' people do this task: ' + item.people.slice(0, 5).join(', ') + (item.people.length > 5 ? ' and others' : '') + '.' : '') + ' A date column is optional. A pairs file of the gateway works too.';
     $('answersText').textContent = pairs.length ? 'Open a longer or corrected file' : 'Open the answers';
     $('how').hidden = Boolean(pairs.length);
     // Opening a file comes first, and later it must not stand between the reader and the answers.
     if (pairs.length) $('readFiles').after($('open')); else $('readWait').after($('open'));
     shown = result?.next;
-    $('read').hidden = !shown;
+    $('read').hidden = !shown || state.stopped;
+    const different = InferStart.questions(pairs);
+    $('copies').hidden = different === pairs.length;
+    $('copies').textContent = 'This table has ' + plural(pairs.length, 'answer') + ' to only ' + plural(different, 'different question') + '. Rows that differ only in numbers, spaces or capitals ask the same question and count once.';
     $('readFiles').hidden = !pairs.length;
     $('kept').hidden = !state.kept;
     $('kept').textContent = plural(state.kept, 'answer') + (state.kept <= labels.length ? ' that you read before ' : ' from the previous file ') + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
-    $('undo').disabled = !labels.length;
+    $('undo').disabled = !state.last || state.stopped;
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
     $('bar').hidden = !pairs.length;
+    $('soFar').hidden = !shown || state.stopped;
     $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? '. ' + result.settled + ' needed no reading, because both answers are equal or one is missing' : '') : '';
     $('bar').max = Math.max(1, result ? result.read + result.left : 1);
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
-    // The decision is further down. One line here says how far it is.
-    const words = result.item.checked || result.item.critical ? InferStart.say(result, limits) : undefined;
-    $('soFar').textContent = !words ? 'At least ' + limits.minimum + ' answers are needed for a decision.'
-      : 'So far: ' + words.decision + '.' + (result.shortest ? ' ' + plural(result.shortest, 'more good answer') + ' in a row could be enough. Each must answer a new question.' : '');
+    // One line says if it is worth stopping. It does not say in whose favour.
+    const enough = result.item.checked && InferStart.say(result, limits).tone !== 'wait';
+    $('soFar').textContent = result.read + result.settled < limits.minimum ? 'At least ' + limits.minimum + ' different answers are needed for a yes. You can stop at any time.'
+      : enough ? 'There is enough for an answer. Stop to see it, or read on.' : 'Not enough for an answer yet. Read on.';
     const flip = InferStart.swapped(shown);
     $('request').textContent = request(shown);
     $('a').textContent = text(flip ? shown.candidate : shown.current);
@@ -135,21 +164,22 @@
         make('button', { class: 'button', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the report'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.file, 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
-        link('app.html', 'Open the workspace')),
+        make('a', { href: 'app.html', target: '_blank', rel: 'noopener' }, 'Open the workspace in a new tab')),
       make('p', { class: 'note small' }, 'The report holds the rejected answers in full, so keep it private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
         + (item.employee.includes(', ') ? 'It decides for each person, so each needs enough checks. This page decides for the whole task.' : 'Several people can add their checks files to the same usage.')));
   }
 
   function showDecision(result) {
-    const ready = Boolean(result && (result.item.checked || result.item.critical));
+    const ready = Boolean(result && !(reads(result) && state.labels.length) && (result.item.checked || result.item.critical));
     $('decisionWait').hidden = ready;
+    $('decisionWait').textContent = reads(result) && state.labels.length ? 'Hidden while you read, so that you judge without knowing who is ahead. Choose “Stop and see the decision” in step 3.' : 'Read some answers first.';
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
     if (!ready) return;
     const { item } = result, words = InferStart.say(result, limits);
     $('decision').replaceChildren(make('div', { class: 'decision ' + words.tone },
       make('p', { class: 'decision-title' }, words.decision),
-      make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
+      make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
         .map(([name, value]) => make('div', {}, make('dt', {}, name), make('dd', {}, value))))));
     if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
@@ -179,7 +209,7 @@
     for (const input of inputs) { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); }
     let wrong;
     const done = await attempt('costProblem', () => {
-      try { costs(InferStart.typed(Object.fromEntries(inputs.map(input => [input.name, input.value])), local())); }
+      try { costs(InferStart.typed(respell(Object.fromEntries(inputs.map(input => [input.name, input.value]))), local())); }
       catch (error) { wrong = error.field; throw error; }
     });
     $('exampleNote').textContent = '';
@@ -210,13 +240,14 @@
     const { works: others, ...loaded } = InferStart.open(content);
     if ((works.size || state.pairs.length && !state.example) && !globalThis.confirm?.('Replace the work on this page? Cancel to save it first.')) throw Error('Save your work before replacing it');
     works = new Map(others.map(one => [place(one.item), one]));
-    state = loaded;
+    state = { ...empty(), ...loaded };
+    kept = state.labels;
     fill();
     $('exampleNote').textContent = state.example ? 'These answers are invented.' : '';
   });
   picked('answers', 'readProblem', content => {
     const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()));
-    Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false });
+    Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false, last: undefined, stopped: false });
   });
   $('tasks').addEventListener('change', event => attempt('readProblem', () => {
     remember();
@@ -228,11 +259,26 @@
     if (!choice || !shown) return;
     const flip = InferStart.swapped(shown);
     state.labels = [...state.labels, { id: shown.id, hash: InferJudge.answerHash(shown), choice: choice === 'same' ? 'same' : (choice === 'a') === flip ? 'candidate' : 'current', critical: $(flip ? 'seriousA' : 'seriousB').checked }];
+    Object.assign(state, { last: shown.id, stopped: false });
     render();
-    $(shown ? 'request' : 'decisionTitle').focus();
+    $(shown ? 'request' : 'stop').focus();
   });
-  $('undo').addEventListener('click', () => { state.labels = state.labels.slice(0, -1); render(); });
-  $('save').addEventListener('click', () => download('first-decision.json', InferStart.save(state, [...works.values()].filter(work => place(work.item) !== place(state.item))), 'application/json'));
+  // Only the last answer, and only before the decision was seen. A slip can be corrected, a result cannot.
+  $('undo').addEventListener('click', () => {
+    if (!state.last || state.stopped || state.labels.at(-1)?.id !== state.last) return;
+    Object.assign(state, { labels: state.labels.slice(0, -1), last: undefined });
+    render();
+  });
+  $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); $('decisionTitle').focus(); });
+  $('more').addEventListener('click', () => { state.stopped = false; render(); $('request').focus(); });
+  // Nothing is stored in the browser, so leaving with unsaved labels asks first.
+  let kept = state.labels;
+  addEventListener('beforeunload', event => { if (state.labels !== kept && state.labels.length && !state.example) event.preventDefault(); });
+  $('save').addEventListener('click', () => {
+    remember();
+    download('first-decision.json', InferStart.save(state, [...works.values()].filter(work => place(work.item) !== place(state.item))), 'application/json');
+    kept = state.labels;
+  });
   $('template').addEventListener('click', () => download('answers.csv', InferStart.template));
 
   // Invented answers. Thirty are read already, so that a visitor soon sees how a decision changes.
