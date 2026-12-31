@@ -31,7 +31,7 @@
       <a href="judge.html">Check the judge</a>
       <a href="setup.html">Set up the gateway</a>
     </nav>
-    <p class="side-foot">Your team's data stays on this server.</p>
+    <p class="side-foot">Your team's data is stored in the database of this server, not on this device. The server also stores when you were last here.</p>
   </header>
   <main class="work" id="main">
     <div class="account"><span id="who"></span><div class="row"><button class="button" type="button" id="addDevice">Add a device</button><button class="button" type="button" id="signOut">Sign out</button></div></div>
@@ -45,7 +45,7 @@
 
     <section id="importing" aria-labelledby="importTitle" hidden>
       <h2 class="heading" id="importTitle">Add usage</h2>
-      <p class="note">Import a usage CSV. Names of people become codes before they are saved. The same file can be imported again without counting twice.</p>
+      <p class="note">Import a usage CSV. The whole file goes to the server, with the names in it. The server saves codes in place of the names of people. Names of teams, tasks and models are saved as they are. The same file can be imported again without counting twice.</p>
       <label class="button">Import usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
     </section>
 
