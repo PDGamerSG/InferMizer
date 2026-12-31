@@ -273,6 +273,18 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     return copy;
   }
 
+  /**
+   * The last reset on or before today, and the day after which checks can approve again. After an automatic way back or a
+   * proven failure, a report must show that every check is newer. One new check would otherwise bring all old ones back.
+   */
+  function resetOf(item) {
+    const through = journal.resets.get(workload(item))?.findLast(day => day <= today());
+    // Logs from before this rule name only the reason. If the clock was ahead at the way back, only checks from today on count.
+    const last = item.ended ?? (/^(Automatic rollback|Below quality target|Answers got worse|Evidence already seen)/.test(item.reason) ? through : undefined);
+    if (!(last > today())) return { through, ended: last };
+    return { through, ended: through === today() ? through : new Date(now() - 86400000).toISOString().slice(0, 10) };
+  }
+
   function supply(input) {
     const { task, current, candidate, cost, candidateCost, checked, passed, critical, compared: tried = 1 } = input;
     const numbers = [cost, candidateCost, checked, passed, critical];
@@ -298,13 +310,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     let item = recordFor(input);
     const batch = { checked, passed, cost, candidateCost, critical, digest, version, newest, hold, at: newest ? Date.parse(newest) : now() };
     let refusal = expired({ ...batch, candidate });
-    // A reset seen while the clock was ahead cannot set a limit in the future.
-    const through = journal.resets.get(workload(item))?.findLast(day => day <= today());
-    // After an automatic way back or a proven failure, a report must show that every check is newer. One new check would
-    // otherwise bring all old ones back. Bad news counts in any case. Logs from before this rule name only the reason. If
-    // the clock was ahead at the way back, only checks from today on count.
-    const last = item.ended ?? (/^Automatic rollback/.test(item.reason) ? through : undefined);
-    const ended = last > today() && through !== today() ? new Date(now() - 86400000).toISOString().slice(0, 10) : last > today() ? through : last;
+    const { through, ended } = resetOf(item);
     const good = checked >= policy.minimum && engine.sequence(passed, checked).low >= policy.threshold;
     const after = newest && newest <= through ? through : ended && good && !(oldest > ended) ? ended : undefined;
     if (after) refusal = 'Checks predate the last reset. Send only checks from after ' + after + ', with the date of the oldest one';
@@ -429,7 +435,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const live = windowOf(route.id);
     const entry = event('roll back', route, { by, reason, from: route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
-    if (by === 'operator') commit(entry, true);
+    // A slow answer says nothing about whether it is right, so the checks stay. Only a person starts the switch again.
+    if (by === 'operator' || /^Slow responses/.test(reason)) commit(entry, true);
     else retire(route, reason, false, 'roll back', entry);
     ended(entry);
     return entry;

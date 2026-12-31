@@ -18,6 +18,8 @@ for (const [name, change, action, share] of [
   ['do not blame the candidate for a shared outage', { candidate:{ requests:100, errors:30 }, current:{ requests:900, errors:300 } }, 'advance', 0.25],
   ['ignore the current error rate on little traffic', { candidate:{ requests:100, errors:30 }, current:{ requests:3, errors:3 } }, 'roll back', 0],
   ['roll back slow responses', { candidate:{ ...good, p95:1600 } }, 'roll back', 0],
+  ['go on when nobody can notice the difference', { candidate:{ ...good, p95:6 }, current:{ requests:900, errors:9, p95:2 } }, 'advance', 0.25],
+  ['roll back when a fast model becomes slow', { candidate:{ ...good, p95:260 }, current:{ requests:900, errors:9, p95:50 } }, 'roll back', 0],
   ['roll back after a critical failure', { verdict:'Critical failure' }, 'roll back', 0],
   ['roll back when quality fails', { verdict:'Below quality target' }, 'roll back', 0],
   ['hold without enough checks', { verdict:'More samples needed' }, 'hold', 0.1],

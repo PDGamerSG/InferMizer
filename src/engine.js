@@ -131,15 +131,24 @@ const InferEngine = (() => {
 
   // Recent failures. Test every group of newest whole days. Adding a failure can never
   // push a bad day out of all the groups that included it.
-  function recent(days, threshold) {
-    if (!days) return;
-    const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date)), groups = [];
+  // The groups do not depend on the goal, and one view asks for twenty goals.
+  const grouped = new WeakMap();
+  function newest(days) {
+    const known = grouped.get(days);
+    if (known?.size === days.length) return known.groups;
+    const sorted = [...days].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0), groups = [];
     let checked = 0, bad = 0;
     for (const [i, day] of sorted.entries()) {
       checked += day.checked;
       bad += day.checked - day.passed;
       if (sorted[i + 1]?.date !== day.date) groups.push({ from: day.date, checked, bad });
     }
+    grouped.set(days, { size: days.length, groups });
+    return groups;
+  }
+  function recent(days, threshold) {
+    if (!days) return;
+    const groups = newest(days);
     // `more` good answers in a row join every group. A group below 100 counts only if it proves a rate
     // under the goal, such as 30 failures in a row. One more failure can only add to each group.
     const allowed = size => Math.floor((1 - threshold) * size + 1e-9);
@@ -155,7 +164,12 @@ const InferEngine = (() => {
 
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
   // but must recalculate the allowance for later candidates at each target.
+  /** A `veto` comes with a checks file. It knows more than the checks, so it can turn a yes into a no and nothing else. */
   function decide(row, limits = policy) {
+    const answer = weigh(row, limits);
+    return row.veto && answer.status === 'Recommend' ? { ...answer, status: row.veto.status, reason: 'veto', savings: 0 } : answer;
+  }
+  function weigh(row, limits) {
     if (row.views) {
       const answers = row.views.map(view => {
         const input = { ...view, ending: row.ending, unmatched: row.unmatched, otherCritical: row.otherCritical, critical: Math.max(view.critical, row.critical) };
@@ -259,6 +273,24 @@ const InferEngine = (() => {
     if (row.overlap) return result('Check overlapping totals', 'overlap');
     if (row.totalsOnly) return result('Totals only', 'totals');
     return result('Recommend', 'ready');
+  }
+
+  /**
+   * Does a yes from before a switch still hold? `item` is a decided row, `version` the one that got the yes, and `newest`
+   * the newest answers since the switch as { checked, bad }.
+   * back: the quality speaks against it. version: the answers now come from another one. cost: it saves nothing, perhaps
+   * because of a typing error, so nobody should remember it. closer: the newest answers are
+   * under the goal, which can be chance. less: they are not, but all checks together no longer prove the goal.
+   */
+  function afterSwitch(item, version, newest, { threshold } = policy) {
+    if (item.critical || item.status === 'Critical failure') return 'back';
+    // Answers of an unknown version count as failed beside known ones. So look at the version before the failures.
+    if ((item.version ?? null) !== (version ?? null)) return 'version';
+    if (item.hold || ['Below quality target', 'Recent failures', 'Totals disagree', 'Model ending']
+      .includes(item.status) || item.checked && item.high < threshold) return 'back';
+    if (item.status === 'No savings') return 'cost';
+    if (newest?.checked && newest.bad > (1 - threshold) * newest.checked + 1e-9) return 'closer';
+    return item.status === 'Recommend' ? 'holds' : 'less';
   }
 
   const verdict = (row, limits) => decide(row, limits).status;
@@ -471,6 +503,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { recentFailures: recent, fold, names, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, afterSwitch, fold, names, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

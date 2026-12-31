@@ -17,6 +17,8 @@ InferMizer uses checked answers to decide whether a cheaper model can take over 
 - Recheck permission before routing traffic and after a restart. Require current evidence for these models or an explicit override with a reason for this switch alone. Only `clear` with a reason removes a critical block. [gateway/README.md, test/gateway-rules.test.js]
 - Save permissions before using them. If the log cannot be written, stop candidate traffic and copies. Apply blocks and rollbacks at once and report unsaved changes. [gateway/README.md, test/sixth-review.test.js]
 
+- Read [the kinds of faults that came back](docs/fault-kinds.md) before you change how answers are counted. Each kind has a random test. [test/fault-kinds.test.js]
+
 ## Where to work
 
 - Root HTML files are the public pages. Start with `start.html` for one task or `app.html` for the workspace. [README.md, DESIGN.md]

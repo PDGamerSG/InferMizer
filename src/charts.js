@@ -64,7 +64,7 @@ const InferCharts = (() => {
     const { threshold, minimum } = policy().check(limits), target = percent(threshold) + ' target';
     const { passed, checked, critical, penalty } = item;
     if (critical) return { kind: 'critical', total: null,
-      caption: plural(critical, 'critical failure') + ' in ' + plural(checked, 'check') + (critical === 1 ? ' blocks' : ' block') + ' this workload at any target, whatever the pass rate.' };
+      caption: plural(critical, 'serious mistake') + ' in ' + plural(checked, 'check') + (critical === 1 ? ' blocks' : ' block') + ' this workload at any target, whatever the pass rate.' };
     if (!checked) {
       const best = policy().checksNeeded({ passed: 1, checked: 1, penalty }, limits);
       return { kind: 'empty', total: null, caption: 'No answers have been checked yet'
@@ -206,7 +206,7 @@ const InferCharts = (() => {
     const at = value => clamp((value - 0.5) / 0.5 * 100, 0, 100) + '%', { rate, bound } = proof, critical = proof.status === 'Critical failure';
     const across = (name, x1, x2, y1 = 16, y2 = y1) => make('line', { class: name, x1, x2, y1, y2 });
     const label = rate === null ? 'No checks yet, target ' + percent(limits.threshold)
-      : percent(rate, 1) + ' passed, at least ' + percent(bound, 1) + ' supported, target ' + percent(limits.threshold) + (critical ? ', critical failure found' : '');
+      : percent(rate, 1) + ' passed, at least ' + percent(bound, 1) + ' supported, target ' + percent(limits.threshold) + (critical ? ', serious mistake found' : '');
     const target = [across('track-gap', at(limits.threshold), at(limits.threshold), 3, 29), across('track-target', at(limits.threshold), at(limits.threshold), 3, 29)];
     const node = make('svg', { class: 'track tone-' + slug(proof.stage), role: 'img', 'aria-label': label }, make('title', {}, label));
     if (rate === null) {

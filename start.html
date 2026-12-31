@@ -53,7 +53,7 @@
           <div class="field third"><label for="requests">Requests in a month</label><input id="requests" name="requests" inputmode="numeric" autocomplete="off"></div>
           <div class="field third"><label for="cost">Their cost today (USD)</label><input id="cost" name="cost" inputmode="decimal" autocomplete="off"></div>
           <div class="field third"><label for="candidateCost">Cost with the smaller model (USD)</label><input id="candidateCost" name="candidateCost" inputmode="decimal" autocomplete="off"></div>
-          <p class="hint wide">The usage page of your vendor shows requests and cost for each model. Estimate what you do not know, for example from the price list. These numbers decide only about the money. The answers decide about the quality.</p>
+          <p class="hint wide">The usage page of your provider shows requests and cost for each model. Estimate what you do not know, for example from the price list. These numbers decide only about the money. The answers decide about the quality.</p>
           <div class="wide files"><button class="button" type="submit">Use these numbers</button>
             <label class="button plain">Or open a usage CSV<input type="file" id="usage" accept=".csv,text/csv"></label></div>
         </form>
@@ -98,8 +98,12 @@
           <p class="note small">You do not see which model wrote which answer. “Better” means that you would send one and correct the other. A serious mistake could cause harm if someone used the answer, such as a wrong amount or a wrong person. Mark it on either side. Only a mistake of the smaller model stops a switch.</p>
         </div>
         <p id="finished" hidden></p>
-        <div class="files"><button class="button" type="button" id="stop" hidden>Stop and see the decision</button><button class="button" type="button" id="more" hidden>Read on</button><p id="soFar"></p></div>
+        <div class="files"><button class="button" type="button" id="stop" hidden>Stop and see the decision</button><button class="button" type="button" id="more" hidden>Read on</button><p id="soFar" role="status"></p></div>
         <p class="note" id="copies" role="status" hidden></p>
+        <div class="part" id="version" hidden>
+          <p id="versionText" role="status"></p>
+          <div class="files"><button class="button" type="button" id="sameVersion">Yes, the same version</button><button class="button" type="button" id="otherVersion">No, or I do not know</button></div>
+        </div>
         <p class="note" id="kept" role="status" hidden></p>
         <div class="files" id="readFiles" hidden><button class="button plain" type="button" id="undo">Undo last</button><button class="button plain" type="button" id="save">Save my work</button>
           <p class="note small">This page forgets everything when you close it. To go on later, save your work in one file. The file holds the requests and answers, so keep it private.</p></div>
@@ -112,6 +116,20 @@
         <p class="note" id="decisionWait">Read some answers first.</p>
         <div id="decision" class="part" aria-live="polite"></div>
         <div id="next" class="part" hidden></div>
+        <form id="switch" class="part" novalidate hidden>
+          <div class="field day"><label for="switched">Day of the switch</label><input type="date" id="switched"></div>
+          <div class="files"><button class="button" type="submit" id="switchButton">Start the weekly check</button></div>
+          <p class="problem" id="switchProblem" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel" id="watch" aria-labelledby="watchTitle" hidden>
+      <div class="panel-head"><h2 class="heading" id="watchTitle" tabindex="-1">5. After the switch</h2><span class="note" id="watchDone"></span></div>
+      <div class="panel-body part">
+        <div id="watchText" aria-live="polite"></div>
+        <div class="files"><button class="button" type="button" id="returned" hidden>The requests are back on the larger model</button><button class="button plain" type="button" id="redate" hidden>Change the day of the switch</button></div>
+        <p class="note">Each week, take new requests at random, get both answers, and open them in step 3 as a new table. Save your work each time. With the gateway, open the file pairs.jsonl from its data folder. It holds both answers if you turned on “Store prompts and answers for review”.</p>
       </div>
     </section>
   </main>
@@ -128,6 +146,8 @@
   <script src="src/judge.js"></script>
   <script src="src/judge-sample.js"></script>
   <script src="src/ui.js"></script>
+  <script src="src/decision-page.js"></script>
+  <script src="src/watch.js"></script>
   <script src="src/start.js"></script>
   <script src="src/start-ui.js"></script>
 </body>

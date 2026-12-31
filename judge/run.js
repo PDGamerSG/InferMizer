@@ -149,7 +149,12 @@ function evidence(decisions) {
       total.checked = item.checkDays.reduce((sum, day) => sum + day.checked, 0);
       total.passed = item.checkDays.reduce((sum, day) => sum + day.passed, 0);
     }
-    if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status.slice(0, 200);
+    // The gateway cannot see that a price is missing, so every no of the checks goes along as a hold. If no price is known at
+    // all, the totals alone would only say that the switch saves nothing. The gateway can learn prices later, so a fall that
+    // the totals do not show must stay visible too.
+    const priced = row => engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }).status;
+    const hidden = item.status === 'Cost unknown' && priced(item) !== 'Recommend' ? priced(item) : undefined;
+    if (item.status !== 'Recommend' && (engine.decide(total).status === 'Recommend' || hidden && priced(total) === 'Recommend')) total.hold = (hidden ?? item.status).slice(0, 200);
     if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
     return total;
   });
@@ -173,6 +178,12 @@ const answers = /^(On hold|Judge not checked|Recent failures|Model ending|Cost u
 // After an automatic way back only newer checks count. `newer(item, day)` gives the same result from checks after that day.
 async function sendEvidence(url, token, items, transport = fetch, newer) {
   const errors = [], queue = items.map(item => ({ item }));
+  // The same result from newer checks. Candidates that were tested before still count, also when their checks are older.
+  const renew = (item, day) => {
+    const fresh = newer(item, day), compared = Math.max(item.compared ?? 1, fresh?.compared ?? 1);
+    console.log('Gateway, ' + item.task + ': only checks from after ' + day + ' count, because the switch was taken back. ' + (fresh ? 'Sending those' : 'There are none yet'));
+    return fresh && { ...fresh, ...(compared > 1 && { compared }) };
+  };
   for (const { item, again } of queue) {
     const name = item.task + ' (' + item.current + ' to ' + item.candidate + ')';
     try {
@@ -184,8 +195,7 @@ async function sendEvidence(url, token, items, transport = fetch, newer) {
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
       } else if (reply.after && !again && newer) {
-        const fresh = newer(item, reply.after);
-        console.log('Gateway, ' + item.task + ': only checks from after ' + reply.after + ' count, because the switch was taken back. ' + (fresh ? 'Sending those' : 'There are none yet'));
+        const fresh = renew(item, reply.after);
         if (fresh) queue.push({ item: fresh, again: true });
       } else if (reply.saved === false) errors.push('The gateway could not save the result for ' + name + '. Free its disk and send it again');
       else console.log('Gateway, ' + item.task + ': ' + reply.status + (reply.status === 'On hold' && item.hold ? '. ' + item.hold : ''));

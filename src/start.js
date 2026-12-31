@@ -119,6 +119,7 @@ const InferStart = (() => {
       if (!item.people.includes(person)) fail('"' + person.slice(0, 80) + '" does not do this task in your usage file. It names ' + people(item));
       const when = cell.date || date;
       if (!/^\d{4}-\d\d-\d\d$/.test(when) || !Number.isFinite(Date.parse(when)) || new Date(when).toISOString().slice(0, 10) !== when) fail('write the date as 2026-12-31');
+      if (when > date) fail('the date ' + when + ' is in the future');
       const pair = { date: when, employee: person, team: item.rows.find(row => row.employee === person).team, task: item.task, currentModel: item.current, candidateModel: item.candidate,
         messages: [{ role: 'user', content: cell.request }], current: { text: cell.current, costMicros: cost.current }, candidate: { text: cell.candidate, costMicros: cost.candidate, ...(!cell.candidate && { error: 'Empty answer' }) } };
       // The same line in two exports is one answer. The same line twice in one file is two.
@@ -132,7 +133,7 @@ const InferStart = (() => {
    * Pairs of a newer table. What a person read stays, also when the new table no longer has it. Otherwise somebody
    * could replace the bad answers and turn a no into a yes. New answers come after the old ones in the reading order.
    */
-  function renew(old, labels, next) {
+  function renew(old, labels, next, opened) {
     const known = new Map(old.map(pair => [pair.id, pair])), here = new Set(next.map(pair => pair.id)), read = new Set(judge.matchingLabels(old, labels).map(label => label.id));
     for (const pair of next) {
       const prior = known.get(pair.id);
@@ -149,12 +150,13 @@ const InferStart = (() => {
     // Keeping only the equal ones would add good answers and drop the hard ones.
     const { taken, next: shown } = progress(old, labels), reached = new Set([...taken, shown]);
     const kept = old.filter(pair => !here.has(pair.id) && (reached.has(pair) || read.has(pair.id) || pair.candidate.version || pair.tested || pair.compared)), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
-    return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
+    return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch, ...(opened && { opened }) })], kept: kept.length };
   }
 
+  const day = text => typeof text === 'string' && /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(Date.parse(text));
   // One file holds the whole state, so that a person can go on another day.
-  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false }) {
-    return { csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched, assumed }) {
+    return { csv, earlier, switched, assumed, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
   }
   function save(state, others = []) {
     // Many tasks can come from one usage file. It is stored once.
@@ -181,6 +183,7 @@ const InferStart = (() => {
     const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(ungraded) : [];
     if (!pairs.every(pair => same(pair, item))) throw Error('The saved answers belong to another task');
     if (pairs.some(pair => pair.batch !== undefined && (!Number.isSafeInteger(pair.batch) || pair.batch < 1))) throw Error('Invalid reading order');
+    if (pairs.some(pair => pair.opened !== undefined && !day(pair.opened))) throw Error('Invalid day of a table');
     const labels = judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels)));
     if (labels.length !== state.labels.length || state.labels.some(one => typeof one.critical !== 'boolean' || !one.hash)) throw Error('A saved label does not match its answer');
     const read = new Set(labels.map(one => one.id));
@@ -188,14 +191,20 @@ const InferStart = (() => {
       if (!read.delete(pair.id) && !settled(pair)) break;
     }
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
+    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.read === undefined || Number.isSafeInteger(state.switched.read) && state.switched.read >= 0) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string'))) throw Error('The saved switch is not complete');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
-    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example };
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched, assumed: typeof state.assumed === 'string' || state.assumed === false ? state.assumed : undefined };
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
   const order = pairs => pairs.map(pair => ({ pair, hash: judge.answerHash(pair) }))
     .sort((a, b) => (a.pair.batch ?? 1) - (b.pair.batch ?? 1) || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : a.pair.id < b.pair.id ? -1 : 1))
     .map(one => one.pair);
+  /** The one version that some answers have while others have none, if there is such a one. */
+  function mixedVersion(pairs) {
+    const versions = new Set(pairs.map(pair => pair.candidate.version || undefined));
+    return versions.size === 2 && versions.has(undefined) ? [...versions].find(Boolean) : undefined;
+  }
   /** How many different questions a table asks. Rows that differ only in numbers, spaces or capitals ask the same one. */
   const questions = pairs => new Set(pairs.map(pair => pair.messages?.length ? compare.family(pair.messages) : pair.id)).size;
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
@@ -216,22 +225,22 @@ const InferStart = (() => {
   /** Only the fixed order can add passes. A known failure counts even beyond a gap. */
   function progress(pairs, labels, prepared) {
     const read = new Map(matching(pairs, labels, prepared).map(label => [label.id, label])), taken = [];
-    let next, left = 0, count = 0;
+    let next, left = 0, count = 0, broken = 0;
     for (const { pair, outcome } of (prepared ?? prepare(pairs)).list) {
       const label = read.get(pair.id);
       if (label) {
         if (!next || label.critical || label.choice === 'current') { taken.push(pair); count++; }
       } else {
         if (outcome === 'unscored') { next ??= pair; left++; }
-        else if (!next || outcome === 'fail') taken.push(pair);
+        else if (!next || outcome === 'fail') { taken.push(pair); if (outcome === 'fail') broken++; }
       }
     }
-    return { taken, next, read: count, settled: taken.length - count, left };
+    return { taken, next, read: count, settled: taken.length - count, broken, left };
   }
 
   // Trials belong to the task, even when another person tried a model or the
   // gateway put its comparison list on a pair we have not reached yet.
-  function trials(rows, item, pairs, earlier) {
+  function trials(rows, item, pairs, earlier, assumed) {
     const tested = new Map();
     let planned = 1, first = pairs[0].date;
     function add(candidate, version, since) {
@@ -240,7 +249,7 @@ const InferStart = (() => {
     }
     for (const pair of pairs) {
       if (pair.date < first) first = pair.date;
-      add(item.candidate, pair.candidate.version || undefined, pair.date);
+      add(item.candidate, pair.candidate.version || assumed, pair.date);
       planned = Math.max(planned, pair.compared ?? 1);
       for (const one of pair.tested ?? []) add(one.candidate, one.version, one.since);
     }
@@ -285,29 +294,48 @@ const InferStart = (() => {
   // A click changes one check. Reuse the others until a new table is opened.
   // Always rebuild the task decision from all the checks, including repeats.
   function records(taken, labels, planned, prepared) {
-    if (!prepared) return checks.parse(judge.checksFile(taken, labels, { planned }));
+    if (!prepared) return checks.parse(judge.checksFile(taken, labels, { planned, bare: true }));
     const byId = new Map(labels.map(label => [label.id, label]));
     return taken.flatMap((pair, index) => {
       const label = byId.get(pair.id), cached = prepared.records.get(pair);
       if (cached && cached.label === label) return cached.lines;
-      const lines = checks.parse(judge.checksFile([pair], label ? [label] : [], { planned }));
+      const lines = checks.parse(judge.checksFile([pair], label ? [label] : [], { planned, bare: true }));
       if (index) prepared.records.set(pair, { label, lines });
       return lines;
     });
   }
 
+  /** What each counted answer was, once. A warning of the gateway and a rejection are one bad answer. */
+  const tally = (taken, given, late, assumed) => taken.map(pair => {
+    const label = given.get(pair.id), serious = Boolean(pair.review?.critical || label?.critical);
+    const kind = serious || label?.choice === 'current' ? 'rejected' : label ? 'good' : compare.decide(pair).outcome === 'fail' ? 'failed' : 'equal';
+    return { date: pair.date, batch: pair.batch ?? 1, version: pair.candidate.version || assumed, ...(late.has(pair.id) && { late: true }), kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
+  });
+
+  // Answers opened after a switch are news, also with an old date beside them. Without this, an old date would hide them
+  // behind the good answers from before.
+  const dated = new WeakMap();
+  function fresh(pair, switched, late) {
+    if (!switched || (pair.batch ?? 1) <= switched.batch && !late.has(pair.id) || pair.date >= switched.date) return pair;
+    if (!dated.has(pair)) dated.set(pair, { ...pair, date: pair.opened > switched.date ? pair.opened : switched.date });
+    return dated.get(pair);
+  }
+
   /** Decide once for all people, with the same single checks as the judge. */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared) {
-    const { taken, next, ...counts } = progress(pairs, labels, prepared);
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed, switched) {
+    const { taken: found, next, ...counts } = progress(pairs, labels, prepared), late = new Set(switched?.read === undefined ? [] : labels.slice(switched.read).map(label => label.id)), taken = found.map(pair => fresh(pair, switched, late));
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
     if (warnings.size) labels = labels.map(label => warnings.has(label.id) ? { ...label, critical: true } : label);
+    const given = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
     let data, input = { checked: 0, passed: 0, critical: 0 };
     if (taken.length) {
-      const { tested, planned } = trials(rows, item, pairs, earlier);
+      const { tested, planned } = trials(rows, item, pairs, earlier, assumed);
       taken[0] = { ...taken[0], tested };
       data = records(taken, labels, planned, prepared);
+      // A person said that the answers without a version came from this one.
+      if (assumed) data = checks.assume(data, assumed);
       [input] = checks.inputs(data, limits);
     }
     const { critical, dailyTotals } = vetoes(item, pairs, input, limits);
@@ -319,7 +347,13 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
-    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, shortest: simple ? engine.fewest(result, limits) : null };
+    // The file says what this page says, with a no from the usage file and with answers that must still be read.
+    const file = (words = say({ item: result, ...counts }, limits)) => data && checks.file(data, [
+      ...(words.tone === 'go' ? [] : [{ status: result.status === 'Recommend' ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
+      ...(dailyTotals ? [{ status: 'Totals disagree', veto: true, reason: 'The usage file and the single checks disagree.' }] : []),
+      ...(critical ? [{ status: 'Critical failure', veto: true, reason: 'The usage file records ' + critical + ' serious mistake' + (critical === 1 ? '' : 's') + ' for this task.' }] : [])
+    ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })));
+    return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;
@@ -340,7 +374,7 @@ const InferStart = (() => {
   const wanted = `Can a smaller AI model do one of our tasks? Please send me:
 
 1. The task, the model we use for it, and a smaller model to test.
-2. How many requests this task had last month, and what they cost. The usage page of our vendor shows both for each model. If several tasks share a model, estimate the part of this task.
+2. How many requests this task had last month, and what they cost. The usage page of our provider shows both for each model. If several tasks share a model, estimate the part of this task.
 3. What the same requests would cost with the smaller model. Multiply the tokens on the invoice by its price list.
 4. A table with at least 60 real requests, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
 
@@ -370,7 +404,7 @@ Remove names, bank details and other private data first, and ask before you give
     const bad = rejected(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
     const quote = value => value.split('\n').map(line => '> ' + safe(line)).join('\n'), dates = pairs.map(pair => pair.date).sort();
     return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
-      '- What would change it: ' + safe(text.changes), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
+      ...(text.changes ? ['- What would change it: ' + safe(text.changes)] : []), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
       '- Somebody typed these costs or took them from a usage file. The saving is only as right as they are.', '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal, or one was missing: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
       ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They stay in the reading list.'] : []),
       ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate + (one.version ? ' (' + one.version + ')' : ''))).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
@@ -380,6 +414,19 @@ Remove names, bank details and other private data first, and ask before you give
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
   }
 
-  return { say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, fold, prepare, swapped, progress, decide, limit };
+  /** For a switch in the provider's settings or in the own code. This page cannot see such a switch. */
+  const checklist = ({ current, candidate, task }) => [
+    'Before you start, write down three names: who may order the way back, who does it, and where people report a bad answer.',
+    'Find the place where the model name for “' + task + '” is set. Your provider may use longer names than ' + current + ' and ' + candidate + '. Note the old name, and how long a change takes to work.',
+    'Make sure that both models get the same instruction and the same settings, such as the length limit. If a call to ' + candidate + ' fails, the request must go to ' + current + '.',
+    'In a copy of your system, away from real requests, send every tenth request to ' + candidate + '. A developer can do that with one line of code. If that is not possible, plan to move one team or one day a week. Keep a note of which model gave each answer.',
+    'Try the way back in the same copy: undo the share, and check that ' + current + ' answers every request again.',
+    'Now start the share for real requests, and read the first answers of ' + candidate + ' on the same day.',
+    'Write the date and the share where the next person will look for them. Enter the date below, so that the weekly check can count from it.',
+    'Each week, take 25 requests of this task at random, from all of them and not only from the share that moved. Ask the model that did not answer each one, so that you have both answers. Use the empty table of step 3. Its columns are request, current_answer, smaller_answer and date.',
+    'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
+    'Go to half and then to all requests only after a full week in which step 5 did not say “Look closer” or “Go back”. It says so when too many new answers are bad.'];
+
+  return { checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

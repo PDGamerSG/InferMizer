@@ -392,3 +392,20 @@ test('15b. an older log is refused before anything is written', async t => {
   g.config.dataDir = g.file('new');
   await g.open();
 });
+
+test('15c. no cost line is written before an older log is refused', async t => {
+  const g = await start(t), log = g.file('rollouts.jsonl');
+  await g.promote({ evidence: report(100) });
+  await g.many(3);
+  await g.evidence(report(100, 100, { task: 'Other' }));
+  let old;
+  await assert.rejects(g.restart(() => {
+    old = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => JSON.stringify(JSON.parse(line), (key, value) => key === 'task' && value === 'Other' ? 't' : value)).join('\n') + '\n';
+    assert.match(old, /"action":"cost"/);
+    fs.writeFileSync(log, old);
+    fs.rmSync(g.file('costs.json'));
+  }), /“T” and “t”/);
+  assert.equal(fs.readFileSync(log, 'utf8'), old);
+  g.config.dataDir = g.file('new');
+  await g.open();
+});

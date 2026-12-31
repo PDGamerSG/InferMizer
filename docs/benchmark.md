@@ -485,3 +485,58 @@ The rule in use has no end: a team can always add checks. A stronger table is po
 - Choosing which answers to check helps little here. The answers that a judge likes are the ones that can hide a mistake. See [Optimal labelling designs](https://arxiv.org/abs/2611.29416) for a case where it helps more: finding small changes between two versions.
 
 **What a small team can do:** take the task with the most requests, let several people read, and start with a model that you expect to be very good. A lower goal needs far fewer checks: for "8 of 10 good" a fixed end at 40 allows a yes after 16 checks without a bad answer. That is another promise, and InferMizer does not use it by itself.
+
+## How many answers to read after a switch
+
+31 December 2026. `node evaluation/weekly.js`, 1,000 runs for each number.
+
+A model with 100 good checks behind it takes over a task. Then somebody reads a few new answers each week, taken at random. The alarm is the [hold rule](#what-the-hold-costs) that the workspace already uses: the newest 100 answers or more hold more than 10% bad ones, or a smaller group proves a rate under the goal.
+
+| Read each week | Falls from 95% to 85%, noticed in 4 weeks | Falls to 70%, noticed in 4 weeks | False alarm in half a year, model right 95% | The same, right 98% |
+|---|---|---|---|---|
+| 5 | 6% | 32% | 4% | 0% |
+| 10 | 14% | 75% | 7% | 0% |
+| 15 | 25% | 95% | 14% | 0% |
+| 20 | 36% | 99% | 14% | 0% |
+| **25** | **91%** | **100%** | **16%** | **0%** |
+| 30 | 93% | 100% | 11% | 0% |
+| 50 | 99% | 100% | 20% | 0% |
+
+- **Read 25 a week.** The jump between 20 and 25 has a simple reason: four weeks then hold 100 new answers. With fewer, good answers from before the switch still count in the group and hide the fall.
+- A large fall shows early even with ten a week.
+- A model that is right 95% of the time gives a false alarm in about one of six half years. Going back costs money, not quality.
+- What the page says after a switch is in the next tables.
+- A running sum (CUSUM) notices a fall with fewer answers: with 15 a week in 76% of runs, but it also needs one more number to set, and its false alarms are not fewer. We kept the rule that people already see.
+- An outside guide gives a similar amount: [at least 100 fresh cases every two to four weeks](https://hamelhusain.substack.com/p/evals-faq) (July 2025).
+
+**Not covered:** a slow fall over months, answers that are not taken at random, and a reader who gets used to bad answers. To compare, somebody must still ask the larger model the same 25 requests.
+
+### What the page says after a yes
+
+The same command, 4,000 runs for each line. A model gets its yes at the first rate. Then somebody reads 25 answers a week for four weeks at the second rate. The numbers are the shares of runs that saw the message at least once.
+
+| Rate before and after | Holds, less certain | Look closer | Go back | "Look closer" not later than "Go back" |
+|---|---|---|---|---|
+| 95%, no change | 53% | 20% | 1% | 100% |
+| 97%, no change | 26% | 5% | 0% | 100% |
+| 98%, no change | 14% | 1% | 0% | |
+| 99%, no change | 4% | 0% | 0% | |
+| 95% to 88% | 53% | 91% | 67% | 100% |
+| 95% to 85% | 31% | 99% | 91% | 100% |
+| 95% to 70% | 1% | 100% | 100% | 100% |
+
+Over 26 weeks, 2,000 runs for each line, the messages come more often:
+
+| Rate, no change | Holds, less certain | Look closer | Go back |
+|---|---|---|---|
+| 95% | 55% | 60% | 17% |
+| 97% | 26% | 12% | 0% |
+| 98% | 12% | 2% | 0% |
+| 99% | 2% | 0% | 0% |
+
+So a model that is right in 95% of answers will probably cause one "look closer" within half a year, and in about one of six cases a "go back", without having changed. A model close to the goal costs attention.
+
+- **Look closer:** more than 10% of the answers are bad in the newest table, the two newest and so on, once they have 50 answers together, or in all since the switch. The worst group counts, so one more bad answer never gives a milder message. A simulation with 3,000 random sequences of tables checks this. Copies of a question do not count as good answers. The page says how many good answers in a row end the message.
+- **Costs too much:** the smaller model costs as much as today's model or more. The page then says to go back or to correct the costs.
+- **Holds, less certain:** the newest answers are above the goal, but all checks together prove it less clearly than at the yes. This is one quiet line, because it is common for a model that passes only just.
+- One table alone (25 answers) would have said "look closer" in 15% of runs for a model that is right 97% of the time. All answers since the switch would have missed one in five falls to 88%.

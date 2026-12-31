@@ -91,7 +91,7 @@ test('a new table keeps the rejected answers, and a new name starts a second try
   for (let i = 0; i < 45; i++) choose('same');
   assert.doesNotMatch(get('decision').text, /Switch/, 'the second try needs more');
   const button = name => { const find = item => item?.children?.reduce((found, child) => found ?? (child?.text === name ? child : find(child)), undefined); return find(get('next')); };
-  button('Download the report').events.click();
+  button('Download the full report').events.click();
   assert.match(saved.at(-1), /Tried before for this task: Small\./);
   await enter(values);
   assert.match(get('decision').text, /serious mistake/, 'the first try is still there');
@@ -102,7 +102,7 @@ test('the report names the rejected answers and cannot be broken by their text',
   await enter(values);
   await open('answers', 'request,current_answer,smaller_answer\n"# Hi <b>you</b>","Yes","No | *never*"');
   choose(get('a').textContent.startsWith('No') ? 'b' : 'a');
-  const find = item => item?.children?.reduce((found, child) => found ?? (child?.text === 'Download the report' ? child : find(child)), undefined);
+  const find = item => item?.children?.reduce((found, child) => found ?? (child?.text === 'Download the full report' ? child : find(child)), undefined);
   find(get('next')).events.click();
   assert.match(saved.at(-1), /Rejected answers of Small \(1\)/);
   assert.match(saved.at(-1), /> \\# Hi &lt;b&gt;you&lt;\/b&gt;/);

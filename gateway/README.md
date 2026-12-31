@@ -16,9 +16,9 @@ The demo uses invented models on this computer and takes a few seconds. It shows
 
 ## Run it
 
-1. Copy [example.json](example.json) to `local-data/gateway.json`. Replace the providers, model IDs and prices. Prices are USD per million tokens.
+1. Copy [example.json](example.json) to `local-data/gateway.json`. Replace the providers, model IDs and prices. The names under `models` are your own. If you come from First decision, use the names that you typed there, and put the provider's name in `model`. Prices are USD per million tokens.
 2. Set each provider key in the environment variable named by `keyEnv`. A provider without `keyEnv` is called without a key.
-3. Set `INFERMIZER_GATEWAY_TOKEN` for applications and a different `INFERMIZER_ADMIN_TOKEN` for whoever controls routing. Each needs 32 to 256 URL-safe characters.
+3. Set `INFERMIZER_GATEWAY_TOKEN` for applications and a different `INFERMIZER_ADMIN_TOKEN` for whoever controls routing. Each needs 32 to 256 URL-safe characters. This command makes one: `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`.
 4. Start it:
 
 ```sh
@@ -52,7 +52,7 @@ Requests without labels stay on the current model. So do requests with copies tu
 | `shadow.retentionDays` | 0 | Delete stored pairs after this many days. 0 keeps them. |
 | `rollout.steps` | 10, 25, 50, 100% | Shares of a gradual switch |
 | `rollout.requests`, `rollout.stepSeconds` | 50, 60 | Least traffic and time for each step |
-| `rollout.errorRate`, `rollout.latencyRatio` | 0.05, 1.5 | Limits for the smaller model. A ratio of 0 turns the time limit off. |
+| `rollout.errorRate`, `rollout.latencyRatio` | 0.05, 1.5 | Limits for the smaller model. The time limit compares the time in which 95% of answers arrive. A difference of 200 milliseconds or less never ends a switch. A ratio of 0 turns the time limit off. |
 | `rollout.split` | sticky | `sticky` keeps each person on one model. `random` decides per request. |
 | `rollout.recheck` | 0.02 | Share of requests that also go to the old model after a complete switch, to notice worse answers |
 | `policy.minimum`, `policy.threshold` | 40, 0.9 | Evidence needed for a promotion |
@@ -110,6 +110,16 @@ node gateway/ctl.js rollback --task "Ticket routing" --current large
 ```
 
 `status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. A call of the smaller model that breaks off or times out may still be charged, so it counts as one more average call. A refused call is free. The cost of copies is shown separately. Use `--help` for the other commands.
+
+### Read answers each week
+
+The gateway notices failed calls, slow answers and broken formats. It cannot see that a free text got worse. A person must read some answers.
+
+1. Set `shadow.storeAnswers` to `true` before you start. Without it, no text is kept.
+2. During the steps, `shadow.sample` decides how many requests get both answers. After a complete switch it is `rollout.recheck`. The default of 2% gives 25 answers a week only from 1,250 requests a week. With 350 a week, use at least 0.08.
+3. Each week, open `pairs.jsonl` from the data folder in step 3 of [First decision](../start.html), together with your saved work. The page counts new answers only once.
+
+An automatic way back because of errors or bad answers also ends the evidence. The next switch then needs new checks from a later day. A way back by hand or because of slow answers keeps it.
 
 ## Alerts
 
@@ -172,7 +182,7 @@ Optional fields for supplied evidence are as follows.
 - `version` must match the candidate version the provider names once known.
 - `hold` gives a reason in 1 to 200 characters. The status shows this text. A held report can reject a model, block it or end a switch. It can never approve a switch. Removing the text and sending the same checks again cannot lift the hold.
 
-An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. After an automatic rollback or a proven failure, a good report also needs `oldest`, the UTC date of its oldest check, and that day must be later too. One new check can so never bring the old ones back. The reply names the day in `after`, and the judge then sends only the newer checks by itself. Bad news counts in any case. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
+An automatic rollback ends both copied and supplied evidence. There is one exception: slow answers say nothing about whether they are right, so a rollback for slowness keeps the checks. A person starts the switch again, from the first step. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. After an automatic rollback or a proven failure, a good report also needs `oldest`, the UTC date of its oldest check, and that day must be later too. One new check can so never bring the old ones back. The reply names the day in `after`, and the judge then sends only the newer checks by itself. Bad news counts in any case. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
 
 The gateway checks permission again before sending traffic. When costs need new measurements, the switch pauses at zero traffic while copies collect prices. The status explains the pause. An override needs a reason and applies only to that switch.
 

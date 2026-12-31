@@ -3,7 +3,7 @@
   const { make, usd, plural } = InferUI;
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
-  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false });
+  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false, switched: undefined, assumed: undefined });
   let state = empty(), works = new Map(), shown, hint = {}, unsaved = false;
 
   const { words: text, request } = InferStart;
@@ -120,6 +120,10 @@
     $('readFiles').hidden = !pairs.length;
     $('kept').hidden = !state.kept;
     $('kept').textContent = plural(state.kept, 'answer') + (state.kept <= labels.length ? ' that you read before ' : ' from the previous file ') + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
+    // Only a person knows if the answers from a table came from the version that the gateway names.
+    const version = InferStart.mixedVersion(pairs);
+    $('version').hidden = !version || state.assumed !== undefined;
+    $('versionText').textContent = version ? 'Some answers come from version ' + version + ' of ' + item.candidate + '. The others name no version. Did they come from the same one?' : '';
     $('undo').disabled = !state.last || state.stopped;
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
@@ -133,7 +137,7 @@
     // leaves the newest one out, so choosing, looking and undoing tells nothing about that choice.
     const tens = Math.max(0, Math.floor((labels.length - 1) / 10) * 10);
     if (hint.pairs !== pairs || hint.tens !== tens) {
-      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier) : undefined;
+      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier, undefined, state.assumed || undefined, state.switched) : undefined;
       hint = { pairs, tens, enough: Boolean(then?.item.checked) && InferStart.say(then, limits).tone !== 'wait' };
     }
     const { enough } = hint;
@@ -150,10 +154,11 @@
   function showNext(result, words) {
     const { item, shortest, left, read, settled } = result;
     const bad = InferStart.rejected(state.pairs, state.labels, prepared), steps = [], link = (href, name) => make('a', { href }, name);
-    if (words.tone === 'go') steps.push(
+    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Go on with step 5.'));
+    else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
-      make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
-      make('li', {}, 'Go on reading a few answers every week. A model can change without notice.'));
+      make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It collects its own evidence before it starts. It goes back by itself when calls fail, get much slower or break a fixed check. It cannot judge free text, so go on reading answers each week. Without the gateway, use the checklist below.'),
+      make('li', {}, 'After the switch, enter its day below. Step 5 then tells you what to read each week. A model can change without notice.'));
     else if (words.tone === 'wait' && item.status === 'Recommend') steps.push(make('li', {}, 'Read on. ' + plural(left, 'answer') + ' left in this file.'));
     else if (item.reason === 'recent' || item.status === 'More samples needed') steps.push(
       make('li', {}, left ? 'Read on. ' + plural(left, 'answer') + ' left in this file.' : 'Add new requests at the end of your table and open it again. Your labels stay.'),
@@ -164,14 +169,17 @@
       make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
+      ...((state.switched ? !state.switched.back : words.tone === 'go') ? [make('details', {}, make('summary', {}, 'Switch without the gateway: a checklist'), make('ol', {}, ...InferStart.checklist(item).map(text => make('li', {}, text))),
+        make('p', {}, 'InferMizer cannot see this switch. It only knows the answers that you open here, and it cannot go back for you.'))] : []),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the report'),
-        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.file, 'application/x-ndjson') }, 'Download the checks file'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words), 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
         make('a', { href: 'app.html', target: '_blank', rel: 'noopener' }, 'Open the workspace in a new tab')),
-      make('p', { class: 'note small' }, 'The report holds the rejected answers in full, so keep it private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
+      make('p', { class: 'note small' }, 'The page is for the person who is responsible. It holds up to five rejected answers, and the full report up to fifty. Keep both private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
         + (item.employee.includes(', ') ? 'It decides for each person, so each needs enough checks. This page decides for the whole task.' : 'Several people can add their checks files to the same usage.')));
   }
 
@@ -182,23 +190,52 @@
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
     if (!ready) return;
-    const { item } = result, words = InferStart.say(result, limits);
+    const { item } = result, { switched } = state, now = switched?.back ? { ...switched.back, state: 'back' } : switched?.now;
+    const words = now ? InferWatch.after(InferStart.say(result, limits), now, item) : InferStart.say(result, limits);
     $('decision').replaceChildren(make('div', { class: 'decision ' + words.tone },
       make('p', { class: 'decision-title' }, words.decision),
-      make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
+      make('dl', {}, ...[['Why', ['back', 'cost', 'closer'].includes(now?.state) ? 'Step 5 says why, and what to do.' : words.reason], ...(words.changes ? [['What would change it', words.changes]] : []), ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
         .map(([name, value]) => make('div', {}, make('dt', {}, name), make('dd', {}, value))))));
     if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
 
-  let prepared, previous;
+  // After a switch. A new message can name a winner, so it waits until the reader stops. A warning from before stays on
+  // the page, also while somebody reads, until a person confirms that the requests are back.
+  function showWatch(result) {
+    const { switched } = state, open = reads(result) && state.labels.length, yes = result && !open && result.item.checked && InferStart.say(result, limits).tone === 'go';
+    $('switch').hidden = !(switched ? state.redate : yes);
+    $('switchButton').textContent = switched ? 'Save the day' : 'Start the weekly check';
+    $('watch').hidden = !switched;
+    if (!switched) return;
+    $('watchDone').textContent = 'Switched on ' + switched.date;
+    if (!open && !switched.back) {
+      // Until somebody says if the version is the same, look at the answers as if it was. Bad ones count either way.
+      const asked = $('version').hidden || !switched.version ? undefined : InferStart.mixedVersion(state.pairs);
+      const seen = asked ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, undefined, asked, switched) : result;
+      let found = InferWatch.watch({ item: seen.item, answers: seen.answers, switched, today: local() }, limits);
+      if (asked && found.state !== 'back') found = { state: 'closer', asked: true, title: 'Is it still the same version?', text: 'Some answers name no version, and the approval was for version ' + switched.version + '. Answer the question in step 3 first.' };
+      if (found.state === 'back') { switched.back = { title: found.title, text: found.text, date: local(), ...(found.version && { version: true }) }; unsaved ||= !state.example; }
+      else switched.now = found;
+    }
+    const shown = switched.back ? { state: 'back', title: switched.back.title, text: switched.back.text + ' Found on ' + switched.back.date + '.' }
+      : open ? { state: 'read', title: 'Hidden while you read', text: 'Stop in step 3 to see how the smaller model does.' } : switched.now;
+    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', cost: 'stop', done: 'go' }[shown.state] ?? 'wait') }, make('p', { class: 'decision-title' }, shown.title), ...(shown.parts ?? [shown.text]).map(part => make('p', {}, part))));
+    $('returned').hidden = !['back', 'cost'].includes(shown.state);
+    $('redate').hidden = Boolean(switched.back);
+  }
+
+  let prepared, previous, lastItem;
   function render() {
     showCosts();
     if (previous !== state.pairs) {
       previous = state.pairs;
       prepared = InferStart.prepare(previous);
     }
-    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
+    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared, state.assumed || undefined, state.switched) : undefined;
+    lastItem = result?.item;
     showReading(result);
+    // Step 5 first, because step 4 repeats its answer after a switch.
+    showWatch(result);
     showDecision(result);
   }
 
@@ -252,7 +289,7 @@
     $('exampleNote').textContent = state.example ? 'These answers are invented.' : '';
   });
   picked('answers', 'readProblem', content => {
-    const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()));
+    const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()), state.switched && local());
     Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false, last: undefined, stopped: false });
   });
   $('tasks').addEventListener('change', event => attempt('readProblem', () => {
@@ -275,6 +312,36 @@
     if (!state.last || state.stopped || state.labels.at(-1)?.id !== state.last) return;
     Object.assign(state, { labels: state.labels.slice(0, -1), last: undefined });
     render();
+  });
+  $('switch').addEventListener('submit', event => {
+    event.preventDefault();
+    attempt('switchProblem', () => {
+      const day = $('switched').value;
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || day > local()) throw Error('Enter the day of the switch, not later than today');
+      // Tables from now on are new answers. The yes belongs to the version that got it.
+      const { switched } = state, last = Math.max(1, ...state.pairs.map(pair => pair.batch ?? 1));
+      state.switched = switched ? { ...switched, date: day } : { date: day, batch: last, read: state.labels.length, version: lastItem?.version ?? undefined };
+      state.redate = false;
+      unsaved ||= !state.example;
+    }).then(done => { if (done) $('watchTitle').focus(); });
+  });
+  const answered = same => () => {
+    const version = InferStart.mixedVersion(state.pairs);
+    state.assumed = same ? version : false;
+    if (same && state.switched && !state.switched.version) state.switched = { ...state.switched, version, back: state.switched.back?.version ? undefined : state.switched.back };
+    unsaved ||= !state.example;
+    render();
+    $('readTitle').focus();
+  };
+  $('sameVersion').addEventListener('click', answered(true));
+  $('otherVersion').addEventListener('click', answered(false));
+  $('redate').addEventListener('click', () => { state.redate = true; $('switched').value = state.switched.date; render(); $('switched').focus(); });
+  $('returned').addEventListener('click', () => {
+    // The answers stay, so the same model needs much more evidence for another yes.
+    state.switched = undefined;
+    unsaved ||= !state.example;
+    render();
+    $('decisionTitle').focus();
   });
   $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); $('decisionTitle').focus(); });
   $('more').addEventListener('click', () => { state.stopped = false; render(); $('request').focus(); });

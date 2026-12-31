@@ -6,7 +6,7 @@
   // The details panel sits beside the table only when both fit.
   const wide = matchMedia('(min-width: 75rem)');
 
-  const dropped = 'The checks you added before are gone, with any critical failure in them. Add them again.';
+  const dropped = 'The checks you added before are gone, with any serious mistake in them. Add them again.';
   let joined = false, rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
   let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
   let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;
@@ -43,7 +43,7 @@
       + (holds ? ' Recent quality puts ' + plural(holds, 'workload') + ' on hold.' : '');
     if (entries.some(e => e.item.reason === 'totals')) $('subline').textContent += ' These are daily totals. To approve a switch, open the checks file from the judge.';
     const missing = result.unmatched.reduce((n, row) => n + row.critical, 0);
-    if (missing) $('subline').textContent += ' ' + plural(missing, 'critical failure') + ' without matching usage. Matching tasks are on hold.';
+    if (missing) $('subline').textContent += ' ' + plural(missing, 'serious mistake') + ' without matching usage. Matching tasks are on hold.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
     const steps = InferWorkloads.actions(entries);
     $('steps').replaceChildren(...steps.map(({ entry, title, reason }) => make('li', {},

@@ -120,6 +120,7 @@ test('after an automatic way back the judge sends only newer answers', async t =
   const route = { task:'Replies', current:'large', candidate:'small' };
   add(60, '2026-12-01');
   assert.match(await cli(), /Gateway, Replies: Recommend/);
+  const seen = async () => (await (await fetch(base + '/api/status', { headers:{ authorization:'Bearer ' + secrets.admin } })).json()).decisions[0];
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 200);
   for (let i = 0; i < 30; i++) await (await call('/v1/chat/completions', secrets.client, { model:'large', messages:[{ role:'user', content:'x' }] }, { 'x-infermizer-employee':'E', 'x-infermizer-team':'S', 'x-infermizer-task':'Replies' })).text();
   const log = await (await fetch(base + '/api/rollouts', { headers:{ authorization:'Bearer ' + secrets.admin } })).json();
@@ -132,4 +133,31 @@ test('after an automatic way back the judge sends only newer answers', async t =
   add(120, '2026-12-02');
   assert.match(await cli(), /Sending those\n.*Gateway, Replies: Recommend/s);
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 200);
+});
+
+test('the second calculation keeps the candidates that were tested before', async () => {
+  const { sendEvidence } = require('./run'), sent = [], place = { task:'T', current:'large', candidate:'small' };
+  await sendEvidence('http://127.0.0.1:1', 'x', [{ ...place, checked:100, passed:100, compared:14 }], async (url, { body }) => { sent.push(JSON.parse(body));
+    return Response.json(sent.length === 1 ? { status:'Checks predate the last reset. Send newer', after:'2026-12-01' } : { status:'More samples needed' }); }, () => ({ ...place, checked:60, passed:60 }));
+  assert.deepEqual(sent.map(item => [item.checked, item.compared]), [[100, 14], [60, 14]]);
+});
+
+test('missing prices keep the hold, also when the judge prefers the answer that it reads first', async t => {
+  const judge = require('../src/judge'), folder = fs.mkdtempSync(path.join(os.tmpdir(), 'price-')), secrets = { client:'c'.repeat(32), admin:'a'.repeat(32) };
+  // The judge gives four more points to the answer that it sees first.
+  const orders = [{ candidateFirst:false, current:9, candidate:5, critical:false, reason:'' }, { candidateFirst:true, current:5, candidate:9, critical:false, reason:'' }];
+  const pairs = Array.from({ length:200 }, (_, i) => ({ id:'m' + i, date:'2026-12-01', employee:'E', team:'S', task:'Replies', currentModel:'large', candidateModel:'small', messages:[{ role:'user', content:'Reply about ' + word(i) }],
+    current:{ text:'Dear ' + word(i), costMicros:1000 }, candidate:{ text:'Hello ' + word(i), ...(i >= 20 && { costMicros:100 }) }, judge:{ model:'grader', rubric:'general-1', orders }, review:judge.combine(orders) }));
+  const labels = pairs.map(pair => ({ id:pair.id, hash:answerHash(pair), choice:'same', critical:false })), report = judge.audit(pairs, labels);
+  assert.equal(report.reports[0].checks.find(check => check.name === 'Answer order').state, 'warn');
+  const { decisions } = judge.assess(pairs, labels), [sent] = evidence(decisions);
+  assert.notEqual(decisions[0].status, 'Recommend');
+  const gateway = createGateway(configure({ port:0, dataDir:path.join(folder, 'data'), providers:{ mock:{ url:'http://127.0.0.1:9/v1' } },
+    models:{ large:{ provider:'mock', price:{ input:3, output:15 } }, small:{ provider:'mock', price:{ input:0.1, output:0.5 } } }, shadow:{ sample:0, candidates:{ large:['small'] } } }, {}), secrets, { now:() => Date.parse('2026-12-02') });
+  const base = 'http://127.0.0.1:' + await gateway.listen();
+  t.after(async () => { await gateway.close(); fs.rmSync(folder, { recursive:true }); });
+  const call = async (url, body) => (await fetch(base + url, { method:'POST', body:JSON.stringify(body), headers:{ 'content-type':'application/json', authorization:'Bearer ' + secrets.admin } })).json();
+  const reply = await call('/api/evidence', sent);
+  assert.equal(reply.status, 'On hold', decisions[0].status + ' ' + JSON.stringify(reply));
+  assert.match((await call('/api/promote', { task:'Replies', current:'large', candidate:'small' })).error.message, /Not enough evidence/);
 });

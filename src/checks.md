@@ -27,8 +27,20 @@ A second kind of line keeps the order of candidates, also when the file holds on
 | `task`, `current` | The place that the candidates compete for |
 | `tested` | List of `{candidate, version, since}`: each candidate and version that was tested, with the day of its first check |
 
-End each file with a line like `{"type":"end","v":1,"checks":60,"candidates":1}`.
-Count check lines and candidates lines before merging duplicate IDs. When files
+A third kind of line says what the writer decided about each candidate:
+
+| Field | Content |
+|---|---|
+| `type`, `v` | `"decision"`, `1` |
+| `task`, `current`, `candidate` | The place and the smaller model |
+| `status` | The writer's decision, such as `Recommend` or `Totals disagree` |
+| `reason` | Why, in one sentence. Left out for a yes |
+| `veto` | `true` if the reason is something that the checks cannot show: a mistake that only the usage file has, totals that disagree, or one language that fails among several |
+
+A decision can turn a yes into a no and never the other way. If joined files hold several decisions for one candidate, the strictest counts. Every reader applies a veto, also after files were joined.
+
+End each file with a line like `{"type":"end","v":1,"checks":60,"candidates":1,"decisions":1}`.
+Count each kind of line before merging duplicate IDs. When files
 are joined, add their closing counts, wherever those lines appear. Refuse a
 missing closing line or a mismatch. Export older checks again from the original
 answers so that a partial file cannot pass for a complete one.
@@ -93,4 +105,4 @@ when the input has no request. Invented samples follow the same format.
 
 Task, model and person names count as the same if they differ only in capitals, spaces or full-width letters. The first spelling is kept. So a critical failure of `large` also blocks `Large`. The usage file, the checks file, the judge and the page First decision all use `names()` in `src/engine.js`.
 
-A failed call without a version counts as a try of its own if other answers of that model have a version. A timeout a day earlier can so make a yes need more checks. This errs on the safe side.
+A failed call without a version counts as a try of its own if other answers of that model have a version. A timeout a day earlier can so make a yes need more checks. When the judge continues an output file from before versions were kept, the old tries without a version count as extra tries too. Both err on the safe side.

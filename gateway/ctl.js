@@ -22,7 +22,7 @@ const usd = micros => (micros < 0 ? '-$' : '$') + (Math.abs(micros) / 1e6).toFix
 const share = value => Math.round(value * 100) + '%';
 
 const views = {
-  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs, logWritable, decisions = [] }) => [
+  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs, logWritable, lastBack, decisions = [] }) => [
     `${requests} requests, ${failed} failed, ${fallbacks} answered by the current model after a failure`,
     `Copies: ${shadow.completed} compared, ${usd(budget.spentMicros)} of ${usd(budget.capMicros)} spent today`,
     `${openAlerts} open alerts`,
@@ -31,12 +31,25 @@ const views = {
     ...(logWritable === false ? ['Cannot write rollouts.jsonl. Candidate traffic is paused.'] : []),
     ...decisions.filter(item => item.hold).map(item => item.task + ' (' + item.candidate + ') on hold — ' + item.hold),
     ...routes.map(route => `${route.task}: ${share(route.share)} on ${route.candidate} instead of ${route.current}, ${route.state}. ${route.note ?? ''}`.trim()),
+    ...(routes.length ? [] : ['No switch is running. The last changes: node gateway/ctl.js log']),
+    ...(lastBack && !routes.some(route => route.task === lastBack.task && route.current === lastBack.current) ? ['Last way back: ' + lastBack.task + ', ' + lastBack.at.slice(0, 10) + '. ' + lastBack.reason] : []),
     ...costs.filter(row => row.savingMicros !== undefined).map(row => `${row.task}: ${row.requests} answers from ${row.served} cost ${usd(row.costMicros)}, ` +
       (row.savingMicros === null ? 'saving not known yet' : row.savingMicros < 0 ? usd(-row.savingMicros) + ' more than ' + row.asked : usd(row.savingMicros) + ' less than ' + row.asked))],
   alerts: ({ alerts }) => alerts.map(a => `${a.at}  ${a.open ? a.level : 'resolved'}  ${a.kind}  ${a.text}`),
   scorecards: ({ scorecards }) => scorecards.map(card => `${card.task}, ${card.current} to ${card.candidate}: ${card.passed} of ${card.pairs} passed, ${card.unscored} not graded. ${card.status}`),
   log: ({ rollouts }) => rollouts.map(entry => `${entry.at}  ${entry.action} ${share(entry.share)}  ${entry.task}  ${entry.override ?? entry.reason ?? entry.evidence}`)
 };
+
+async function send(port, path, env, body) {
+  let response;
+  try {
+    response = await fetch(`http://127.0.0.1:${port}/api/${path}`, { method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { authorization: 'Bearer ' + env.INFERMIZER_ADMIN_TOKEN, ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
+  } catch { throw new Error('No gateway answers on port ' + port); }
+  const reply = await response.json();
+  if (!response.ok) throw new Error(reply.error?.message ?? 'Status ' + response.status);
+  return reply;
+}
 
 async function main(args, { env = process.env, print = console.log } = {}) {
   const { values, positionals: [command] } = parseArgs({ args, allowPositionals: true, options: { help: { type: 'boolean' }, json: { type: 'boolean' }, port: { type: 'string', default: '8788' },
@@ -49,13 +62,7 @@ async function main(args, { env = process.env, print = console.log } = {}) {
   if (!env.INFERMIZER_ADMIN_TOKEN) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
   if (command === 'evidence' && !file) throw new Error('Give --file');
   const body = change && JSON.stringify(file ? { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...fields } : fields);
-  let response;
-  try {
-    response = await fetch(`http://127.0.0.1:${port}/api/${command === 'log' ? 'rollouts' : command}`, { method: change ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
-      headers: { authorization: 'Bearer ' + env.INFERMIZER_ADMIN_TOKEN, ...(change && { 'content-type': 'application/json' }) }, ...(change && { body }) });
-  } catch { throw new Error('No gateway answers on port ' + port); }
-  const reply = await response.json();
-  if (!response.ok) throw new Error(reply.error?.message ?? 'Status ' + response.status);
+  const reply = await send(port, command === 'log' ? 'rollouts' : command, env, body);
   if (json) return print(JSON.stringify(reply, null, 2));
   if (!change) return print(views[command](reply).join('\n') || 'Nothing yet');
   print(command === 'promote' ? `Started at ${share(reply.share)}` : command === 'rollback' ? 'Rolled back. All traffic uses the current model' : 'Saved. Status: ' + reply.status);

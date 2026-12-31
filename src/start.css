@@ -36,3 +36,4 @@ progress { width: 8rem; }
 #next details h3 { margin-top: 1rem; }
 .ask { max-width: 70ch; padding: 1rem 1.25rem; border-radius: var(--radius-small); background: var(--well); }
 .intro details { display: grid; gap: .75rem; }
+.day { max-width: 14rem; }

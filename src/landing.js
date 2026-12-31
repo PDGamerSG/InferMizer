@@ -13,7 +13,7 @@
     .map(task => workloads.find(item => item.task === task));
 
   function verdict(item, proof) {
-    if (item.critical) return 'Keep ' + item.current + '. ' + (item.critical === 1 ? 'One critical failure blocks' : item.critical + ' critical failures block') + ' the switch, however high the pass rate.';
+    if (item.critical) return 'Keep ' + item.current + '. ' + (item.critical === 1 ? 'One serious mistake blocks' : item.critical + ' serious mistakes block') + ' the switch, however high the pass rate.';
     if (proof.stage === 'Ready') return 'Start moving this task to ' + item.candidate + '. The evidence clears the target.';
     if (proof.stage === 'Promising') return 'Not yet. Check about ' + proof.needed + ' more answers at this pass rate to clear the quality target.';
     return 'Keep ' + item.current + '. It would take many good answers to change this result.';
@@ -27,7 +27,7 @@
     $('demoCurrent').replaceChildren(make('strong', {}, item.current), ' ' + usd(item.cost));
     $('demoSmaller').replaceChildren(make('strong', {}, item.candidate), ' ' + usd(item.candidateCost));
     $('demoChecks').textContent = item.passed + ' of ' + item.checked + ' answers passed, '
-      + (item.critical ? plural(item.critical, 'critical failure') : 'no critical failures');
+      + (item.critical ? plural(item.critical, 'serious mistake') : 'no serious mistakes');
     const at = value => Math.max(0, (value - 0.5) * 200);
     $('demoSpan').className = 'range-span ' + slug(proof.stage);
     $('demoSpan').style.left = at(proof.bound) + '%';

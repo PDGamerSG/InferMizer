@@ -52,7 +52,7 @@ Five sources come closest to the core of InferMizer. The announcements were read
 
 Two things to learn from them:
 
-- **Labels are used less well here.** InferMizer asks for about 100 random labels. SOLD shows that a chosen order needs fewer. This is the best next step for the judge.
+- **A chosen order of labels helps less here than we first thought.** SOLD needs fewer labels to find a small change between two versions. For the question "at least 9 of 10 good" the gain is small, because the answers that a judge likes are the ones that can hide a mistake. See [how few checks can be enough](benchmark.md#how-few-checks-can-be-enough).
 - **Average quality can hide a new kind of error.** Datadog's judge saw almost no difference, while tool calls failed more often. InferMizer compares each tool call directly, but it does not count retries inside an agent's run.
 
 ### What this means for InferMizer
@@ -75,6 +75,18 @@ From 21 public reports of September to December 2026: issues, pull requests, for
 | Know which model answered each call | 5 | Partly. The gateway notices a new model behind a name. It keeps no list of calls |
 | Test images and audio | 5 | Not possible. The replay skips such requests and says so |
 | Catch empty and cut answers | 3 | They count as failures |
+
+### Would InferMizer have helped?
+
+Checked again on 31 December 2026, report by report, against what the code does now. This is our own judgment. None of these teams has used InferMizer.
+
+| Answer | Reports | Why |
+| --- | --- | --- |
+| **Yes, mostly: 8** | A customer service team whose new model gave empty replies and called the wrong tool. AutoGPT, mem0, mundi.ai and Atomic Agent, whose new models refused a setting. Zoonk, which compared several candidates. ShopFlow, whose model had ended. An engineer who missed savings and did not know how to check | The preflight shows refused settings and empty answers before a switch. Retirement dates are shown. Several candidates can be compared under one rule. First decision answers the last case |
+| **Partly: 5** | Cognition, which judged whole agent runs. masterytv, which had no real requests to test with. Learning Commons, which wanted to stop an automatic change by the vendor. A blogger whose prompts were too long for a local model. A user of a router that swapped models | Single answers and tool calls are compared, not whole runs. Requests are not invented for the user. The gateway notices another model behind a name, but only for calls that pass through it |
+| **No: 8** | Four with images, speech or sound. Four users of a code editor, about hidden models, image descriptions and unexpected charges | InferMizer reads text only, and it cannot look inside another product |
+
+The preflight, the replay and the gateway need a command line. A person without one can use First decision, which finds none of the refused settings.
 
 Some of the reports: [AutoGPT](https://github.com/Significant-Gravitas/AutoGPT/pull/17581) (30 November), [mundi.ai](https://github.com/BuntingLabs/mundi.ai/issues/31) (3 October), [mem0](https://github.com/mem0ai/mem0/issues/7417) (23 September), [Learning Commons](https://github.com/learning-commons-org/evaluators/pull/421) (3 November), [masterytv](https://github.com/masterytv/masterytv/pull/68) (21 December).
 

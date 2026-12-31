@@ -510,6 +510,14 @@ test('a candidate that becomes slow at 100% is compared with the last measured s
   delay = 2000;
   await Promise.all(Array.from({ length: 12 }, () => g.chat().then(response => response.text())));
   assert.match((await lastEntry(g)).reason, /Slow responses/);
+  // Slow is not wrong. The checks stay, but only a person starts again, at the first step.
+  delay = 0;
+  for (let i = 0; i < 5; i++) await (await g.chat()).text();
+  const { body: status } = await g.admin('status');
+  assert.deepEqual(status.routes, []);
+  assert.match(status.lastBack.reason, /Slow responses/);
+  assert.equal(status.decisions[0].status, 'Recommend');
+  assert.equal((await g.admin('promote', route)).body.share, 0.5);
 });
 
 test('results do not carry over to another model behind the same name', async t => {

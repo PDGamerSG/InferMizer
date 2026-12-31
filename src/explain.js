@@ -35,7 +35,7 @@ const InferExplain = (() => {
       reason: engine.otherFailure(item),
       changes: 'Review the failure before switching anyone on this task.', more: null };
     if (proof.reason === 'unmatched') return { tone: 'stop', decision: keep,
-      reason: plural(item.unmatched, 'critical failure') + ' for this task and model pair had no matching usage.',
+      reason: plural(item.unmatched, 'serious mistake') + ' for this task and model pair had no matching usage.',
       changes: 'Review these failures and open the complete usage file.', more: null };
     if (critical) return { tone: 'stop', decision: keep, reason: candidate + ' made ' + plural(critical, 'serious mistake') + ' in ' + plural(checked, 'checked answer') + '.',
       changes: 'Find the cause first. No number of good answers makes up for a serious mistake.', more: null };
@@ -48,6 +48,8 @@ const InferExplain = (() => {
     if (proof.reason === 'disagree') return { tone: 'stop', decision: 'Totals disagree',
       reason: 'The usage totals show ' + count(item.dailyTotals.passed) + ' of ' + count(item.dailyTotals.checked) + ' passed, below your goal. The single checks show ' + engine.showCount(passed) + ' of ' + count(checked) + '.',
       changes: 'Check the failed answers and correct any errors in the usage file.', more: null };
+    if (proof.reason === 'veto') return { tone: 'stop', decision: keep, reason: 'The checks alone look good, but the checks file says no. ' + (item.veto.reason ?? item.veto.status) + (/[.!?]$/.test(item.veto.reason ?? '') ? '' : '.'),
+      changes: 'Solve the cause and export the checks again. Then open only the new file.', more: null };
     if (proof.reason === 'totals') return { tone: 'wait', decision: 'Totals only', reason: 'These are daily totals. To approve a switch, open the checks file from the judge.',
       changes: 'Choose Add checks and select the JSONL file.', single: true, more: null };
     if (proof.reason === 'judge') return { tone: 'wait', decision: keep, reason: 'The judge is not proven. Both the full set and the trusted checks must support a switch.',

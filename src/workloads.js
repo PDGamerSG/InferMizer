@@ -47,6 +47,7 @@ const InferWorkloads = (() => {
     if (proof.reason === 'other') return engine.otherFailure(item);
     if (ending.candidate?.urgent) return 'Choose another candidate.';
     if (proof.reason === 'disagree') return 'Totals disagree. Review the usage file.';
+    if (proof.reason === 'veto') return 'Keep ' + item.current + '. The checks file says no.';
     if (proof.reason === 'recent') return 'Wait. Recent failures exceed your goal.';
     if (proof.stage === 'Ready') return 'Ready to move to ' + item.candidate + '.';
     if (proof.stage === 'Promising') return 'Keep checking. The evidence is still thin.';
@@ -61,6 +62,7 @@ const InferWorkloads = (() => {
     if (ending.candidate?.urgent) return 'Test ' + ending.candidate.to + ' or another model instead. The checks of ' + item.candidate + ' do not count for a different model.';
     if (proof.reason === 'other') return engine.otherFailure(item);
     if (item.critical) return 'Review the failed ' + (item.critical === 1 ? 'answer' : 'answers') + ' first, and keep the current model until you know the cause.';
+    if (proof.reason === 'veto') return (item.veto.reason ?? item.veto.status) + ' Solve the cause and export the checks again.';
     if (!proof.cheaper) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
     if (proof.reason === 'retry') return 'The candidate costs less on average, but in these checks ' + percent((item.checked - item.passed) / item.checked, 1) + ' of its answers failed. Answering those again with ' + item.current + (proof.equal ? ' would use up the whole saving.' : ' costs more than the estimated saving.');
     if (proof.stage === 'Not tested') return 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.';
@@ -81,9 +83,9 @@ const InferWorkloads = (() => {
   function explainAdded({ workloads, checks, already, revised, critical, unknown, unmatched, estimate, measured }) {
     return [workloads && 'Added ' + plural(checks, 'check') + ' to ' + plural(workloads, 'workload') + '. They stay in this page until you close it.',
       measured !== estimate && 'The smaller model would cost ' + usd(measured) + ', measured on the compared requests. The estimate was ' + usd(estimate) + '.',
-      critical && plural(critical, 'critical failure') + ' found.',
+      critical && plural(critical, 'serious mistake') + ' found.',
       revised && 'Updated ' + plural(revised, 'overlapping day') + '. Kept the lower pass count and the higher failure and comparison counts.',
-      unmatched && plural(unmatched, 'critical failure') + ' in checks without matching usage. Review these before switching.',
+      unmatched && plural(unmatched, 'serious mistake') + ' in checks without matching usage. Review these before switching.',
       already && plural(already, 'workload') + ' already had checks, so ' + (already === 1 ? 'it was' : 'they were') + ' not counted again.',
       unknown && plural(unknown, 'check') + ' ' + (unknown === 1 ? 'belongs' : 'belong') + ' to a person, task or pair of models that is not in this usage.']
       .filter(Boolean).join(' ') || 'The file has no checked answers.';
@@ -93,11 +95,11 @@ const InferWorkloads = (() => {
     return [item.tied && 'Every version on the latest day must qualify. Showing one of ' + item.tied + '.',
       item.repeated && engine.repeats,
       item.pending && plural(item.pending, 'ungraded answer') + ' counted as not passed.',
-      item.totalsCritical && 'Critical failures in the daily totals still block this switch.',
+      item.totalsCritical && 'Serious mistakes in the daily totals still block this switch.',
       item.version && 'Candidate version ' + item.version + '.',
-      item.excluded && plural(item.excluded, 'older check') + ' excluded. Critical failures still count.',
+      item.excluded && plural(item.excluded, 'older check') + ' excluded. Serious mistakes still count.',
       item.unknown && plural(item.unknown, 'check') + ' without a version counted as failed.',
-      item.unmatched && plural(item.unmatched, 'critical failure') + ' without matching usage for this task and model pair.',
+      item.unmatched && plural(item.unmatched, 'serious mistake') + ' without matching usage for this task and model pair.',
       item.overlap && 'Overlapping daily totals disagree. Open one complete file before switching.'].filter(Boolean).join(' ');
   }
 
@@ -130,7 +132,7 @@ const InferWorkloads = (() => {
       promising && { entry: promising, title: 'Finish checking ' + promising.item.task,
         reason: 'About ' + plural(promising.proof.needed, 'more check') + ' for ' + promising.item.employee + ' at the same pass rate could clear the target.' },
       critical && { entry: critical, title: 'Review the failure in ' + critical.item.task,
-        reason: critical.item.critical ? plural(critical.item.critical, 'critical failure') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' : engine.otherFailure(critical.item) },
+        reason: critical.item.critical ? plural(critical.item.critical, 'serious mistake') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' : engine.otherFailure(critical.item) },
       untested && { entry: untested, title: 'Start checking ' + untested.item.task,
         reason: 'No answers checked yet for ' + usd(untested.item.cost) + ' of spend.' }
     ].filter(Boolean).slice(0, 4);
