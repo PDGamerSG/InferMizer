@@ -277,8 +277,10 @@ const InferEngine = (() => {
    * under the goal, which can be chance. less: they are not, but all checks together no longer prove the goal.
    */
   function afterSwitch(item, version, newest, { threshold } = policy) {
-    if (item.hold || ['Critical failure', 'Below quality target', 'Recent failures', 'Totals disagree', 'Model ending'].includes(item.status)) return 'back';
+    if (item.critical || item.status === 'Critical failure') return 'back';
+    // Answers of an unknown version count as failed beside known ones. So look at the version before the failures.
     if ((item.version ?? null) !== (version ?? null)) return 'version';
+    if (item.hold || ['Below quality target', 'Recent failures', 'Totals disagree', 'Model ending'].includes(item.status)) return 'back';
     if (newest?.checked && newest.bad > (1 - threshold) * newest.checked + 1e-9) return 'closer';
     return item.status === 'Recommend' ? 'holds' : 'less';
   }

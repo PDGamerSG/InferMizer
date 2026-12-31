@@ -3,7 +3,7 @@
   const { make, usd, plural } = InferUI;
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
-  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false, switched: undefined });
+  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false, switched: undefined, assumed: undefined });
   let state = empty(), works = new Map(), shown, hint = {}, unsaved = false;
 
   const { words: text, request } = InferStart;
@@ -120,6 +120,10 @@
     $('readFiles').hidden = !pairs.length;
     $('kept').hidden = !state.kept;
     $('kept').textContent = plural(state.kept, 'answer') + (state.kept <= labels.length ? ' that you read before ' : ' from the previous file ') + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
+    // Only a person knows if the answers from a table came from the version that the gateway names.
+    const version = InferStart.mixedVersion(pairs);
+    $('version').hidden = !version || state.assumed !== undefined;
+    $('versionText').textContent = version ? 'Some answers come from version ' + version + ' of ' + item.candidate + '. The others name no version. Did they come from the same one?' : '';
     $('undo').disabled = !state.last || state.stopped;
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
@@ -133,7 +137,7 @@
     // leaves the newest one out, so choosing, looking and undoing tells nothing about that choice.
     const tens = Math.max(0, Math.floor((labels.length - 1) / 10) * 10);
     if (hint.pairs !== pairs || hint.tens !== tens) {
-      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier) : undefined;
+      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier, undefined, state.assumed || undefined) : undefined;
       hint = { pairs, tens, enough: Boolean(then?.item.checked) && InferStart.say(then, limits).tone !== 'wait' };
     }
     const { enough } = hint;
@@ -220,7 +224,7 @@
       previous = state.pairs;
       prepared = InferStart.prepare(previous);
     }
-    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
+    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared, state.assumed || undefined) : undefined;
     lastItem = result?.item;
     showReading(result);
     showDecision(result);
@@ -313,6 +317,16 @@
       unsaved ||= !state.example;
     }).then(done => { if (done) $('watchTitle').focus(); });
   });
+  const answered = same => () => {
+    const version = InferStart.mixedVersion(state.pairs);
+    state.assumed = same ? version : false;
+    if (same && state.switched && !state.switched.version) state.switched = { ...state.switched, version, back: undefined };
+    unsaved ||= !state.example;
+    render();
+    $('readTitle').focus();
+  };
+  $('sameVersion').addEventListener('click', answered(true));
+  $('otherVersion').addEventListener('click', answered(false));
   $('redate').addEventListener('click', () => { state.redate = true; $('switched').value = state.switched.date; render(); $('switched').focus(); });
   $('returned').addEventListener('click', () => {
     // The answers stay, so the same model needs much more evidence for another yes.

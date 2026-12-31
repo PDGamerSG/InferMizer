@@ -155,8 +155,8 @@ const InferStart = (() => {
 
   const day = text => typeof text === 'string' && /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(Date.parse(text));
   // One file holds the whole state, so that a person can go on another day.
-  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched }) {
-    return { csv, earlier, switched, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched, assumed }) {
+    return { csv, earlier, switched, assumed, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
   }
   function save(state, others = []) {
     // Many tasks can come from one usage file. It is stored once.
@@ -192,13 +192,18 @@ const InferStart = (() => {
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
     if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string'))) throw Error('The saved switch is not complete');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
-    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched };
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched, assumed: typeof state.assumed === 'string' || state.assumed === false ? state.assumed : undefined };
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
   const order = pairs => pairs.map(pair => ({ pair, hash: judge.answerHash(pair) }))
     .sort((a, b) => (a.pair.batch ?? 1) - (b.pair.batch ?? 1) || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : a.pair.id < b.pair.id ? -1 : 1))
     .map(one => one.pair);
+  /** The one version that some answers have while others have none, if there is such a one. */
+  function mixedVersion(pairs) {
+    const versions = new Set(pairs.map(pair => pair.candidate.version || undefined));
+    return versions.size === 2 && versions.has(undefined) ? [...versions].find(Boolean) : undefined;
+  }
   /** How many different questions a table asks. Rows that differ only in numbers, spaces or capitals ask the same one. */
   const questions = pairs => new Set(pairs.map(pair => pair.messages?.length ? compare.family(pair.messages) : pair.id)).size;
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
@@ -234,7 +239,7 @@ const InferStart = (() => {
 
   // Trials belong to the task, even when another person tried a model or the
   // gateway put its comparison list on a pair we have not reached yet.
-  function trials(rows, item, pairs, earlier) {
+  function trials(rows, item, pairs, earlier, assumed) {
     const tested = new Map();
     let planned = 1, first = pairs[0].date;
     function add(candidate, version, since) {
@@ -243,7 +248,7 @@ const InferStart = (() => {
     }
     for (const pair of pairs) {
       if (pair.date < first) first = pair.date;
-      add(item.candidate, pair.candidate.version || undefined, pair.date);
+      add(item.candidate, pair.candidate.version || assumed, pair.date);
       planned = Math.max(planned, pair.compared ?? 1);
       for (const one of pair.tested ?? []) add(one.candidate, one.version, one.since);
     }
@@ -307,7 +312,7 @@ const InferStart = (() => {
   });
 
   /** Decide once for all people, with the same single checks as the judge. */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared) {
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed) {
     const { taken, next, ...counts } = progress(pairs, labels, prepared);
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
@@ -316,9 +321,11 @@ const InferStart = (() => {
     const given = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
     let data, input = { checked: 0, passed: 0, critical: 0 };
     if (taken.length) {
-      const { tested, planned } = trials(rows, item, pairs, earlier);
+      const { tested, planned } = trials(rows, item, pairs, earlier, assumed);
       taken[0] = { ...taken[0], tested };
       data = records(taken, labels, planned, prepared);
+      // A person said that the answers without a version came from this one.
+      if (assumed) data = data.map(line => line.type === 'check' && !line.version ? { ...line, version: assumed } : line);
       [input] = checks.inputs(data, limits);
     }
     const { critical, dailyTotals } = vetoes(item, pairs, input, limits);
@@ -391,6 +398,6 @@ Remove names, bank details and other private data first, and ask before you give
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
   }
 
-  return { say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, fold, prepare, swapped, progress, decide, limit };
+  return { say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

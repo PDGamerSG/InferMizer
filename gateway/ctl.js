@@ -12,11 +12,23 @@ const help = `Usage: node gateway/ctl.js COMMAND [options]
   log                                      The last switches and rollbacks
   promote  --task --current --candidate    Start a gradual switch. Add --override REASON to skip the rule
   rollback --task --current                Send all traffic back. Add --reason TEXT
-  evidence --file FILE                     Send reviewed results from a JSON file
+  evidence --checks FILE                   Send the checks file of First decision or the judge. Add --task if it has several
+                                           tasks. Add --current and --candidate if the gateway uses other model names
+  evidence --file FILE                     Send reviewed totals from a JSON file
   clear    --task --current --candidate --reason   Accept that a critical failure is solved
 
 Set INFERMIZER_ADMIN_TOKEN. Use --port if the gateway does not use 8788, and --json for the full reply.
 `;
+
+// The checks file holds single answers. The gateway gets the totals of the same decision that the pages show.
+function fromChecks(text, { task, current, candidate }) {
+  const checks = require('../src/checks'), { fold } = require('../src/engine'), { evidence } = require('../judge/run');
+  const items = evidence(checks.decide(checks.parse(text))).filter(item => task === undefined || fold(item.task) === fold(task));
+  if (!items.length) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
+  if ((current ?? candidate) !== undefined && items.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
+  return items.map(item => ({ ...item, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) }));
+}
+const quoted = text => "'" + String(text).replaceAll("'", "'\\''") + "'";
 
 const usd = micros => (micros < 0 ? '-$' : '$') + (Math.abs(micros) / 1e6).toFixed(4);
 const share = value => Math.round(value * 100) + '%';
@@ -38,24 +50,37 @@ const views = {
   log: ({ rollouts }) => rollouts.map(entry => `${entry.at}  ${entry.action} ${share(entry.share)}  ${entry.task}  ${entry.override ?? entry.reason ?? entry.evidence}`)
 };
 
+async function send(port, path, env, body) {
+  let response;
+  try {
+    response = await fetch(`http://127.0.0.1:${port}/api/${path}`, { method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { authorization: 'Bearer ' + env.INFERMIZER_ADMIN_TOKEN, ...(body && { 'content-type': 'application/json' }) }, ...(body && { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
+  } catch { throw new Error('No gateway answers on port ' + port); }
+  const reply = await response.json();
+  if (!response.ok) throw new Error(reply.error?.message ?? 'Status ' + response.status);
+  return reply;
+}
+
 async function main(args, { env = process.env, print = console.log } = {}) {
   const { values, positionals: [command] } = parseArgs({ args, allowPositionals: true, options: { help: { type: 'boolean' }, json: { type: 'boolean' }, port: { type: 'string', default: '8788' },
-    ...Object.fromEntries(['task', 'current', 'candidate', 'override', 'reason', 'split', 'file'].map(name => [name, { type: 'string' }])) } });
+    ...Object.fromEntries(['task', 'current', 'candidate', 'override', 'reason', 'split', 'file', 'checks'].map(name => [name, { type: 'string' }])) } });
   if (values.help || !command) return print(help);
-  const { help: _, json, port, file, ...fields } = values;
+  const { help: _, json, port, file, checks, ...fields } = values;
   const change = ['promote', 'rollback', 'evidence', 'clear'].includes(command);
   if (!change && !Object.hasOwn(views, command)) throw new Error('Unknown command. Use --help');
   if (!/^\d{1,5}$/.test(port)) throw new Error('--port must be a number');
   if (!env.INFERMIZER_ADMIN_TOKEN) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
-  if (command === 'evidence' && !file) throw new Error('Give --file');
+  if (command === 'evidence' && !file && !checks) throw new Error('Give --checks with a checks file, or --file with totals');
+  if (command === 'evidence' && checks) {
+    for (const item of fromChecks(fs.readFileSync(checks, 'utf8'), fields)) {
+      const { status, hold } = await send(port, command, env, item), name = item.task + ', ' + item.current + ' to ' + item.candidate + ': ' + item.passed + ' of ' + item.checked + ' good';
+      print(name + '. ' + status + (hold ? '. ' + hold : ''));
+      if (status === 'Recommend') print('Start the switch with:\nnode gateway/ctl.js promote --task ' + quoted(item.task) + ' --current ' + quoted(item.current) + ' --candidate ' + quoted(item.candidate) + (port === '8788' ? '' : ' --port ' + port));
+    }
+    return;
+  }
   const body = change && JSON.stringify(file ? { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...fields } : fields);
-  let response;
-  try {
-    response = await fetch(`http://127.0.0.1:${port}/api/${command === 'log' ? 'rollouts' : command}`, { method: change ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
-      headers: { authorization: 'Bearer ' + env.INFERMIZER_ADMIN_TOKEN, ...(change && { 'content-type': 'application/json' }) }, ...(change && { body }) });
-  } catch { throw new Error('No gateway answers on port ' + port); }
-  const reply = await response.json();
-  if (!response.ok) throw new Error(reply.error?.message ?? 'Status ' + response.status);
+  const reply = await send(port, command === 'log' ? 'rollouts' : command, env, body);
   if (json) return print(JSON.stringify(reply, null, 2));
   if (!change) return print(views[command](reply).join('\n') || 'Nothing yet');
   print(command === 'promote' ? `Started at ${share(reply.share)}` : command === 'rollback' ? 'Rolled back. All traffic uses the current model' : 'Saved. Status: ' + reply.status);
