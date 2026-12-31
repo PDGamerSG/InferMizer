@@ -147,6 +147,10 @@
     $('request').textContent = request(shown);
     $('a').textContent = text(flip ? shown.candidate : shown.current);
     $('b').textContent = text(flip ? shown.current : shown.candidate);
+    // The same note for both sides. It names no model.
+    const only = InferStart.numbers($('a').textContent, $('b').textContent), few = list => list.length ? list.slice(0, 6).join(', ') + (list.length > 6 ? ' and more' : '') : 'nothing';
+    $('numbers').hidden = !only.a.length && !only.b.length;
+    $('numbers').textContent = $('numbers').hidden ? '' : 'The numbers are not the same. Only in A: ' + few(only.a) + '. Only in B: ' + few(only.b) + '. Check which is right.';
     $('seriousA').checked = $('seriousB').checked = false;
   }
 
@@ -167,10 +171,15 @@
       make('li', {}, 'Stay with ' + item.current + ' for this task.'),
       make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),
       make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
+    const doubt = InferStart.doubtful(state.pairs, state.labels, prepared), many = doubt.length;
+    if (many) steps.unshift(make('li', {}, 'In ' + plural(many, 'answer') + ' that you accepted, the numbers are not the same as in today’s answer. Look at ' + (many === 1 ? 'it' : 'them') + ' again before anybody signs. The list is below.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
       ...((state.switched ? !state.switched.back : words.tone === 'go') ? [make('details', {}, make('summary', {}, 'Switch without the gateway: a checklist'), make('ol', {}, ...InferStart.checklist(item).map(text => make('li', {}, text))),
         make('p', {}, 'InferMizer cannot see this switch. It only knows the answers that you open here, and it cannot go back for you.'))] : []),
+      ...(many ? [make('details', {}, make('summary', {}, plural(many, 'accepted answer') + ' with other numbers'), ...doubt.slice(0, 50).flatMap(one => [make('h3', {}, 'Only today: ' + (one.numbers.a.join(', ') || 'nothing') + '. Only ' + item.candidate + ': ' + (one.numbers.b.join(', ') || 'nothing')),
+        make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]),
+        make('p', { class: 'note' }, 'A label cannot be changed after the decision was shown. If one of these is wrong, the answer to the switch is no.'))] : []),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
@@ -274,6 +283,16 @@
     try { costs(content); }
     catch (error) { throw /column order/.test(error.message) ? Error('This is not a usage CSV of InferMizer. An invoice does not work here. Type its numbers above instead') : error; }
   });
+  $('prompt').textContent = InferStart.prompt;
+  $('copyPrompt').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(InferStart.prompt); $('promptCopied').textContent = 'Copied.'; }
+    catch { $('promptCopied').textContent = 'The browser blocked copying. Select the text instead.'; }
+  });
+  $('useprices').addEventListener('click', () => {
+    const [cost, now, small] = ['cost', 'priceNow', 'priceSmall'].map(id => /^\d+(\.\d+)?$/.test($(id).value.trim()) ? Number($(id).value) : NaN);
+    problem('priceProblem', cost > 0 && now > 0 && small >= 0 ? '' : 'Enter the cost today and both prices as numbers, such as 2.50.');
+    if (cost > 0 && now > 0 && small >= 0) $('candidateCost').value = String(Math.round(cost * small / now * 100) / 100);
+  });
   $('wanted').textContent = InferStart.wanted;
   $('copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(InferStart.wanted); $('copied').textContent = 'Copied.'; }
@@ -356,6 +375,7 @@
 
   // Invented answers. Thirty are read already, so that a visitor soon sees how a decision changes.
   $('example').addEventListener('click', async () => {
+    if (state.pairs.length && !state.example && !globalThis.confirm?.('The example takes the place of your answers on this page. Choose Cancel to save them first.')) return;
     await attempt('costProblem', () => {
       remember();
       state = empty();

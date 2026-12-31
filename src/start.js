@@ -370,6 +370,33 @@ const InferStart = (() => {
       + left + ' that differ are still unread, and a mistake would be there.', changes: 'Read on in step 3.' };
   }
 
+  /**
+   * Numbers that stand in only one of two answers, as they are written: { a, b }. A wrong amount is easy to miss when the
+   * sentence around it reads well. 1,000 and 1000 are the same, and so are 20.00 and 20.
+   */
+  function numbers(first, second) {
+    const find = text => [...(text ?? '').normalize('NFKC').matchAll(/([$€£₹]\s?)?\p{Nd}+(?:[.,:]\p{Nd}+)*/gu)].map(([shown]) => {
+      const digits = shown.replace(/[^\p{Nd}.,:]/gu, '').replace(/\p{Nd}/gu, one => { let start = one.codePointAt(0); while (/\p{Nd}/u.test(String.fromCodePoint(start - 1)) && one.codePointAt(0) - start < 9) start--; return String(one.codePointAt(0) - start); });
+      return { shown: shown.trim(), value: digits.replace(/,(?=\d{3}(?!\d))/g, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') };
+    });
+    const a = find(first), b = find(second), only = (list, other) => [...new Set(list.filter(one => !other.some(two => two.value === one.value)).map(one => one.shown))];
+    return { a: only(a, b), b: only(b, a) };
+  }
+  /** Answers that a person accepted although their numbers are not the ones of today's answer. */
+  function doubtful(pairs, labels, prepared) {
+    const known = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
+    return pairs.filter(pair => known.has(pair.id) && known.get(pair.id).choice !== 'current' && !known.get(pair.id).critical)
+      .map(pair => ({ request: request(pair), current: words(pair.current), candidate: words(pair.candidate), numbers: numbers(words(pair.current), words(pair.candidate)) }))
+      .filter(one => one.numbers.a.length || one.numbers.b.length);
+  }
+
+  /** For a chat window. The table fits the one that this page opens. */
+  const prompt = `Below are requests, one per line. Answer each one as if it was the only one, in the way you would answer a real customer or colleague. Do not compare them and do not leave one out.
+
+Give me a table in CSV with the columns request, smaller_answer. Copy each request exactly. Put every field in double quotes, and write a double quote inside a field as two.
+
+Requests:`;
+
   /** What to ask a colleague for, when the cost or the answers are missing. */
   const wanted = `Can a smaller AI model do one of our tasks? Please send me:
 
@@ -427,6 +454,6 @@ Remove names, bank details and other private data first, and ask before you give
     'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
     'Go to half and then to all requests only after a full week in which step 5 did not say “Look closer” or “Go back”. It says so when too many new answers are bad.'];
 
-  return { checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
+  return { numbers, doubtful, prompt, checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

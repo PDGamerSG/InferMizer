@@ -108,3 +108,51 @@ test('the report names the rejected answers and cannot be broken by their text',
   assert.match(saved.at(-1), /> \\# Hi &lt;b&gt;you&lt;\/b&gt;/);
   assert.match(saved.at(-1), /No \\\| \\\*never\\\*/);
 });
+
+test('the numbers that differ between two answers are named, and accepted ones come up again before anybody signs', async () => {
+  const start = require('../src/start');
+  assert.deepEqual(start.numbers('We sent $4,460.50 on 3 May.', 'We sent $446 on 3 May, order 77.'), { a: ['$4,460.50'], b: ['$446', '77'] });
+  for (const [a, b] of [['1,000 units', '1000 units'], ['It costs $20.00.', 'It costs $20'], ['Step 1. Wait', '1) Wait'], ['none', 'nothing'], ['5 %', '5%'], ['٣ days', '3 days']]) assert.deepEqual(start.numbers(a, b), { a: [], b: [] }, a);
+  const at = page();
+  await at.enter({ task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' });
+  const word = i => String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26));
+  await at.open('answers', 'request,current_answer,smaller_answer\n' + Array.from({ length: 70 }, (_, i) => `Question ${word(i)},We sent $446 for ${word(i)}.,You get ${i < 3 ? '$4460' : '$446'} for ${word(i)}.`).join('\n'));
+  let warned = 0;
+  for (let n = 0; !at.raw('read').hidden && n < 90; n++) {
+    const both = at.raw('a').textContent + at.raw('b').textContent, differ = /4460/.test(both);
+    assert.equal(at.raw('numbers').hidden, !differ);
+    // The note names both sides and no model.
+    if (differ) { warned++; assert.match(at.raw('numbers').textContent, /Only in A: .*Only in B: /); assert.doesNotMatch(at.raw('numbers').textContent, /Large|Small/); }
+    at.choose('same');
+  }
+  assert.equal(warned, 3);
+  at.raw('stop').events.click();
+  assert.match(at.raw('next').text, /In 3 answers that you accepted, the numbers are not the same as in today’s answer\. Look at them again before anybody signs/);
+  assert.match(at.raw('next').text, /\$4460/);
+});
+test('the example asks before it takes the place of own work', async () => {
+  const at = page(), fields = { task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' };
+  await at.enter(fields);
+  await at.open('answers', 'request,current_answer,smaller_answer\n' + Array.from({ length: 45 }, (_, i) => `Question ${String.fromCharCode(97 + i % 26)}${i > 25 ? 'x' : ''},Yes,No`).join('\n'));
+  const asked = [];
+  at.confirm(text => { asked.push(text); return false; });
+  await at.raw('example').events.click();
+  assert.match(asked[0], /takes the place of your answers.*Cancel to save them first/);
+  assert.match(at.raw('columns').textContent + at.raw('count').textContent, /45 left/);
+  at.confirm(() => true);
+  await at.raw('example').events.click();
+  assert.match(at.raw('exampleNote').textContent, /invented/);
+});
+test('two prices give the cost of the smaller model, and a prompt helps to get its answers', async () => {
+  const at = page();
+  at.raw('cost').value = '120';
+  for (const [now, small, cost] of [['3', '0.25', '10'], ['2,50', '0.5', ''], ['15', '15', '120'], ['', '1', '']]) {
+    at.raw('candidateCost').value = '';
+    at.raw('priceNow').value = now;
+    at.raw('priceSmall').value = small;
+    at.raw('useprices').events.click();
+    assert.equal(at.raw('candidateCost').value, cost, now + ' ' + small);
+  }
+  assert.match(at.raw('prompt').textContent, /request, smaller_answer/);
+  assert.match(at.raw('prompt').textContent, /as if it was the only one/);
+});
