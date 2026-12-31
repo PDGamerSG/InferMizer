@@ -68,6 +68,7 @@ Four words that the guides use:
 - A daily total cannot show the order inside a day. A fall inside one day shows at the end of that day.
 - The 5% limit for wrong approvals holds for one task of one person. In a simulated team of ten people with one task and a model just under the goal, someone got a wrong approval in about 20% of runs (`node evaluation/repeats.js`). More tasks add to this.
 - A judge that agrees with 30 of your labels can still be wrong on rare cases.
+- A model can fail for answers in one script, such as Devanagari, and still get a yes in the workspace, because the many good answers in another script hide it. The output of the judge has one line for each script. Look at that line before you switch.
 - A small team cannot prove "9 of 10 good" with a few checks. Without any bad answer it takes 40, and no method can do it with fewer than 29. With one bad answer in 20 it takes more than 100. See [how few checks can be enough](docs/benchmark.md#how-few-checks-can-be-enough).
 - A good model waits sometimes. With 20 checks a day, one that is right 95% of the time was on hold in about 1% of looks. A second candidate or a new version needs more checks than the first.
 
