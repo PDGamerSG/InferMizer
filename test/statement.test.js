@@ -1,0 +1,158 @@
+'use strict';
+
+// A statement says "the page says no, because …" or "yes". It has no counts. It can stop a switch and never start one.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { routes, Refused } = require('../gateway/routes');
+const { scorecards } = require('../gateway/scorecards');
+const { configure, identity } = require('../gateway/config');
+const { state, apply } = require('../gateway/log');
+const { random } = require('../evaluation/repeats');
+
+const place = { task: 'Triage', current: 'large', candidate: 'small' }, day = 86400000;
+const policy = { minimum: 40, threshold: 0.9, copies: 'one', evidenceDays: 30 }, settings = { steps: [0.5, 1], requests: 2, errorRate: 0, latencyRatio: 0, stepSeconds: 0, split: 'random' };
+const at = n => new Date(Date.parse('2026-12-01T10:00:00.000Z') + n * 60000).toISOString();
+
+// Only the log survives a restart.
+function machine() {
+  let gate, time = Date.parse(at(600)), full = false, version = 'v1', number = 0;
+  const config = configure({ providers: { p: { url: 'https://example.org' } }, models: { large: { provider: 'p', price: { input: 10, output: 20 } }, small: { provider: 'p', price: { input: 1, output: 2 } } } }).models, log = [];
+  const targets = (a, b) => [a, b].map(name => identity(config.get(name), name === 'small' ? version : undefined).target).join('\n');
+  function restart() {
+    gate?.retry();
+    const journal = state();
+    for (const entry of structuredClone(log)) apply(journal, entry);
+    const cards = scorecards([], policy, targets, () => {}, (where, totals) => gate.copy(where, totals));
+    gate = routes({ journal, cards, settings, policy, targets, now: () => time, random: () => 0, currentVersion: () => true, log(entry) { if (full) throw new Error('Disk full'); log.push(structuredClone(entry)); } });
+    gate.check(config);
+  }
+  restart();
+  const refused = work => { try { work(); return ''; } catch (error) { if (!(error instanceof Refused)) throw error; return error.message; } };
+  const counts = (more = {}) => { const date = new Date(time).toISOString().slice(0, 10); number++; return gate.supply({ ...place, checked: 200 + number, passed: 200 + number, critical: 0, cost: 1000, candidateCost: 100, newest: date, oldest: date, digest: number.toString(16).padStart(64, '0'), ...more }); };
+  return { restart, counts, log, say: more => gate.state({ ...place, writer: 'First decision', says: 'no', reason: 'The usage file and the checks disagree.', made: at(0), ...more }),
+    refusedSay(more) { return refused(() => this.say(more)); }, promote: more => refused(() => gate.promote({ ...place, ...more })), clear: () => refused(() => gate.clear({ ...place, reason: 'Checked by hand' })),
+    stop: () => refused(() => gate.rollback(place)), model: () => { version += 'x'; gate.forget('small'); }, price: () => { config.get('small').price.output++; }, wait: n => { time += n * day; }, disk: value => { full = value; if (!value) gate.retry(); },
+    fail: () => { for (let i = 0; i < 40; i++) { const choice = gate.pick(place, 'large'); if (choice) gate.record(choice, 'candidate', { ok: false, milliseconds: 1 }); } },
+    live: () => Boolean(gate.pick(place, 'large')?.candidate), status: () => gate.status(place), seen: () => gate.decisions().find(item => item.candidate === 'small') };
+}
+const running = () => { const m = machine(); assert.equal(m.counts().status, 'Recommend'); assert.equal(m.promote(), ''); assert.equal(m.live(), true); return m; };
+
+test('a no stops a running switch at once and says why', () => {
+  const m = running(), reply = m.say();
+  assert.equal(reply.status, 'Stopped by a statement');
+  assert.equal(m.live(), false);
+  assert.match(m.promote(), /stopped by a statement.*First decision: The usage file and the checks disagree/i);
+  assert.match(m.log.at(-2).reason ?? m.log.at(-1).reason, /disagree/);
+  assert.deepEqual([m.seen().statement.writer, m.seen().statement.reason], ['First decision', 'The usage file and the checks disagree.']);
+});
+test('a newer yes of the same writer lifts it, keeps the counts and starts nothing', () => {
+  const m = running();
+  m.say();
+  assert.equal(m.say({ says: 'yes', reason: undefined, made: at(1) }).status, 'Recommend');
+  assert.equal(m.live(), false);
+  assert.equal(m.promote(), '');
+  const n = machine();
+  assert.notEqual(n.say({ says: 'yes', reason: undefined }).status, 'Recommend');
+  assert.match(n.promote(), /Not enough evidence/);
+});
+test('the export time decides, not the order of sending, and in a tie the no wins', () => {
+  const list = [{ made: at(0) }, { says: 'yes', reason: undefined, made: at(1) }, { made: at(2), reason: 'Second.' }, { says: 'yes', reason: undefined, made: at(2) }];
+  for (const order of [[0, 1, 2, 3], [3, 2, 1, 0], [2, 3, 0, 1], [1, 3, 2, 0]]) {
+    const m = machine();
+    m.counts();
+    for (const i of order) m.say(list[i]);
+    assert.equal(m.status(), 'Stopped by a statement', order.join());
+    assert.equal(m.seen().statement.reason, 'Second.');
+  }
+  const m = machine();
+  m.counts();
+  m.say({ says: 'yes', reason: undefined, made: at(5) });
+  assert.equal(m.say({ made: at(4) }).older, true);
+  assert.equal(m.status(), 'Recommend');
+});
+test('each kind of writer has its own statement', () => {
+  const m = machine();
+  m.counts();
+  m.say();
+  m.say({ writer: 'judge', says: 'yes', reason: undefined, made: at(9) });
+  assert.equal(m.status(), 'Stopped by a statement');
+  m.say({ writer: 'judge', made: at(10), reason: 'One language fails.' });
+  m.say({ says: 'yes', reason: undefined, made: at(11) });
+  assert.equal(m.status(), 'Stopped by a statement');
+  assert.match(m.refusedSay({ writer: 'somebody' }), /writer/);
+});
+test('restart, rollback, expiry, new counts, a new price and a new version change nothing', () => {
+  for (const change of [m => m.restart(), m => m.wait(400), m => m.model(), m => { m.price(); m.restart(); }, m => m.counts(), m => m.counts({ checked: 300, passed: 100 }), m => { m.wait(1); m.counts(); }]) {
+    const m = machine();
+    m.counts();
+    m.say();
+    change(m);
+    assert.equal(m.status(), 'Stopped by a statement', String(change));
+    m.wait(1);
+    m.counts();
+    assert.match(m.promote(), /statement/);
+  }
+});
+test('a serious mistake needs a person, and a person can lift every no', () => {
+  const m = running();
+  m.say({ serious: true, reason: 'A wrong amount was sent.' });
+  assert.equal(m.status(), 'Critical failure');
+  m.say({ says: 'yes', reason: undefined, made: at(3) });
+  assert.equal(m.status(), 'Critical failure');
+  m.restart();
+  assert.equal(m.clear(), '');
+  assert.notEqual(m.status(), 'Critical failure');
+  const n = machine();
+  n.counts();
+  n.say();
+  assert.equal(n.clear(), '');
+  assert.equal(n.status(), 'Recommend', 'the counts were never touched');
+});
+test('a wrong clock, wrong fields and a full disk', () => {
+  const m = running();
+  assert.match(m.refusedSay({ says: 'yes', reason: undefined, made: at(5000) }), /future/);
+  assert.match(m.refusedSay({ reason: ' ' }), /reason/);
+  assert.match(m.refusedSay({ says: 'perhaps' }), /yes or no/);
+  assert.match(m.refusedSay({ made: 'today' }), /made/);
+  assert.equal(m.live(), true);
+  // A no from a computer whose clock is ahead counts now, and a later yes can still lift it.
+  m.say({ made: at(5000) });
+  assert.equal(m.live(), false);
+  m.wait(1);
+  assert.equal(m.say({ says: 'yes', reason: undefined, made: at(1000) }).status, 'Recommend');
+  const n = running();
+  n.disk(true);
+  assert.equal(n.say().saved, false);
+  assert.equal(n.live(), false);
+  n.disk(false);
+  n.restart();
+  assert.equal(n.status(), 'Stopped by a statement');
+});
+test('another spelling of the task is the same task, and an override covers only what was known', () => {
+  const m = machine();
+  m.say({ task: 'triage' });
+  assert.equal(m.promote({ override: 'We know the reason' }), '');
+  assert.equal(m.live(), true);
+  m.say({ made: at(1), reason: 'New.' });
+  assert.equal(m.live(), false);
+});
+test('for any order of events, nothing runs while the newest statement of a writer says no', () => {
+  const next = random(41), int = n => Math.floor(next() * n);
+  let stopped = 0, free = 0;
+  for (let run = 0; run < 1500; run++) {
+    const m = machine(), latest = {};
+    let minute = 0;
+    for (let i = 0; i < 12; i++) {
+      const event = int(9);
+      if (event < 4) {
+        const writer = ['First decision', 'judge'][int(2)], says = int(2) ? 'no' : 'yes', made = int(5) ? ++minute : int(minute + 1);
+        m.say({ writer, says, reason: says === 'no' ? 'Invented.' : undefined, made: at(made) });
+        const old = latest[writer];
+        if (!old || made > old.made || made === old.made && says === 'no') latest[writer] = { made, says };
+      } else [() => m.counts(), () => m.promote(), () => m.restart(), () => m.fail(), () => m.wait(1)][event - 4]();
+      const no = Object.values(latest).some(one => one.says === 'no');
+      if (no) { assert.equal(m.live(), false, 'run ' + run); assert.notEqual(m.promote(), '', 'run ' + run); assert.equal(m.status(), 'Stopped by a statement', 'run ' + run); stopped++; } else { assert.notEqual(m.status(), 'Stopped by a statement', 'run ' + run); free++; }
+    }
+  }
+  assert.ok(stopped > 2000 && free > 2000);
+});
