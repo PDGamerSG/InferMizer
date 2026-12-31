@@ -4,7 +4,7 @@ InferMizer helps teams decide when a smaller language model can handle an employ
 
 > **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found more than 70 faults. Many of them could approve a model wrongly or lose a serious mistake. The known ones are fixed. No company has used it for a real switch yet. Read answers yourself, and let a person decide. See [what it cannot do](#what-it-cannot-do).
 
-**New here? Open [First decision](start.html).** It answers one question for one task: can a smaller model do it? You type what the task costs, open a table with answers from both models, read at least 40 of them, and see the decision with its reason and the next step. It needs no account, no key and no other tool.
+**New here? Open [First decision](start.html).** It answers one question for one task: can a smaller model do it? You type what the task costs, open a table with answers from both models, read at least 40 of them, and see the decision with its reason and the next step. It also writes one page for the person who signs, and after a switch it says what to read each week and when to go back. It needs no account, no key and no other tool.
 
 Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 

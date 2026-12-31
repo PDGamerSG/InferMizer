@@ -17,20 +17,21 @@ const text = html => html.replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g
 const wrong = (n, serious = false) => Array.from({ length: n }, (_, i) => ({ serious: serious && !i, request: 'Refund ' + i, current: 'Yes', candidate: 'No' }));
 
 test('yes, no and not yet each say what a signature means', () => {
-  assert.match(text(make()), /Yes, in small steps.*What a signature means You allow the smaller model to take over this task in small steps/);
+  assert.match(text(make()), /Yes, in small steps.*What a signature means You allow the smaller model to take over this task in small steps\. Everything goes back to the current model after one serious mistake, or if more than 10 of the newest 100.*Share of requests to move first/);
+  assert.match(text(make()), /Serious mistakes 0\./);
   const no = text(make({ bad: wrong(1, true), critical: 1 }));
   assert.match(no, /> ?|No The smaller model made 1 serious mistake/);
   assert.match(no, /You keep the current model for this task/);
-  assert.doesNotMatch(no, /could be worse than today|You allow/);
+  assert.doesNotMatch(no, /could be up to|You allow/);
   const wait = text(make({ checked: 30, equal: 10, shortest: 10 }));
-  assert.match(wait, /Not yet By these checks, up to 1[0-9] of 100.*At best 10 more good answers are enough/);
+  assert.match(wait, /Not yet 0 of 30 answers were worse than today.*could be up to 1[0-9] of 100.*At best 10 more good answers are enough/);
 });
 
 test('a no for another reason than quality gives that reason', () => {
   const row = { task: 'T', current: 'Large', candidate: 'Small', cost: 5e6, candidateCost: 9e6, requests: 100, checked: 60, passed: 60, critical: 0 }, item = { ...row, ...decide(row, policy) }, words = explain(item, policy);
   const found = text(page({ item, words, read: 40, equal: 20, bad: [], dates: ['2026-12-01'], today: '2026-12-31' }, usd));
   assert.ok(found.includes(words.reason.replace(/\s+/g, ' ')), words.reason);
-  assert.doesNotMatch(found, /could be worse than today/);
+  assert.doesNotMatch(found, /could be up to/);
 });
 
 test('the counts add up', () => {

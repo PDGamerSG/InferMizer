@@ -76,3 +76,15 @@ node --test evaluation/score.test.js
 ```
 
 The [tests](../evaluation/score.test.js) cover the counts in step 1 and confirm that the default policy recommends only ticket routing, with $2.00 in savings. They do not exercise the browser interface.
+
+## One story from the invoice to the way back
+
+`node evaluation/story.js --out local-data/story` writes an invented invoice, 70 answers from before a switch, and four weeks of 25 answers after it. It also prints the day of the switch.
+
+1. Open [First decision](../start.html). Type the numbers of the invoice: 1,400 requests, 84 and 7. The models are Large and Small.
+2. Open `answers-before.csv`. The smaller model forgets the amount in one of 70 replies. Mark that one as worse. Stop: the answer is yes, in small steps.
+3. Download the page to sign.
+4. Enter the day of the switch, and start the weekly check.
+5. Open `week-1.csv` to `week-4.csv` one after another and read them. In week four, 12 of the newest 100 answers are bad and the goal allows 10. The page says to go back.
+
+A test walks through the same story on every change: [story.test.js](../test/story.test.js).

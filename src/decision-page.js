@@ -29,11 +29,11 @@ const InferDecisionPage = (() => {
     const yes = words.tone === 'go', no = words.tone === 'stop', serious = bad.filter(one => one.serious).length, most = Math.ceil((1 - item.bound) * 100 - 1e-9), allowed = Math.round((1 - limits.threshold) * 100);
     const answer = yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
     const row = (name, value) => `<tr><th scope="row">${safe(name)}</th><td>${value}</td></tr>`;
-    const sign = yes ? `You allow the smaller model to take over this task in small steps. If its answers get worse, everything goes back to the current model.`
+    const sign = yes ? `You allow the smaller model to take over this task in small steps. Everything goes back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad.`
       : no ? `You keep the current model for this task. The smaller model may be tested again after a change, as a new test.`
       : shortest ? `You do not allow a switch now. The current model stays, and the test goes on. At best ${plural(shortest, 'more good answer')} ${shortest === 1 ? 'is' : 'are'} enough. Each bad one adds more.` : 'You do not allow a switch now. The current model stays, and the test may go on.';
     const why = serious ? `The smaller model made ${plural(serious, 'serious mistake')}. The rule for this test: one is enough for a no.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) ? safe(words.reason)
-      : `By these checks, up to ${most} of 100 answers of the smaller model could be worse than today. The rule for this test: a switch needs at most ${allowed}. The limit is cautious. It allows for luck with few answers, and it stays right when people look at the result again and again.`;
+      : `${count(bad.length + broken)} of ${count(read + equal + broken)} answers ${bad.length + broken === 1 ? 'was' : 'were'} worse than today. That can be luck. Allowing for luck, it could be up to ${most} of 100. The rule for this test: a switch needs at most ${allowed} of 100.`;
     const same = shared(bad.slice(0, shown).map(one => one.request));
     const cases = bad.slice(0, shown).map((one, i) => `<div class="case"><p><strong>${i + 1}. ${one.serious ? 'Serious mistake' : 'Worse than the current answer'}</strong></p>`
       + [['Request', one.request.slice(same.length)], ['Current model', one.current], ['Smaller model', one.candidate]].map(([name, text]) => `<small>${name}</small><blockquote>${safe(text)}</blockquote>`).join('') + '</div>').join('');
@@ -52,10 +52,10 @@ const InferDecisionPage = (() => {
 <h2>What was checked</h2>
 <table>
 ${row('Same requests to both', `${count(read + equal + broken)}, added ${safe(first === last ? 'on ' + day(first) : 'from ' + day(first) + ' to ' + day(last))}`)}
-${row('Good', `${count(equal + read - bad.length)}: ${count(equal)} the same from both models, ${count(read - bad.length)} read by a person and at least as good`)}
-${row('Not good', `${count(bad.length + broken)}: ${count(bad.length)} read by a person and rejected${serious ? `, ${count(serious)} of them serious` : ''}${broken ? `, ${count(broken)} without an answer` : ''}`)}
+${row('Good', `${count(equal + read - bad.length)}: ${equal ? `${count(equal)} the same from both models, ` : ''}${count(read - bad.length)} read by a person and at least as good`)}
+${row('Not good', `${count(bad.length + broken)}: ${count(bad.length)} read by a person and rejected${broken ? `, ${count(broken)} without an answer` : ''}`)}
 ${row('Fairness', 'The reader did not see which model wrote which answer')}
-${row('Serious means', 'A mistake that could cause harm if somebody used the answer')}
+${row('Serious mistakes', `${count(Math.max(serious, item.critical))}. Serious means that harm could follow if somebody used the answer`)}
 ${row('Cost', saving > 0 ? `${safe(usd(item.cost))} now, ${safe(usd(item.candidateCost))} with the smaller model, for ${plural(item.requests, 'request')}. These numbers were typed in or come from a usage file` : 'The smaller model would not be cheaper')}
 ${kept ? row('Replaced later', `${plural(kept, 'answer')} ${kept === 1 ? 'is' : 'are'} no longer in the newest table and still ${kept === 1 ? 'counts' : 'count'}`) : ''}
 ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).join(', ')) + '. A further test needs stronger evidence') : ''}
@@ -64,7 +64,7 @@ ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).j
 <ul>${know.map(text => `<li>${safe(text)}</li>`).join('')}</ul>
 <h2>What a signature means</h2>
 <p>${safe(sign)}</p>
-<table class="sign">${row('Where the requests came from', '')}${row('Who read the answers', '')}${row('Decided by, and date', '')}</table>
+<table class="sign">${row('Where the requests came from', '')}${row('Who read the answers', '')}${yes ? row('Share of requests to move first', '') : ''}${row('Decided by, and date', '')}</table>
 ${bad.length ? `<section class="cases"><h2>Rejected answers${bad.length > shown ? `: ${shown} of ${count(bad.length)}` : ''}</h2>
 <p><small>They can hold private text. Share this page only with people who may read them.</small></p>
 ${same ? `<p><small>Every request began with this instruction</small></p><blockquote>${safe(same.trim())}</blockquote>` : ''}${cases}</section>` : ''}</body></html>
