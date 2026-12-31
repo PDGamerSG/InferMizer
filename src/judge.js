@@ -590,7 +590,13 @@ Reply with one JSON object and nothing else:
   }
 
   function checksFile(all, labels = [], options = {}) {
-    return checks().file(records(select(all, options.candidate), labels, options));
+    const pairs = select(all, options.candidate), lines = records(pairs, labels, options);
+    if (options.bare) return checks().file(lines, [], true);
+    // A model can pass over all and fail in one language. The checks hold no text, so the file has to say it.
+    const { byScript } = typeof InferLanguage !== 'undefined' ? InferLanguage : require('./language');
+    const failing = byScript(applyLabels(pairs, matchingLabels(pairs, labels)), options.limits).filter(item => item.state === 'failing');
+    return checks().file(lines, failing.map(({ task, current, candidate, script, passed, checked }) => ({ task, current, candidate,
+      status: 'Below quality target', reason: 'Requests in ' + script + ' script: only ' + passed + ' of ' + checked + ' answers were good.' })));
   }
 
   function assess(all, labels = [], options = {}) {

@@ -53,7 +53,7 @@ each('names: another spelling never changes a decision', r => {
 const bill = list => usage.parse(usage.header + [...new Map(list.map(pair => [pair.employee + pair.candidateModel, pair])).values()].map((pair, i) => `\n${day(i - 20)},${pair.employee},Team,Triage,Large,${pair.candidateModel},5000,50,5,0,0,0`).join(''));
 const workspace = rows => engine.analyze(rows, { today: '2026-12-31' }).workloads.map(item => item.employee + ' ' + short(item)).sort();
 // The lines as they are. `checks.file` would judge each part again.
-const file = lines => [...lines, { type: 'end', v: 1, checks: lines.filter(line => line.type === 'check').length, candidates: lines.filter(line => line.type !== 'check').length }].map(line => JSON.stringify(line)).join('\n') + '\n';
+const file = lines => [...lines, { type: 'end', v: 1, checks: lines.filter(line => line.type === 'check').length, candidates: lines.filter(line => line.type === 'candidates').length, decisions: lines.filter(line => line.type === 'decision').length }].map(line => JSON.stringify(line)).join('\n') + '\n';
 each('several files: how the checks are split, repeated and sorted never changes a decision', r => {
   const list = answers(r), rows = bill(list), lines = checks.parse(judge.checksFile(list));
   // An older export can hold another result for the same answer. The stricter one must win, whichever file comes last.

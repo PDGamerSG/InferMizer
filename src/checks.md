@@ -27,8 +27,20 @@ A second kind of line keeps the order of candidates, also when the file holds on
 | `task`, `current` | The place that the candidates compete for |
 | `tested` | List of `{candidate, version, since}`: each candidate and version that was tested, with the day of its first check |
 
-End each file with a line like `{"type":"end","v":1,"checks":60,"candidates":1}`.
-Count check lines and candidates lines before merging duplicate IDs. When files
+A third kind of line says what the writer decided about each candidate:
+
+| Field | Content |
+|---|---|
+| `type`, `v` | `"decision"`, `1` |
+| `task`, `current`, `candidate` | The place and the smaller model |
+| `status` | The writer's decision, such as `Recommend` or `Totals disagree` |
+| `reason` | Why, in one sentence. Left out for a yes |
+| `veto` | `true` if the checks alone would say yes and the writer knows better: a mistake that only the usage file shows, totals that disagree, or a language that fails |
+
+A decision can turn a yes into a no and never the other way. Every reader applies a veto, also after files were joined. The other decisions are for the gateway command, which reads one file: it starts nothing without a line that says yes and checks that confirm it. A file from before this line approves nothing at the gateway.
+
+End each file with a line like `{"type":"end","v":1,"checks":60,"candidates":1,"decisions":1}`.
+Count each kind of line before merging duplicate IDs. When files
 are joined, add their closing counts, wherever those lines appear. Refuse a
 missing closing line or a mismatch. Export older checks again from the original
 answers so that a partial file cannot pass for a complete one.

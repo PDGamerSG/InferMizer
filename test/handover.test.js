@@ -1,0 +1,139 @@
+'use strict';
+
+// The way from a checks file to the gateway may only make a decision stricter. Everything is invented and runs here.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const checks = require('../src/checks');
+const engine = require('../src/engine');
+const start = require('../src/start');
+const judge = require('../src/judge');
+const usage = require('../src/usage');
+const { main } = require('../gateway/ctl');
+const { configure } = require('../gateway/config');
+const { createGateway } = require('../gateway/index');
+const { random } = require('../evaluation/repeats');
+
+const day = n => new Date(Date.UTC(2026, 10, 1 + n)).toISOString().slice(0, 10), hex = n => n.toString(16).padStart(16, '0');
+let next = 1;
+const check = (more = {}) => { const id = hex(next++); return { type: 'check', v: 1, date: day(0), employee: 'P', team: 'S', task: 'Refund', current: 'Large', candidate: 'Small', id, family: id, outcome: 'pass', critical: false, basis: 'person', sure: true, costMicros: 1000, candidateCostMicros: 100, ...more }; };
+const many = (n, more) => Array.from({ length: n }, () => check(more));
+const secrets = { client: 'c'.repeat(32), admin: 'a'.repeat(32) };
+
+async function gateway(t, more = {}) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hand-')), file = path.join(folder, 'checks.jsonl'), model = (name, input) => ({ provider: 'p', model: name, price: { input, output: input } });
+  const g = createGateway(configure({ port: 0, dataDir: path.join(folder, 'data'), providers: { p: { url: 'http://127.0.0.1:9/v1' } }, models: { Large: model('l', 3), Small: model('s', 0.1), Tiny: model('t', 0.05) },
+    shadow: { sample: 0, candidates: { Large: ['Small', 'Tiny'] } }, ...more }, {}), secrets, { now: () => Date.parse(day(20)) });
+  const port = String(await g.listen());
+  t.after(async () => { await g.close(); fs.rmSync(folder, { recursive: true, force: true }); });
+  const call = async (url, body) => (await fetch('http://127.0.0.1:' + port + url, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + secrets.admin, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) })).json();
+  return { call, status: async (task = 'Refund') => (await call('/api/status')).decisions.find(item => item.task === task),
+    async send(text, ...args) {
+      const said = [];
+      fs.writeFileSync(file, text);
+      let error;
+      await main(['evidence', '--checks', file, '--port', port, ...args], { env: { INFERMIZER_ADMIN_TOKEN: secrets.admin }, print: line => said.push(line) }).catch(problem => { error = problem.message; });
+      return { text: said.join('\n'), error };
+    } };
+}
+// What the page First decision exports, with a usage file that may say no.
+function page(usageRow, bad = 0, n = 100) {
+  const csv = usage.header + '\n' + usageRow + '\n', rows = usage.parse(csv), [item] = start.tasks(rows);
+  const pairs = start.answers('request,current_answer,smaller_answer\n' + Array.from({ length: n }, (_, i) => `Question ${String.fromCharCode(97 + i % 26)}${String.fromCharCode(97 + Math.floor(i / 26))} please,Yes ${i},Sure ${i}`).join('\n'), item, day(10));
+  const labels = start.order(pairs).map((pair, i) => ({ id: pair.id, hash: judge.answerHash(pair), choice: i < bad ? 'current' : 'same', critical: false }));
+  return start.decide(rows, item, pairs, labels);
+}
+const row = tail => `${day(9)},P,S,Refund,Large,Small,1000,40,4,${tail}`;
+
+test('1. a no from the usage file reaches the gateway', async t => {
+  assert.equal(page(row('0,0,0')).item.status, 'Recommend');
+  for (const [tail, status] of [['100,99,1', 'Critical failure'], ['300,200,0', 'Totals disagree']]) {
+    const g = await gateway(t), result = page(row(tail));
+    assert.equal(result.item.status, status);
+    const said = await g.send(result.file);
+    assert.doesNotMatch(said.text, /promote|Recommend/, status);
+    assert.notEqual((await g.status()).status, 'Recommend');
+    assert.match((await g.call('/api/promote', { task: 'Refund', current: 'Large', candidate: 'Small' })).error.message, /Not enough evidence/);
+    // The workspace reads the same file and says no as well.
+    const rows = usage.parse(usage.header + '\n' + row('0,0,0') + '\n'), added = checks.add(rows, result.file).rows;
+    assert.notEqual(engine.analyze(added, 30).workloads[0].status, 'Recommend');
+  }
+  const g = await gateway(t), yes = await g.send(page(row('0,0,0')).file);
+  assert.match(yes.text, /Recommend[\s\S]*promote --task 'Refund'/);
+});
+test('1b. ten more answers must be read first, and the command says so', async t => {
+  const g = await gateway(t), csv = usage.header + '\n' + row('0,0,0') + '\n', rows = usage.parse(csv), [item] = start.tasks(rows);
+  const pairs = start.answers('request,current_answer,smaller_answer\n' + Array.from({ length: 100 }, (_, i) => `Question ${String.fromCharCode(97 + i % 26)}${String.fromCharCode(97 + Math.floor(i / 26))},Yes,${i < 90 ? 'Yes' : 'No'}`).join('\n'), item, day(10));
+  const result = start.decide(rows, item, pairs, []);
+  assert.equal(start.say(result).tone, 'wait');
+  assert.doesNotMatch((await g.send(result.file)).text, /promote/);
+});
+test('2. a refused task does not stop the others, and blocks go first', async t => {
+  const g = await gateway(t), text = checks.file([...many(60, { task: 'Aa', candidate: 'Unknown' }), ...many(60, { task: 'Ab' }), ...many(59, { task: 'Bb' }), check({ task: 'Bb', outcome: 'fail', critical: true })]);
+  const said = await g.send(text);
+  assert.match(said.error, /Aa/);
+  assert.equal((await g.status('Bb')).status, 'Critical failure');
+  assert.equal((await g.status('Ab')).status, 'Recommend');
+  assert.ok(said.text.indexOf('Bb') < said.text.indexOf('Ab'));
+});
+test('3. a recent fall stays, also when only the gateway knows the prices', async t => {
+  const g = await gateway(t), free = { costMicros: null, candidateCostMicros: null };
+  const text = checks.file([...many(500, free), ...many(85, { ...free, date: day(5) }), ...many(15, { ...free, date: day(5), outcome: 'fail' })]);
+  await g.send(text);
+  const { status, reason } = await g.status();
+  assert.equal(status, 'On hold');
+  assert.match(reason, /Recent failures/);
+});
+test('5. unread answers are not bad answers', async t => {
+  const g = await gateway(t);
+  await g.send(checks.file(many(100)));
+  assert.equal((await g.call('/api/promote', { task: 'Refund', current: 'Large', candidate: 'Small' })).share, 0.1);
+  const said = await g.send(checks.file([...many(100), ...many(60, { outcome: 'ungraded', basis: undefined, sure: false, date: day(1) })]));
+  assert.match(said.text, /60 answers have no result yet. Nothing was sent/);
+  assert.equal((await g.call('/api/status')).routes.length, 1);
+  // Bad news among the read ones still goes out.
+  await g.send(checks.file([...many(60), ...many(40, { outcome: 'fail' }), ...many(10, { outcome: 'ungraded', basis: undefined, sure: false })]));
+  assert.equal((await g.call('/api/status')).routes.length, 0);
+});
+test('6. a result that the gateway could not save is an error', async t => {
+  const server = http.createServer((request, response) => { request.resume(); response.end(JSON.stringify({ status: 'Critical failure', saved: false })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hand-')), file = path.join(folder, 'c.jsonl');
+  t.after(() => { server.close(); fs.rmSync(folder, { recursive: true }); });
+  fs.writeFileSync(file, checks.file(many(60)));
+  await assert.rejects(main(['evidence', '--checks', file, '--port', String(server.address().port)], { env: { INFERMIZER_ADMIN_TOKEN: secrets.admin }, print() {} }), /could not save/);
+});
+test('7. a language that fails stops the checks file of the judge too', async t => {
+  const pair = (i, text, ok) => ({ id: 'x' + i, date: day(1), employee: 'P', team: 'S', task: 'Refund', currentModel: 'Large', candidateModel: 'Small', messages: [{ role: 'user', content: text + ' ' + String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26)) }],
+    current: { text: 'a' + i, costMicros: 1000 }, candidate: { text: 'b' + i, costMicros: 100 }, ok });
+  const pairs = [...Array.from({ length: 300 }, (_, i) => pair(i, 'Where is my refund', true)), ...Array.from({ length: 20 }, (_, i) => pair(300 + i, 'मेरा पैसा कहाँ है', i < 8))];
+  const labels = pairs.map(one => ({ id: one.id, hash: judge.answerHash(one), choice: one.ok ? 'same' : 'current', critical: false })), text = judge.checksFile(pairs.map(({ ok, ...one }) => one), labels);
+  const g = await gateway(t), said = await g.send(text);
+  assert.doesNotMatch(said.text, /promote/);
+  assert.match(said.text, /Devanagari/);
+  const rows = usage.parse(usage.header + '\n' + row('0,0,0') + '\n');
+  assert.notEqual(engine.analyze(checks.add(rows, text).rows, 30).workloads[0].status, 'Recommend');
+});
+test('a file without a decision approves nothing', async t => {
+  const g = await gateway(t), lines = checks.file(many(100)).trim().split('\n').map(line => JSON.parse(line)), old = lines.filter(line => line.type !== 'decision').map(({ decisions, ...line }) => JSON.stringify(line)).join('\n') + '\n';
+  const said = await g.send(old);
+  assert.doesNotMatch(said.text, /promote/);
+  assert.match(said.text + said.error, /names no decision.*Export the checks again/);
+  // Cutting only the line with the decision is noticed.
+  assert.throws(() => checks.parse(lines.filter(line => line.type !== 'decision').map(line => JSON.stringify(line)).join('\n')), /incomplete/);
+});
+test('for any file, the gateway says yes only if the page and the checks both do', async t => {
+  const pick = random(11), int = n => Math.floor(pick() * n), seen = { yes: 0, no: 0 };
+  for (let run = 0; run < 150; run++) {
+    const g = await gateway(t), risk = [0, 0.02, 0.05, 0.12][int(4)], n = 40 + int(200), unknown = pick() < 0.2;
+    const list = Array.from({ length: n }, (_, i) => check({ date: day(int(12)), outcome: pick() < risk ? 'fail' : 'pass', ...(pick() < 0.003 && { outcome: 'fail', critical: true }), ...(unknown && { costMicros: null, candidateCostMicros: null }), ...(pick() < 0.02 && { outcome: 'ungraded', basis: undefined, sure: false, critical: false }) }));
+    const veto = pick() < 0.3 ? [{ task: 'Refund', current: 'Large', candidate: 'Small', status: ['Totals disagree', 'Critical failure', 'On hold'][int(3)], reason: 'Invented reason' }] : [];
+    const text = checks.file(list, veto), [own] = checks.decide(checks.parse(text)), said = await g.send(text), at = (await g.status())?.status;
+    if (own.status !== 'Recommend' || veto.length) { assert.doesNotMatch(said.text, /promote/, 'run ' + run); assert.notEqual(at, 'Recommend', 'run ' + run); seen.no++; }
+    else { assert.equal(at, 'Recommend', 'run ' + run); seen.yes++; }
+  }
+  assert.ok(seen.yes > 8 && seen.no > 20, JSON.stringify(seen));
+});

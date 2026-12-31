@@ -180,7 +180,7 @@ test('a second file of checks that mostly fail is not ignored', () => {
 
 test('a critical failure without matching usage is named', () => {
   const added = usage.addChecks(read(spend('2026-12-01')), read(spend('2026-12-10', 'Small', '60,60,0'), spend('2026-12-10', 'Small', '60,50,3').replace(',A,', ',B,')));
-  assert.match(explainAdded(added), /critical/);
+  assert.match(explainAdded(added), /3 serious mistakes in checks without matching usage/);
 });
 
 test('a candidate that was checked later does not become the first one', () => {

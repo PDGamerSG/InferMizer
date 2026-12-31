@@ -20,13 +20,47 @@ const help = `Usage: node gateway/ctl.js COMMAND [options]
 Set INFERMIZER_ADMIN_TOKEN. Use --port if the gateway does not use 8788, and --json for the full reply.
 `;
 
-// The checks file holds single answers. The gateway gets the totals of the same decision that the pages show.
-function fromChecks(text, { task, current, candidate }) {
+// The checks file holds single answers and what its writer decided. The gateway gets the totals. On this way a no can
+// never become a yes: only a decision that says yes, and that the checks confirm, is sent without a hold.
+function fromChecks(text, { task, current, candidate }, after) {
   const checks = require('../src/checks'), { fold } = require('../src/engine'), { evidence } = require('../judge/run');
-  const items = evidence(checks.decide(checks.parse(text))).filter(item => task === undefined || fold(item.task) === fold(task));
-  if (!items.length) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
-  if ((current ?? candidate) !== undefined && items.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
-  return items.map(item => ({ ...item, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) }));
+  const all = checks.parse(text), records = after ? all.filter(r => r.type !== 'check' || r.critical || r.date > after) : all, id = item => JSON.stringify([item.task, item.current, item.candidate]);
+  const said = new Map(checks.decisions(all).map(item => [id(item), item])), wanted = item => task === undefined || fold(item.task) === fold(task), decided = checks.decide(records).filter(wanted);
+  if (!decided.length && !after) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
+  if ((current ?? candidate) !== undefined && decided.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
+  const items = evidence(decided).map((item, i) => {
+    const own = said.get(id(item)), row = decided[i], name = { ...item, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) };
+    // Unread answers are neither good nor bad. Sent as bad ones they would end a good switch.
+    if (own && row.pending && !item.critical && row.status === 'More samples needed' && own.status !== 'Critical failure') return { item: name, wait: row.pending };
+    const no = !own ? 'The checks file names no decision' : ['Recommend', 'Cost unknown'].includes(own.status) ? '' : own.status + (own.reason ? '. ' + own.reason : '');
+    if (no) name.hold = no.slice(0, 200).trim();
+    // A serious mistake that only the usage file shows blocks here too.
+    if (own?.status === 'Critical failure' && !name.critical) Object.assign(name, { critical: 1, passed: Math.min(name.passed, name.checked - 1) });
+    return { item: name, no, old: !own };
+  });
+  // Bad news first. Nothing after it may keep it from the gateway.
+  return items.sort((a, b) => Number(Boolean(b.item.critical)) - Number(Boolean(a.item.critical)) || Number(Boolean(b.no)) - Number(Boolean(a.no)));
+}
+async function sendChecks(text, fields, port, env, print) {
+  const errors = [], queue = fromChecks(text, fields).map(one => ({ ...one }));
+  for (const { item, no, old, wait, again } of queue) {
+    const name = item.task + ', ' + item.current + ' to ' + item.candidate + ': ';
+    if (wait) { print(name + wait + (wait === 1 ? ' answer has' : ' answers have') + ' no result yet. Nothing was sent. Read them first.'); continue; }
+    try {
+      const { status, hold, saved, after } = await send(port, 'evidence', env, item);
+      if (after && !again) {
+        const [fresh] = fromChecks(text, { ...fields, task: item.task }, after).filter(one => one.item.candidate === item.candidate && one.item.current === item.current);
+        print(name + 'only checks from after ' + after + ' count, because the switch was taken back.' + (fresh ? '' : ' There are none yet.'));
+        if (fresh) queue.push({ ...fresh, again: true });
+        continue;
+      }
+      if (saved === false) errors.push(name + 'the gateway could not save the result. Free its disk and send it again');
+      print(name + item.passed + ' of ' + item.checked + ' good. ' + status + (hold ?? no ? '. ' + (no || hold) : ''));
+      if (old) print('This file names no decision, so it approves nothing. Export the checks again with this version.');
+      if (status === 'Recommend' && !no && saved !== false) print('Start the switch with:\nnode gateway/ctl.js promote --task ' + quoted(item.task) + ' --current ' + quoted(item.current) + ' --candidate ' + quoted(item.candidate) + (port === '8788' ? '' : ' --port ' + port));
+    } catch (error) { errors.push(name + error.message); }
+  }
+  if (errors.length) throw new Error(errors.join('\n'));
 }
 const quoted = text => "'" + String(text).replaceAll("'", "'\\''") + "'";
 
@@ -73,11 +107,7 @@ async function main(args, { env = process.env, print = console.log } = {}) {
   if (!env.INFERMIZER_ADMIN_TOKEN) throw new Error('Set the environment variable INFERMIZER_ADMIN_TOKEN');
   if (command === 'evidence' && !file && !checks) throw new Error('Give --checks with a checks file, or --file with totals');
   if (command === 'evidence' && checks) {
-    for (const item of fromChecks(fs.readFileSync(checks, 'utf8'), fields)) {
-      const { status, hold } = await send(port, command, env, item), name = item.task + ', ' + item.current + ' to ' + item.candidate + ': ' + item.passed + ' of ' + item.checked + ' good';
-      print(name + '. ' + status + (hold ? '. ' + hold : ''));
-      if (status === 'Recommend') print('Start the switch with:\nnode gateway/ctl.js promote --task ' + quoted(item.task) + ' --current ' + quoted(item.current) + ' --candidate ' + quoted(item.candidate) + (port === '8788' ? '' : ' --port ' + port));
-    }
+    await sendChecks(fs.readFileSync(checks, 'utf8'), fields, port, env, print);
     return;
   }
   const body = change && JSON.stringify(file ? { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...fields } : fields);

@@ -164,7 +164,12 @@ const InferEngine = (() => {
 
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
   // but must recalculate the allowance for later candidates at each target.
+  /** A `veto` comes with a checks file. It knows more than the checks, so it can turn a yes into a no and nothing else. */
   function decide(row, limits = policy) {
+    const answer = weigh(row, limits);
+    return row.veto && answer.status === 'Recommend' ? { ...answer, status: row.veto.status, reason: 'veto', savings: 0 } : answer;
+  }
+  function weigh(row, limits) {
     if (row.views) {
       const answers = row.views.map(view => {
         const input = { ...view, ending: row.ending, unmatched: row.unmatched, otherCritical: row.otherCritical, critical: Math.max(view.critical, row.critical) };

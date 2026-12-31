@@ -16,6 +16,8 @@ const InferChecks = (() => {
     if (r.type === 'candidates') return fields(r, ['type','v','task','current','tested','planned']) && Array.isArray(r.tested) && r.tested.length &&
       r.tested.every(t => fields(t, ['candidate','version','since']) && validModel(t, r.current) && date(t.since)) &&
       (r.planned === undefined || Number.isSafeInteger(r.planned) && r.planned > 0);
+    if (r.type === 'decision') return fields(r, ['type','v','task','current','candidate','status','reason','veto']) && validModel(r, r.current) && label(r.status) &&
+      (r.reason === undefined || label(r.reason, 1000)) && (r.veto === undefined || r.veto === true && r.status !== 'Recommend');
     return r.type === 'check' && fields(r, ['type','v','id','family','date','employee','team','task','current','candidate','version',
       'outcome','basis','sure','critical','costMicros','candidateCostMicros','grade','grader']) && hex(r.id) && hex(r.family) && date(r.date) && label(r.employee) && label(r.team) && validModel(r, r.current)
       && typeof r.critical === 'boolean' && typeof r.sure === 'boolean' && cost(r.costMicros) && cost(r.candidateCostMicros)
@@ -27,27 +29,30 @@ const InferChecks = (() => {
   function parse(text) {
     if (text.length > limit || new TextEncoder().encode(text).length > limit) throw Error('Checks exceed 32 MiB');
     const records = [];
-    let checks = 0, expected = 0, candidates = 0, closed = false;
+    let checks = 0, expected = 0, candidates = 0, decisions = 0, stated = 0, closed = false;
     for (const [i, line] of text.split('\n').entries()) {
       if (!line.trim()) continue;
       try {
         const record = JSON.parse(line);
         if (record?.type === 'end') {
-          if (record.v !== 1 || !fields(record, ['type','v','checks','candidates']) ||
-              ![record.checks, record.candidates].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error();
+          if (record.v !== 1 || !fields(record, ['type','v','checks','candidates','decisions']) ||
+              ![record.checks, record.candidates, record.decisions ?? 0].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error();
           expected += record.checks;
           candidates += record.candidates;
+          stated += record.decisions ?? 0;
           closed = true;
           continue;
         }
         if (!valid(record)) throw Error();
         if (record.type === 'check') checks++;
+        if (record.type === 'decision') decisions++;
         records.push(record);
       } catch { throw Error('Invalid check record on line ' + (i + 1)); }
     }
     if (!closed) throw Error('The file is incomplete: missing closing line. Export the checks again.');
     if (checks !== expected) throw Error('The file is incomplete: ' + checks + ' of ' + expected + ' checks.');
-    if (records.length - checks !== candidates) throw Error('The file is incomplete: ' + (records.length - checks) + ' of ' + candidates + ' candidates lines.');
+    if (decisions !== stated) throw Error('The file is incomplete: ' + decisions + ' of ' + stated + ' decisions.');
+    if (records.length - checks - decisions !== candidates) throw Error('The file is incomplete: ' + (records.length - checks - decisions) + ' of ' + candidates + ' candidates lines.');
     if (!records.length) throw Error('No checks in file');
     return records;
   }
@@ -72,6 +77,7 @@ const InferChecks = (() => {
   function collect(records) {
     const places = new Map(), ids = new Map();
     for (const r of records) {
+      if (r.type === 'decision') continue;
       const entry = group(places, place(r), () => ({ tested: new Map(), models: new Map(), planned: 1 }));
       entry.planned = Math.max(entry.planned, r.planned ?? 1);
       for (const t of r.tested ?? [r]) {
@@ -133,7 +139,13 @@ const InferChecks = (() => {
   }
 
   // Set the flag on export and recompute it after joining, with the same rule.
-  function file(records) {
+  const pairKey = r => JSON.stringify([r.task, r.current, r.candidate]);
+  /**
+   * The checks as text, with the decision about each candidate. `stricter` holds decisions of the writer that know more than
+   * the checks, as { task, current, candidate, status, reason }: a veto of the usage file, or a language that fails. If the
+   * checks alone would say yes, the line becomes a veto for every reader. `soft` ones only wait, and `bare` writes none.
+   */
+  function file(records, stricter = [], bare = false) {
     const lines = [];
     for (const [id, { models, tested, planned }] of collect(records)) {
       const [task, current] = JSON.parse(id);
@@ -151,8 +163,20 @@ const InferChecks = (() => {
         }
       }
     }
-    const checks = lines.filter(r => r.type === 'check').length;
-    lines.push({ type: 'end', v: 1, checks, candidates: lines.length - checks });
+    const checks = lines.filter(r => r.type === 'check').length, candidates = lines.length - checks, known = new Map();
+    if (!bare) {
+      const spell = engine.names(), found = decide(lines), given = respell([...found, ...records.filter(r => r.veto), ...stricter], spell).slice(found.length);
+      for (const { task, current, candidate, status } of found) known.set(pairKey({ task, current, candidate }), { type: 'decision', v: 1, task, current, candidate, status });
+      for (const { task, current, candidate, status, reason, soft } of given) {
+        const line = known.get(pairKey({ task, current, candidate }));
+        if (!line || status === 'Recommend') continue;
+        if (line.veto && line.status === 'Critical failure') continue;
+        const veto = !soft && (line.veto || line.status === 'Recommend');
+        Object.assign(line, { status, ...(reason && { reason: reason.replace(/\s+/g, ' ').trim().slice(0, 1000).trim() }), ...(veto && { veto }) });
+      }
+      lines.push(...known.values());
+    }
+    lines.push({ type: 'end', v: 1, checks, candidates, ...(known.size && { decisions: known.size }) });
     return lines.map(r => JSON.stringify(r)).join('\n') + '\n';
   }
 
@@ -213,8 +237,10 @@ const InferChecks = (() => {
   const assume = (records, version) => records.map(r => r.type === 'check' && !r.version ? { ...r, version } : r);
 
   function inputs(records, limits = engine.policy, byPerson = false) {
-    const result = [];
-    for (const { models, tested, planned } of collect(respell(records)).values()) {
+    const result = [], spelled = respell(records), vetoes = new Map();
+    // A no that the checks cannot show. The order of files does not matter, so a serious one wins.
+    for (const r of spelled) if (r.veto && vetoes.get(pairKey(r))?.status !== 'Critical failure') vetoes.set(pairKey(r), { status: r.status, reason: r.reason });
+    for (const { models, tested, planned } of collect(spelled).values()) {
       const trials = comparison({ models, tested, planned });
       for (const list of models.values()) {
         const { task, current, candidate } = list[0];
@@ -248,7 +274,8 @@ const InferChecks = (() => {
             if (part.some(r => !sure(r) && r.outcome !== 'ungraded')) input.sureView = view(part, sure, known);
             views.push(input);
           }
-          result.push({ ...views[0], ...(views.length > 1 && { views }) });
+          const veto = vetoes.get(pairKey({ task, current, candidate }));
+          result.push({ ...views[0], ...(views.length > 1 && { views }), ...(veto && { veto }) });
         }
       }
     }
@@ -320,7 +347,10 @@ const InferChecks = (() => {
     return results.get(id);
   }
 
-  return { parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
+  /** What the writer of a file decided, by task and models. */
+  const decisions = records => respell(records).filter(r => r.type === 'decision');
+
+  return { decisions, parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
 
 })();
 if (typeof module !== 'undefined') module.exports = InferChecks;

@@ -79,6 +79,14 @@ test('a yes on the page becomes a switch without typing a name or a number again
   good = false;
   for (let i = 0; i < 12; i++) await ask();
   assert.equal(await ask(), 'Large', 'failures send all requests back');
+  // The old model also answers when a single call fails. So look at the switch itself, and at who is asked.
+  await run('status');
+  assert.match(said.join('\n'), /No switch is running/);
+  await run('log');
+  assert.match(said.join('\n'), /roll back 0%/);
+  const asked = provider.seen.filter(({ body }) => body.model === 'small-id').length;
+  for (let i = 0; i < 10; i++) await ask();
+  assert.equal(provider.seen.filter(({ body }) => body.model === 'small-id').length, asked, 'nobody asks the smaller model any more');
 });
 
 test('other model names in the gateway are named once, and a file with a serious mistake stops the switch', async t => {

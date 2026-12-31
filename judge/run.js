@@ -149,7 +149,10 @@ function evidence(decisions) {
       total.checked = item.checkDays.reduce((sum, day) => sum + day.checked, 0);
       total.passed = item.checkDays.reduce((sum, day) => sum + day.passed, 0);
     }
-    if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status.slice(0, 200);
+    // Without prices both would only say that the cost is unknown. The gateway can learn the prices later, so ask as if
+    // the switch paid. A fall that the totals do not show must stay visible.
+    const priced = row => engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }).status, status = item.status === 'Cost unknown' ? priced(item) : item.status;
+    if (status !== 'Recommend' && (engine.decide(total).status === 'Recommend' || item.status === 'Cost unknown' && priced(total) === 'Recommend')) total.hold = status.slice(0, 200);
     if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
     return total;
   });

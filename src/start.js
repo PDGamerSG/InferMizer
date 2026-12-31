@@ -294,12 +294,12 @@ const InferStart = (() => {
   // A click changes one check. Reuse the others until a new table is opened.
   // Always rebuild the task decision from all the checks, including repeats.
   function records(taken, labels, planned, prepared) {
-    if (!prepared) return checks.parse(judge.checksFile(taken, labels, { planned }));
+    if (!prepared) return checks.parse(judge.checksFile(taken, labels, { planned, bare: true }));
     const byId = new Map(labels.map(label => [label.id, label]));
     return taken.flatMap((pair, index) => {
       const label = byId.get(pair.id), cached = prepared.records.get(pair);
       if (cached && cached.label === label) return cached.lines;
-      const lines = checks.parse(judge.checksFile([pair], label ? [label] : [], { planned }));
+      const lines = checks.parse(judge.checksFile([pair], label ? [label] : [], { planned, bare: true }));
       if (index) prepared.records.set(pair, { label, lines });
       return lines;
     });
@@ -347,7 +347,10 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
-    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, get answers() { return tally(found, given); }, shortest: simple ? engine.fewest(result, limits) : null };
+    // The file says what this page says, with a no from the usage file and with answers that must still be read.
+    const file = (words = say({ item: result, ...counts }, limits)) => data && checks.file(data, words.tone === 'go' ? [] : [{ task: item.task, current: item.current, candidate: item.candidate,
+      status: result.status === 'Recommend' ? 'On hold' : result.status, soft: result.status === 'Recommend', reason: words.decision + '. ' + words.reason }]);
+    return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;
