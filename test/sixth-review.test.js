@@ -336,3 +336,41 @@ test('14d. tasks that only look alike stay apart', async t => {
   await g.evidence(report(100, 98, { task: 'Step ①', critical: 1 }));
   assert.equal((await g.evidence(report(100, 100, { task: 'Step 1' }))).body.status, 'Recommend');
 });
+
+test('15. a log of this version never holds two names, whatever the requests, copies in flight and restarts', async t => {
+  const g = await start(t, { sample: 1 }), ask = (task, n) => g.post('/v1/chat/completions', { model: 'large', messages: [{ role: 'user', content: 'Mixed ' + word(n) }] }, secrets.client, { 'x-infermizer-employee': 'A', 'x-infermizer-team': 'S', 'x-infermizer-task': task });
+  // The first copy is still running when the second spelling arrives.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  g.reply = request => request.model === 'small' ? gate.then(() => ({ text: 'ok' })) : { text: 'ok' };
+  await ask('Refund', 1);
+  await ask('refund', 2);
+  release();
+  await g.settled();
+  await g.restart();
+  assert.deepEqual([...new Set((await g.get('status')).decisions.map(item => item.task))], ['Refund']);
+  g.reply = () => ({ text: 'ok' });
+
+  let state = 41, number = 10;
+  const below = n => { state = Math.imul(state ^ state >>> 15, 2246822507) + 0x6d2b79f5 | 0; return ((state ^ state >>> 13) >>> 0) % n; };
+  for (let step = 0; step < 60; step++) {
+    const task = ['Refund', 'refund', 'REFUND', 'Notes', 'notes', 'Triage', 'tRIAGE'][below(7)];
+    try {
+      if (below(8) === 0) await g.restart();
+      else if (below(6) === 0) await g.evidence(report(1 + below(120), undefined, { task, checked: 100 + step, passed: 100 + step }));
+      else if (below(8) === 0) await g.promote({ task });
+      else await Promise.all(Array.from({ length: 1 + below(4) }, () => ask(['Refund', 'refund', 'Notes', 'nOTES', 'Triage', 'triage'][below(6)], ++number)));
+    } catch (error) { error.message = 'step ' + step + ': ' + error.message; throw error; }
+  }
+  await g.settled();
+  await g.restart();
+});
+
+test('15b. an older log is refused before anything is written', async t => {
+  const g = await start(t), log = g.file('rollouts.jsonl');
+  const old = ['Refund', 'refund'].map(task => JSON.stringify({ at: '2026-11-30T10:00:00.000Z', action: 'critical', task, current: 'large', candidate: 'small', reason: 'Critical failure' })).join('\n') + '\n';
+  await assert.rejects(g.restart(() => { for (const name of fs.readdirSync(g.file('.'))) if (/\.json/.test(name)) fs.rmSync(g.file(name)); fs.writeFileSync(log, old); }), /“Refund” and “refund”/);
+  assert.equal(fs.readFileSync(log, 'utf8'), old);
+  g.config.dataDir = g.file('new');
+  await g.open();
+});

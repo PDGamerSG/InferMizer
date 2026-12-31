@@ -2,6 +2,19 @@
 
 const fs = require('node:fs');
 
+// "Refund", "refund" and the same letters in full width are one task. "m²" and "m2" stay apart.
+const fold = name => name.normalize('NFC').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).trim().toLowerCase().replace(/\s+/g, ' ');
+// An older version could write two spellings of one task to the log. Their checks, blocks and switches were counted
+// apart, and nobody can join them safely afterwards.
+function oneName(items) {
+  const first = new Map();
+  for (const { task } of items) {
+    const old = first.get(fold(task));
+    if (old !== undefined && old !== task) throw new Error('The log holds two names for one task: “' + old + '” and “' + task + '”. Keep this folder, set another dataDir, '
+      + 'and send new checks there. Send critical failures again too, because the new folder does not know them.');
+    first.set(fold(task), task);
+  }
+}
 const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
 const recent = 500; // Compared answers per workload that can be read again after a kill.
 const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
@@ -165,4 +178,4 @@ function readLog(file) {
   return s;
 }
 
-module.exports = { state, workload, visible, apply, imported, readLog };
+module.exports = { state, workload, visible, apply, imported, readLog, fold, oneName };
