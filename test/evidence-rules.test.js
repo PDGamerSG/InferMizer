@@ -614,3 +614,27 @@ test('a rejected grade or label does not offset four grading errors among 35 acc
     assert.equal(judge.assess(pairs, labels).decisions[0].judgeProof.usable, false);
   }
 });
+
+test('a failed candidate cannot cancel a comparison that was already planned', () => {
+  const pairs = examples(45);
+  const other = { ...spoil(examples(1, 2)[0]), candidateModel: 'other' };
+  const before = judge.checksFile(pairs, [], { planned: 2 });
+  for (const text of [before, before + file([other]), file([other]) + before]) {
+    assert.equal(resultOf(reader.parse(text)).status, 'More samples needed');
+  }
+});
+
+test('an earlier ungraded copy cannot increase the share of fixed rules', () => {
+  const items = records(71, 2);
+  for (const [i, item] of items.slice(0, 60).entries()) Object.assign(item, {
+    grade: 'pass', grader: 'a'.repeat(16), basis: i < 29 ? 'person' : 'judge', sure: i < 29
+  });
+  items[70].id = '7c00000000000000'; // Draw between 29/60 and 29/59.
+  const copy = records(1)[0];
+  copy.family = items[35].family;
+  for (const list of [items, items.concat(miss(copy, true)), items.concat(miss(copy))]) {
+    const item = resultOf(list);
+    assert.equal(item.sureView.passed, 39);
+    assert.notEqual(item.status, 'Recommend');
+  }
+});

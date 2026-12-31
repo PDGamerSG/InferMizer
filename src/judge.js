@@ -321,10 +321,14 @@ Reply with one JSON object and nothing else:
     return { reports, usable, status: usable ? 'See each rubric' : 'Do not use' };
   }
 
-  // One example of each group of near copies, for calibration and support: one that a person has
-  // read, if there is one. The choice does not look at what the person decided.
+  // For calibration keep a false pass ahead of another label on a near copy.
   function examples(pairs, byId, options) {
-    return compare.independent(pairs, options?.copies, pair => Number(byId.has(pair.id)));
+    return compare.independent(pairs, options?.copies, pair => {
+      if (!pair.judge?.orders) return 0;
+      const label = byId.get(pair.id);
+      if (!label) return 1;
+      return !accepted(label) && passes(pair.review, options?.tolerance) ? 3 : 2;
+    });
   }
 
   function auditOne(pairs, byId, options) {

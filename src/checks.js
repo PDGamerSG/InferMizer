@@ -103,17 +103,27 @@ const InferChecks = (() => {
   // The grade before a person read the answer lets two files prove the same
   // judge together. Never borrow labels from another candidate or version.
   function calibrate(list) {
-    const graders = new Set(), seen = new Set();
+    if (!list.some(r => r.grader || r.basis === 'judge')) return { sure: r => r.sure };
+    const graders = new Set(), examples = new Map();
+    // A backdated copy without a grade must not displace a judged question.
+    // Keep a false pass even when another copy also has a label.
+    function priority(r) {
+      if (r.grade !== 'pass' && r.grade !== 'fail') return 0;
+      if (r.basis !== 'person') return 1;
+      return r.grade === 'pass' && r.outcome === 'fail' ? 3 : 2;
+    }
     const counts = () => ({ size: 0, labels: 0, passed: 0 });
     const groups = { pass: counts(), fail: counts(), rule: counts() };
     let errors = 0;
     for (const r of list) {
       if (r.grader) graders.add(r.grader);
       else if (r.basis === 'judge') graders.add('unknown');
-      if (seen.has(r.family)) continue;
-      seen.add(r.family);
       if (r.grade === 'error') errors++;
       if (r.outcome === 'ungraded') continue;
+      const old = examples.get(r.family);
+      if (!old || priority(r) > priority(old)) examples.set(r.family, r);
+    }
+    for (const r of examples.values()) {
       const part = groups[r.grade] ?? groups.rule;
       part.size++;
       if (part === groups.rule || r.basis === 'person') {
@@ -121,7 +131,6 @@ const InferChecks = (() => {
         if (r.outcome === 'pass' && r.grade !== 'fail') part.passed++;
       }
     }
-    if (!graders.size) return { sure: r => r.sure };
     if (graders.has('unknown')) return { sure: r => r.basis === 'person' || r.basis === 'rule' && r.sure && r.outcome === 'fail' };
     const { pass, fail } = groups, labels = pass.passed, judged = pass.size + fail.size;
     // Rejections can neither qualify the judge nor dilute grading errors.
@@ -196,7 +205,9 @@ const InferChecks = (() => {
     const result = [];
     for (const { models, tested, planned } of collect(records).values()) {
       const trials = [...tested.values()].sort((a, b) => order(trial(a), trial(b)));
-      const floor = planned > new Set(trials.map(t => t.candidate)).size ? planned : 1;
+      // A failure alone cannot resolve a missing comparison and lower the penalty.
+      const confirmed = [...models.values()].filter(list => list.some(r => r.outcome === 'pass')).length;
+      const floor = planned > confirmed ? planned : 1;
       for (const list of models.values()) {
         const { task, current, candidate } = list[0];
         const named = list.filter(r => r.version), known = named.length > 0;
