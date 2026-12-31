@@ -126,3 +126,91 @@ test('a newer “go back” of the page reaches the workspace, and a newer yes e
   assert.equal(says(file(1, 'Go back'), file(2, 'On hold', 'Judge')), 'Go back');
   assert.equal(says(file(2, 'On hold', 'Judge'), file(1, 'Go back')), 'Go back');
 });
+
+// Tables with copies: `bad` rows ask the same thing with another number and are worse, `good` rows are new questions.
+async function copies(at, bad, good) {
+  await at.open('answers', sheet(good, at.count) + (bad ? '\n' + Array.from({ length: bad }, (_, i) => `Where is order ${at.count * 100 + i}?,CU ${i}x,SM ${i}x`).join('\n') : ''));
+  at.count += good;
+  if (!at.raw('more').hidden) at.raw('more').events.click();
+  while (!at.raw('read').hidden) at.choose(at.raw('request').textContent.startsWith('Where') ? at.raw('a').textContent.startsWith('SM') ? 'b' : 'a' : 'same');
+}
+test('a doubt from copies ends when the page says it ends, and a table of only bad copies is no chance', async () => {
+  const at = await switched(300);
+  at.setToday(add(first, 1));
+  await copies(at, 8, 17);
+  const more = Number(step5(at).match(/(\d+) good answers? in a row/)[1]);
+  await at.table(more - 1);
+  assert.match(step5(at), /more answers now/);
+  await at.table(1);
+  assert.doesNotMatch(step5(at), /more answers now|^Go back/);
+  const all = await switched(300);
+  all.setToday(add(first, 1));
+  await copies(all, 25, 0);
+  await all.table(60);
+  assert.match(step5(all), /^Go back to Large.*25 of the 25 answers|^Go back to Large.*copies included/);
+  assert.doesNotMatch(step5(all), /can be chance|it is chance/);
+});
+
+test('a fall counts for the next yes, also if the way back came from the version', async () => {
+  const at = await switched(300), pairs = require('../src/judge');
+  at.setToday(add(first, 1));
+  const lines = Array.from({ length: 25 }, (_, i) => JSON.stringify({ id: 'g' + i, date: add(first, 1), employee: 'All people', team: 'One team', task: 'Refunds', currentModel: 'Large', candidateModel: 'Small', messages: [{ role: 'user', content: 'Gate ' + word(i) }], current: { text: 'CU ' + word(i), costMicros: 20 }, candidate: { text: 'SM ' + word(i), costMicros: 2, version: 'v1' } })).join('\n');
+  assert.equal(pairs.parsePairs(lines).length, 25);
+  await at.open('answers', lines);
+  read(at, 8);
+  at.get('decision');
+  if (at.raw('returned').hidden) at.raw('otherVersion').events.click();
+  at.get('decision');
+  assert.equal(at.raw('returned').hidden, false);
+  at.raw('returned').events.click();
+  if (!at.raw('version').hidden) at.raw('sameVersion').events.click();
+  assert.doesNotMatch(at.get('decision').text, /^Switch to/);
+});
+
+test('old answers and old questions give no second yes, but their bad answers count', async () => {
+  const at = await switched(300);
+  at.setToday(add(first, 1));
+  await at.table(25, 8);
+  at.get('decision');
+  at.raw('returned').events.click();
+  at.setToday(add(first, 3));
+  const dated = (n, from, day) => sheet(n, from).split('\n').map((line, i) => line + (i ? ',' + day : ',date')).join('\n');
+  await at.open('answers', dated(60, 0, '2026-12-20'));
+  read(at);
+  assert.match(at.get('decision').text, /^Not yet/);
+  await at.open('answers', dated(60, 0, add(first, 2)));
+  read(at);
+  assert.match(at.get('decision').text, /^Not yet/, 'the same questions again');
+  await at.open('answers', dated(60, 900, '2026-12-20'));
+  read(at);
+  assert.match(at.get('decision').text, /^Not yet/, 'new questions with old dates');
+  await at.open('answers', sheet(50, 2000));
+  read(at);
+  assert.match(at.get('decision').text, /^Switch to Small/);
+});
+
+test('after a way back the page promises no number that is not enough', async () => {
+  const at = await switched(150);
+  at.setToday(add(first, 1));
+  await at.table(25, 9);
+  at.get('decision');
+  at.raw('returned').events.click();
+  for (const text of [at.get('decision').text + at.get('next').text, signed(at)]) {
+    assert.doesNotMatch(text, /next \d+ answers|\d+ more good answers/);
+    assert.match(text, /before the way back on 2027-01-05 do not count/);
+  }
+});
+
+test('reading an old table counts as reading on that day', async () => {
+  const at = await switched(60);
+  at.setToday(add(first, 1));
+  await at.table(25, 5);
+  step5(at);
+  at.setToday(add(first, 2));
+  await at.open('answers', sheet(25, at.count));
+  at.setToday(add(first, 10));
+  read(at, 2);
+  assert.doesNotMatch(step5(at), /nobody has read/);
+  assert.doesNotMatch(signed(at), /Nobody has read/);
+  assert.match(step5(await reopen(at, add(first, 17))), /^Since 2027-01-14 nobody has read/);
+});

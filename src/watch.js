@@ -27,15 +27,17 @@ const InferWatch = (() => {
     return [...found.values()].map(({ good, bad }) => ({ good: good.size, bad: bad.size }));
   }
   const falling = (answers, switched, limits = engine.policy) => engine.fallSum(tables(answers, switched), limits);
-  // The same sum with every copy of a question. It can only raise a doubt.
+  // The same sum with every copy of a question, and with higher limits, because copies can share one cause.
   function copied(answers, switched, limits = engine.policy) {
     const found = new Map();
     for (const one of since(answers, switched).sort((a, b) => a.batch - b.batch)) {
       if (!found.has(one.batch)) found.set(one.batch, { good: 0, bad: 0 });
       found.get(one.batch)[wrong([one]) ? 'bad' : 'good']++;
     }
-    return engine.fallSum([...found.values()], limits, engine.watching.clear);
+    return engine.fallSum([...found.values()], limits, { doubt: engine.watching.clear, clear: engine.watching.copies });
   }
+  /** Did the answers since the switch show a clear fall? The version that they came from does not matter here. */
+  const fell = (answers, switched, limits = engine.policy) => falling(answers, switched, limits).sum >= engine.watching.clear || copied(answers, switched, limits).sum >= engine.watching.copies;
   // Answers without a version cannot show that they came from the approved one. A failed call never names one.
   const nameless = (answers, switched) => Boolean(switched.version) && since(answers, switched).some(one => 'version' in one && !one.version && one.kind !== 'failed');
   const stands = (item, answers, switched, limits = engine.policy) => !item.critical && nameless(answers, switched) ? 'version' : engine.afterSwitch(item, switched.version, falling(answers, switched, limits), limits, copied(answers, switched, limits));
@@ -43,7 +45,7 @@ const InferWatch = (() => {
   /**
    * `item` is the decision over all checks. `answers` are the counted ones, each with its date, table (`batch`), `kind`
    * and `question`, and the day its table was `opened` if the page knows it. `switched` holds the day, the number of the
-   * last table before it, the approved version and the day a `doubt` was first seen. `left` counts the opened answers that nobody has read yet.
+   * last table before it, the approved version, the day a `doubt` was first seen and the `last` day on which somebody read. `left` counts the opened answers that nobody has read yet.
    * Returns { state, title, text, stands }: the state is `back`, `cost`, `closer`, `read` or `done`. `parts` are the same
    * words in short paragraphs. `late` is true, and `since` the day from which answers were due, if nobody followed up a doubt
    * for a week. `enough` is true if the next answers are due only next week. `why` is the reason of a switch that may go on.
@@ -56,7 +58,7 @@ const InferWatch = (() => {
   // Measured with clusters of 0.3 in evaluation/watch-unseen.js.
   const groups = 'Mistakes that come in groups, for example after one change in the products, ', often = ' more often, in about one of three half years.';
   function message({ item, answers, switched, today, left: unread = 0 }, limits) {
-    const { current, candidate } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), single = falling(answers, switched, limits), copies = state === 'closer' && single.sum < engine.watching.doubt, fall = copies ? copied(answers, switched, limits) : single;
+    const { current, candidate } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), single = falling(answers, switched, limits), many = copied(answers, switched, limits), copies = state === 'closer' && single.sum < engine.watching.doubt || state === 'back' && single.sum < engine.watching.clear && many.sum >= engine.watching.copies, fall = copies ? many : single;
     const { checked, bad } = tables(answers, switched).reduce((all, table) => ({ checked: all.checked + table.good + table.bad, bad: all.bad + table.bad }), { checked: 0, bad: 0 });
     const seen = checked ? bad + ' of the ' + plural(checked, 'answer') + ' since the switch ' + (bad === 1 ? 'was' : 'were') + ' bad. ' : '';
     const recent = fall.bad + ' of the newest ' + plural(fall.checked, 'answer') + ' ' + (fall.bad === 1 ? 'was' : 'were') + ' bad' + (copies ? ', copies included.' : '.'), stricter = item.status === 'Recommend' ? '' : 'The gateway is stricter: with the same checks it goes back. ';
@@ -66,8 +68,8 @@ const InferWatch = (() => {
     }
     if (state === 'back') {
       // A serious mistake, a disagreement or the end of a model is never put down to chance.
-      const clear = !item.critical && item.status !== 'Critical failure' && fall.sum >= engine.watching.clear;
-      return { state: 'back', title: 'Go back to ' + current, text: (clear ? (fall.later ? 'In the earlier tables since the switch, ' + fall.bad + ' of ' + plural(fall.checked, 'answer') + ' were bad.' : recent) + ' That is too many for a model that is right in 95 of 100.' : explain(item, limits).reason)
+      const clear = !item.critical && item.status !== 'Critical failure' && !copies && fall.sum >= engine.watching.clear;
+      return { state: 'back', title: 'Go back to ' + current, text: (clear ? (fall.later ? 'In the earlier tables since the switch, ' + fall.bad + ' of ' + plural(fall.checked, 'answer') + ' were bad.' : recent) + ' That is too many for a model that is right in 95 of 100.' : copies && !item.critical ? recent + ' That is too many, also if they share one cause.' : explain(item, limits).reason)
         + ' The approval from before does not hold any more. Move the requests back first, and look for the cause then.'
         + (clear ? ' In rare cases it is chance: a model that stays right in 95 of 100 gets this message in about 3 of 100 half years. Read a new sample and decide again. ' + groups + 'make this message wrong' + often : '') };
     }
@@ -87,7 +89,7 @@ const InferWatch = (() => {
       // a week with enough answers they are due in the next one.
       const newest = fresh.reduce((day, one) => [day, one.date, one.opened ?? ''].reduce((a, b) => b > a && b <= today ? b : a), switched.date);
       const place = Math.floor((Date.parse(newest) - Date.parse(switched.date)) / 86400000 / week), rested = weeks[place]?.size >= perWeek + most ? add(switched.date, (place + 1) * week) : newest;
-      const due = [rested, switched.doubt ?? ''].sort()[1];
+      const due = [rested, switched.doubt ?? '', switched.last ?? ''].sort()[2];
       if (Date.parse(today) - Date.parse(due) >= week * 86400000) {
         return { ...say('closer', 'Since ' + due + ' nobody has read the ' + count + ' answers asked for', chance + 'So nobody knows if the switch is still right.',
           'Read ' + count + ' new answers today. If nobody can read now, go back to ' + current + '. Until then no more requests may move. ' + begin + end, wrongly), late: true, since: due };
@@ -109,6 +111,6 @@ const InferWatch = (() => {
     if (['back', 'cost', 'closer'].includes(shown.state)) return { ...words, tone: shown.state === 'closer' ? 'wait' : 'stop', decision: shown.title, reason: shown.text, changes: '' };
     return { ...words, tone: 'go', decision: 'The switch may go on', ...(shown.why && { reason: shown.why }), changes: 'A serious mistake, or clearly worse answers. Then go back to ' + current + '.' };
   }
-  return { watch, stands, tables, falling, after, perWeek };
+  return { watch, stands, fell, tables, falling, after, perWeek };
 })();
 if (typeof module !== 'undefined') module.exports = InferWatch;

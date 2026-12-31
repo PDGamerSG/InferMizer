@@ -207,7 +207,7 @@ const InferStart = (() => {
       if (!read.delete(pair.id) && !settled(pair)) break;
     }
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
-    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.read === undefined || Number.isSafeInteger(state.switched.read) && state.switched.read >= 0) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string') && (state.switched.doubt === undefined || day(state.switched.doubt)))) throw Error('The saved switch is not complete');
+    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.read === undefined || Number.isSafeInteger(state.switched.read) && state.switched.read >= 0) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string') && [state.switched.doubt, state.switched.last].every(one => one === undefined || day(one)))) throw Error('The saved switch is not complete');
     if (state.returned !== undefined && !(day(state.returned?.date) && [state.returned.batch, state.returned.times].every(n => Number.isSafeInteger(n) && n > 0))) throw Error('The saved way back is not complete');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
     return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched, returned: state.returned, assumed: typeof state.assumed === 'string' || state.assumed === false ? state.assumed : undefined };
@@ -340,12 +340,20 @@ const InferStart = (() => {
 
   /**
    * A fall after a switch is not made good by the many good answers from before it. So another yes needs its evidence from
-   * the tables after the way back alone. Each further try has a smaller share of the allowed chance of a wrong yes.
+   * the tables after the way back alone, from new questions with new dates. A bad answer counts in any case. Each further try has a smaller share of the allowed chance of a wrong yes.
    */
   const again = new WeakMap();
-  function retried(rows, item, pairs, labels, limits, earlier, assumed, { batch, times }) {
-    if (again.get(pairs)?.batch !== batch) { const list = pairs.filter(pair => (pair.batch ?? 1) > batch); again.set(pairs, { batch, list, prepared: prepare(list) }); }
-    const { list, prepared } = again.get(pairs), strict = { ...limits, alpha: (limits.alpha ?? 0.05) / (times + 1) }, ids = new Set(list.map(pair => pair.id));
+  const asks = pair => pair.messages?.length ? compare.family(pair.messages) : pair.id;
+  function retried(rows, item, pairs, labels, limits, earlier, assumed, { batch, times, date }) {
+    let known = again.get(pairs);
+    if (known?.batch !== batch) {
+      const later = pairs.filter(pair => (pair.batch ?? 1) > batch), asked = new Set(pairs.filter(pair => (pair.batch ?? 1) <= batch).map(asks));
+      again.set(pairs, known = { batch, later, old: new Set(later.filter(pair => pair.date < date || asked.has(asks(pair)))) });
+    }
+    const bad = new Set(labels.filter(label => label.critical || label.choice === 'current').map(label => label.id)), counts = pair => !known.old.has(pair) || bad.has(pair.id) || pair.review?.critical || compare.decide(pair).outcome === 'fail';
+    const size = known.old.size && [...known.old].filter(counts).length;
+    if (known.size !== size) { const list = known.later.filter(counts); Object.assign(known, { size, list, prepared: prepare(list) }); }
+    const { list, prepared } = known, strict = { ...limits, alpha: (limits.alpha ?? 0.05) / (times + 1) }, ids = new Set(list.map(pair => pair.id));
     if (!list.length) return false;
     // The words know only the usual share, so the decision itself has to be a yes too.
     const result = decide(rows, item, list, labels.filter(label => ids.has(label.id)), strict, earlier, prepared, assumed);
@@ -380,12 +388,12 @@ const InferStart = (() => {
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
     // The file says what this page says, with a no from the usage file and with answers that must still be read.
-    const file = (words = say({ item: result, waiting, ...counts }, limits), made) => data && checks.file(data, [
+    const file = (words = say({ item: result, waiting, returned: returned?.date, ...counts }, limits), made) => data && checks.file(data, [
       ...(words.tone === 'go' ? [] : [{ status: words.tone === 'stop' ? checks.noes.includes(result.status) ? result.status : 'Go back' : ['Recommend', 'Cost unknown'].includes(result.status) ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
       ...(dailyTotals ? [{ status: 'Totals disagree', veto: true, reason: 'The usage file and the single checks disagree.' }] : []),
       ...(critical ? [{ status: 'Critical failure', veto: true, reason: 'The usage file records ' + critical + ' serious mistake' + (critical === 1 ? '' : 's') + ' for this task.' }] : [])
     ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })), made && { writer: 'First decision', made });
-    return { item: result, waiting, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, waiting, returned: returned?.date, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple && !returned ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;
@@ -393,11 +401,12 @@ const InferStart = (() => {
    * The decision in words. Equal answers need no reader, so a table can look good before anybody read a line.
    * As long as answers that differ are waiting, a person reads some of them first. This can only delay a yes.
    */
-  function say({ item, read, left, settled, waiting }, limits = engine.policy) {
+  function say({ item, read, left, settled, waiting, returned }, limits = engine.policy) {
     const text = explain(item, limits);
     if (item.totalsCritical) text.reason = 'The usage file records ' + item.totalsCritical + ' serious mistake' + (item.totalsCritical === 1 ? '' : 's') + ' for this task.' + (item.critical > item.totalsCritical ? ' The reader marked ' + item.critical + ' here.' : '');
-    if (waiting && text.tone === 'go') return { ...text, tone: 'wait', decision: 'Not yet', reason: item.candidate + ' got worse after the switch, and the requests went back on ' + waiting + '. The answers from before that day do not count for another yes.',
+    if (waiting && text.tone === 'go') return { ...text, tone: 'wait', decision: 'Not yet', reason: item.candidate + ' got worse after the switch, and the requests went back. The answers from before the way back on ' + waiting + ' do not count for another yes, and old questions do not either.',
       changes: 'Find the cause first. Then read new answers in step 3. They alone must support a yes, and a second try needs more of them.' };
+    if (returned && text.tone === 'wait') text.changes = 'More good answers to new requests. The answers from before the way back on ' + returned + ' do not count for another yes.';
     const more = Math.min(first - read, left);
     if (text.tone !== 'go' || more <= 0) return text;
     return { ...text, tone: 'wait', decision: 'Read ' + (more === 1 ? 'one more answer' : more + ' more answers') + ' first', reason: settled + ' of the ' + item.checked + ' answers so far are good because both models said the same. '

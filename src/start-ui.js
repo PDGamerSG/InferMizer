@@ -190,7 +190,7 @@
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, doubt, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, doubt, bad, kept: state.kept, earlier: state.earlier, returned: state.returned?.date, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words, new Date().toISOString()), 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
@@ -244,7 +244,7 @@
     $('redate').hidden = Boolean(switched.back);
   }
 
-  let prepared, previous, priced, lastItem;
+  let prepared, previous, priced, lastItem, lastResult;
   function render() {
     showCosts();
     if (!state.example) $('exampleNote').textContent = '';
@@ -256,6 +256,7 @@
     }
     const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared, state.assumed || undefined, state.switched, state.returned) : undefined;
     lastItem = result?.item;
+    lastResult = result;
     showReading(result);
     // Step 5 first, because step 4 repeats its answer after a switch.
     showWatch(result);
@@ -345,6 +346,7 @@
     const flip = InferStart.swapped(shown);
     state.labels = [...state.labels, { id: shown.id, hash: InferJudge.answerHash(shown), choice: choice === 'same' ? 'same' : (choice === 'a') === flip ? 'candidate' : 'current', critical: $(flip ? 'seriousA' : 'seriousB').checked }];
     Object.assign(state, { last: shown.id, stopped: false });
+    if (state.switched) state.switched = { ...state.switched, last: local() };
     unsaved ||= !state.example;
     render();
     $(shown ? 'request' : 'stop').focus();
@@ -380,8 +382,9 @@
   $('redate').addEventListener('click', () => { state.redate = true; $('switched').value = state.switched.date; render(); $('switched').focus(); });
   $('returned').addEventListener('click', () => {
     // The answers stay. After a fall only later tables can give another yes. A new version and a wrong cost are no fall.
+    // Both can come together: bad answers that also name another version.
     const { back } = state.switched;
-    if (back && !back.version) state.returned = { date: local(), batch: Math.max(1, ...state.pairs.map(pair => pair.batch ?? 1)), times: (state.returned?.times ?? 0) + 1 };
+    if (back && (!back.version || InferWatch.fell(lastResult.answers, state.switched, limits))) state.returned = { date: local(), batch: Math.max(1, ...state.pairs.map(pair => pair.batch ?? 1)), times: (state.returned?.times ?? 0) + 1 };
     state.switched = undefined;
     unsaved ||= !state.example;
     render();
