@@ -29,11 +29,11 @@ const InferDecisionPage = (() => {
     const yes = words.tone === 'go', no = words.tone === 'stop', serious = bad.filter(one => one.serious).length, most = Math.ceil((1 - item.bound) * 100 - 1e-9), allowed = Math.round((1 - limits.threshold) * 100);
     const answer = yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
     const row = (name, value) => `<tr><th scope="row">${safe(name)}</th><td>${value}</td></tr>`;
-    const sign = yes ? `The smaller model may take over this task in small steps. If its answers get worse, everything goes back to the current model.`
-      : no ? `The current model stays for this task. The smaller model may be tested again after a change, as a new test.`
-      : shortest ? `The current model stays for now. The test goes on. At best ${plural(shortest, 'more good answer')} ${shortest === 1 ? 'is' : 'are'} enough. Each bad one adds more.` : 'The current model stays for now. The test may go on.';
-    const why = serious ? `The smaller model made ${plural(serious, 'serious mistake')}. One is enough for a no, whatever else is right.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) ? safe(words.reason)
-      : `By these checks, up to ${most} of 100 answers of the smaller model could be worse than today. We accept a switch only if that is at most ${allowed}.`;
+    const sign = yes ? `You allow the smaller model to take over this task in small steps. If its answers get worse, everything goes back to the current model.`
+      : no ? `You keep the current model for this task. The smaller model may be tested again after a change, as a new test.`
+      : shortest ? `You do not allow a switch now. The current model stays, and the test goes on. At best ${plural(shortest, 'more good answer')} ${shortest === 1 ? 'is' : 'are'} enough. Each bad one adds more.` : 'You do not allow a switch now. The current model stays, and the test may go on.';
+    const why = serious ? `The smaller model made ${plural(serious, 'serious mistake')}. The rule for this test: one is enough for a no.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) ? safe(words.reason)
+      : `By these checks, up to ${most} of 100 answers of the smaller model could be worse than today. The rule for this test: a switch needs at most ${allowed}. The limit is cautious. It allows for luck with few answers, and it stays right when people look at the result again and again.`;
     const same = shared(bad.slice(0, shown).map(one => one.request));
     const cases = bad.slice(0, shown).map((one, i) => `<div class="case"><p><strong>${i + 1}. ${one.serious ? 'Serious mistake' : 'Worse than the current answer'}</strong></p>`
       + [['Request', one.request.slice(same.length)], ['Current model', one.current], ['Smaller model', one.candidate]].map(([name, text]) => `<small>${name}</small><blockquote>${safe(text)}</blockquote>`).join('') + '</div>').join('');
@@ -56,7 +56,7 @@ ${row('Good', `${count(equal + read - bad.length)}: ${count(equal)} the same fro
 ${row('Not good', `${count(bad.length + broken)}: ${count(bad.length)} read by a person and rejected${serious ? `, ${count(serious)} of them serious` : ''}${broken ? `, ${count(broken)} without an answer` : ''}`)}
 ${row('Fairness', 'The reader did not see which model wrote which answer')}
 ${row('Serious means', 'A mistake that could cause harm if somebody used the answer')}
-${row('Cost', saving > 0 ? `${safe(usd(item.cost))} now, ${safe(usd(item.candidateCost))} with the smaller model, for ${plural(item.requests, 'request')}. Somebody entered these numbers` : 'The smaller model would not be cheaper')}
+${row('Cost', saving > 0 ? `${safe(usd(item.cost))} now, ${safe(usd(item.candidateCost))} with the smaller model, for ${plural(item.requests, 'request')}. These numbers were typed in or come from a usage file` : 'The smaller model would not be cheaper')}
 ${kept ? row('Replaced later', `${plural(kept, 'answer')} ${kept === 1 ? 'is' : 'are'} no longer in the newest table and still ${kept === 1 ? 'counts' : 'count'}`) : ''}
 ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).join(', ')) + '. A further test needs stronger evidence') : ''}
 </table>

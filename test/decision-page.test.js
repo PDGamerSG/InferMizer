@@ -17,11 +17,11 @@ const text = html => html.replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g
 const wrong = (n, serious = false) => Array.from({ length: n }, (_, i) => ({ serious: serious && !i, request: 'Refund ' + i, current: 'Yes', candidate: 'No' }));
 
 test('yes, no and not yet each say what a signature means', () => {
-  assert.match(text(make()), /Yes, in small steps.*What a signature means The smaller model may take over this task in small steps/);
+  assert.match(text(make()), /Yes, in small steps.*What a signature means You allow the smaller model to take over this task in small steps/);
   const no = text(make({ bad: wrong(1, true), critical: 1 }));
   assert.match(no, /> ?|No The smaller model made 1 serious mistake/);
-  assert.match(no, /The current model stays for this task/);
-  assert.doesNotMatch(no, /could be worse than today|may take over/);
+  assert.match(no, /You keep the current model for this task/);
+  assert.doesNotMatch(no, /could be worse than today|You allow/);
   const wait = text(make({ checked: 30, equal: 10, shortest: 10 }));
   assert.match(wait, /Not yet By these checks, up to 1[0-9] of 100.*At best 10 more good answers are enough/);
 });
