@@ -17,11 +17,11 @@ function oneName(items) {
 }
 const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
 const recent = 500; // Compared answers per workload that can be read again after a kill.
-const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
+const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear', 'statement'].includes(entry.action);
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
-    versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
+    statements: new Map(), versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
 }
 
 // The same changes run on receipt and on restart. Keep only the latest state of each workload.
@@ -88,6 +88,15 @@ function apply(s, entry) {
     }
     s.versions.set(entry.name, entry);
   }
+  // The newest statement of each kind of writer. Only its own time decides, so the order of the lines does not matter.
+  if (action === 'statement') {
+    const key = workload(entry), { task, current, candidate, writer, says, reason, made, sequence } = entry, all = s.statements.get(key) ?? new Map(), old = all.get(writer);
+    if (!old || made > old.made || made === old.made && says === 'no') all.set(writer, { task, current, candidate, writer, says, reason, made, sequence });
+    s.statements.set(key, all);
+    s.sequence = Math.max(s.sequence, sequence);
+  }
+  // A person lifted every no. What was said before does not come back when it is sent again.
+  if (action === 'clear') for (const one of s.statements.get(workload(entry))?.values() ?? []) if (one.says === 'no') one.says = 'cleared';
   if (action === 'budget') s.budget = entry.value;
   if (action === 'cost') {
     if (entry.event) s.costs.set(workload(entry), entry);

@@ -130,7 +130,9 @@ test('a wrong clock, wrong fields and a full disk', () => {
 });
 test('another spelling of the task is the same task, and an override covers only what was known', () => {
   const m = machine();
+  m.counts();
   m.say({ task: 'triage' });
+  assert.equal(m.status(), 'Stopped by a statement');
   assert.equal(m.promote({ override: 'We know the reason' }), '');
   assert.equal(m.live(), true);
   m.say({ made: at(1), reason: 'New.' });
