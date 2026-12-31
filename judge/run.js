@@ -220,8 +220,13 @@ async function resume(file, pairs, rubrics, model) {
       updated ||= pair.compared !== count;
       input.compared = pair.compared = count;
     }
-    // The newest input knows all candidates that were tried so far. An older file can know more than a filtered input.
-    const tested = [...new Map([...(pair.tested ?? []), ...(input.tested ?? [])].map(one => [one.candidate, one])).values()];
+    // Both can know a try that the other does not. Each version is its own try and keeps its first day.
+    const tries = new Map();
+    for (const one of [...(pair.tested ?? []), ...(input.tested ?? [])]) {
+      const id = JSON.stringify([one.candidate, one.version]), old = tries.get(id);
+      if (!old || one.since < old.since) tries.set(id, one);
+    }
+    const tested = [...tries.values()];
     if (tested.length) {
       updated ||= JSON.stringify(pair.tested) !== JSON.stringify(tested);
       input.tested = pair.tested = tested;

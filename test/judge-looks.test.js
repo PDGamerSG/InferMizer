@@ -78,3 +78,26 @@ test('choosing one candidate does not hide that others were tried before', async
   assert.equal(graded.length, 60);
   assert.equal(status(graded), 'Judge not checked', 'the page reads the output file with the same result');
 });
+
+test('continuing an output file keeps every earlier version as a try', async t => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), { spawn } = require('node:child_process');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'tries-')), file = name => path.join(folder, name);
+  const server = http.createServer((request, response) => { request.resume(); response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ index: 0, finish_reason: 'stop', message: { content: '{"reason":"ok","score_a":9,"score_b":9,"critical_a":false,"critical_b":false}' } }], usage: { prompt_tokens: 10, completion_tokens: 10 } })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(folder, { recursive: true }); });
+  const bare = ({ judge: _, review, ...one }) => one, version = (i, date, name) => bare(pair(i, { id: name + i, date, candidate: { text: 'Sure ' + word(i), costMicros: 100, version: name } }));
+  const later = Array.from({ length: 100 }, (_, i) => bare(pair(i, { candidateModel: 'tiny', date: '2026-12-09' })));
+  fs.writeFileSync(file('pairs'), [version(1, '2026-12-01', 'v1'), version(2, '2026-12-04', 'v2'), ...later].map(one => JSON.stringify(one)).join('\n'));
+  fs.writeFileSync(file('labels'), later.slice(0, 75).map(one => JSON.stringify(label(one))).join('\n'));
+  const run = () => new Promise(resolve => {
+    const child = spawn(process.execPath, [path.join(__dirname, '..', 'judge', 'run.js'), '--pairs', file('pairs'), '--out', file('graded'), '--model', 'grader', '--url', 'http://127.0.0.1:' + server.address().port + '/v1', '--labels', file('labels'), '--candidate', 'tiny'], { env: { PATH: process.env.PATH } });
+    let text = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { text += data; });
+    child.on('close', () => resolve(text));
+  });
+  for (const round of [1, 2, 3]) assert.match(await run(), /Replies, tiny: Judge not checked/, 'round ' + round);
+  const [found] = judge.assess(judge.parsePairs(fs.readFileSync(file('graded'), 'utf8'))).decisions;
+  assert.equal(found.tested.length, 3);
+  assert.ok(found.penalty > 40, found.penalty);
+});
