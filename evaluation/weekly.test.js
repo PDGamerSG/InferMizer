@@ -132,3 +132,15 @@ test('a way back can be chance, and the message says so with a measured number',
   assert.equal(serious.state, 'back');
   assert.doesNotMatch(serious.text, /chance|verdict/);
 });
+test('a cost never leaves a mark, and bad quality behind a wrong cost is still a way back', () => {
+  const data = after([['2026-12-03', 25, 2]], { base: 60 }), at = (candidateCost, more = {}) => { const row = { ...data.item, cost: 40000000, candidateCost, ...more }; return watch({ ...data, item: { ...row, ...decide(row, policy) }, today: '2026-12-04' }).state; };
+  assert.equal(at(39500000), 'cost', 'typed wrong: the retries would use up the saving');
+  assert.notEqual(at(5000000), 'back');
+  assert.equal(at(39500000, { passed: 40 }), 'back');
+});
+test('answers from the old table that were read after the switch are news too', () => {
+  const data = after([], { base: 60 });
+  for (let i = 0; i < 9; i++) data.answers.push({ date: '2026-11-30', batch: 1, late: true, kind: 'rejected', question: 'late' + i });
+  assert.equal(watch({ ...data, today: '2026-12-02' }).state, 'closer');
+  assert.match(watch({ ...data, today: '2026-12-02' }).text, /9 of the newest 9 answers were bad/);
+});

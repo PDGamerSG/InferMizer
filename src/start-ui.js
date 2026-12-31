@@ -170,7 +170,7 @@
       make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
-      ...(words.tone === 'go' && !state.switched ? [make('details', {}, make('summary', {}, 'Switch without the gateway: a checklist'), make('ol', {}, ...InferStart.checklist(item).map(text => make('li', {}, text))),
+      ...((state.switched ? !state.switched.back : words.tone === 'go') ? [make('details', {}, make('summary', {}, 'Switch without the gateway: a checklist'), make('ol', {}, ...InferStart.checklist(item).map(text => make('li', {}, text))),
         make('p', {}, 'InferMizer cannot see this switch. It only knows the answers that you open here, and it cannot go back for you.'))] : []),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
@@ -210,7 +210,11 @@
     if (!switched) return;
     $('watchDone').textContent = 'Switched on ' + switched.date;
     if (!open && !switched.back) {
-      const found = InferWatch.watch({ item: result.item, answers: result.answers, switched, today: local() }, limits);
+      // Until somebody says if the version is the same, look at the answers as if it was. Bad ones count either way.
+      const asked = $('version').hidden || !switched.version ? undefined : InferStart.mixedVersion(state.pairs);
+      const seen = asked ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, undefined, asked, switched) : result;
+      let found = InferWatch.watch({ item: seen.item, answers: seen.answers, switched, today: local() }, limits);
+      if (asked && found.state !== 'back') found = { state: 'closer', title: 'Is it still the same version?', text: 'Some answers name no version, and the approval was for version ' + switched.version + '. Answer the question in step 3 first.' };
       if (found.state === 'back') { switched.back = { title: found.title, text: found.text, date: local(), ...(found.version && { version: true }) }; unsaved ||= !state.example; }
       else switched.now = found;
     }
@@ -317,7 +321,7 @@
       if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || day > local()) throw Error('Enter the day of the switch, not later than today');
       // Tables from now on are new answers. The yes belongs to the version that got it.
       const { switched } = state, last = Math.max(1, ...state.pairs.map(pair => pair.batch ?? 1));
-      state.switched = switched ? { ...switched, date: day } : { date: day, batch: last, version: lastItem?.version ?? undefined };
+      state.switched = switched ? { ...switched, date: day } : { date: day, batch: last, read: state.labels.length, version: lastItem?.version ?? undefined };
       state.redate = false;
       unsaved ||= !state.example;
     }).then(done => { if (done) $('watchTitle').focus(); });

@@ -191,7 +191,7 @@ const InferStart = (() => {
       if (!read.delete(pair.id) && !settled(pair)) break;
     }
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
-    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string'))) throw Error('The saved switch is not complete');
+    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.read === undefined || Number.isSafeInteger(state.switched.read) && state.switched.read >= 0) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string'))) throw Error('The saved switch is not complete');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
     return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched, assumed: typeof state.assumed === 'string' || state.assumed === false ? state.assumed : undefined };
   }
@@ -306,24 +306,24 @@ const InferStart = (() => {
   }
 
   /** What each counted answer was, once. A warning of the gateway and a rejection are one bad answer. */
-  const tally = (taken, given) => taken.map(pair => {
+  const tally = (taken, given, late, assumed) => taken.map(pair => {
     const label = given.get(pair.id), serious = Boolean(pair.review?.critical || label?.critical);
     const kind = serious || label?.choice === 'current' ? 'rejected' : label ? 'good' : compare.decide(pair).outcome === 'fail' ? 'failed' : 'equal';
-    return { date: pair.date, batch: pair.batch ?? 1, kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
+    return { date: pair.date, batch: pair.batch ?? 1, version: pair.candidate.version || assumed, ...(late.has(pair.id) && { late: true }), kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
   });
 
   // Answers opened after a switch are news, also with an old date beside them. Without this, an old date would hide them
   // behind the good answers from before.
   const dated = new WeakMap();
-  function fresh(pair, switched) {
-    if (!switched || (pair.batch ?? 1) <= switched.batch || pair.date >= switched.date) return pair;
+  function fresh(pair, switched, late) {
+    if (!switched || (pair.batch ?? 1) <= switched.batch && !late.has(pair.id) || pair.date >= switched.date) return pair;
     if (!dated.has(pair)) dated.set(pair, { ...pair, date: pair.opened > switched.date ? pair.opened : switched.date });
     return dated.get(pair);
   }
 
   /** Decide once for all people, with the same single checks as the judge. */
   function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared, assumed, switched) {
-    const { taken: found, next, ...counts } = progress(pairs, labels, prepared), taken = found.map(pair => fresh(pair, switched));
+    const { taken: found, next, ...counts } = progress(pairs, labels, prepared), late = new Set(switched?.read === undefined ? [] : labels.slice(switched.read).map(label => label.id)), taken = found.map(pair => fresh(pair, switched, late));
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
@@ -350,7 +350,7 @@ const InferStart = (() => {
     // The file says what this page says, with a no from the usage file and with answers that must still be read.
     const file = (words = say({ item: result, ...counts }, limits)) => data && checks.file(data, words.tone === 'go' ? [] : [{ task: item.task, current: item.current, candidate: item.candidate,
       status: result.status === 'Recommend' ? 'On hold' : result.status, soft: result.status === 'Recommend', reason: words.decision + '. ' + words.reason }]);
-    return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given); }, shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;

@@ -278,14 +278,16 @@ const InferEngine = (() => {
   /**
    * Does a yes from before a switch still hold? `item` is a decided row, `version` the one that got the yes, and `newest`
    * the newest answers since the switch as { checked, bad }.
-   * back: the quality speaks against it. version: the answers now come from another one. cost: it saves nothing. closer: the newest answers are
+   * back: the quality speaks against it. version: the answers now come from another one. cost: it saves nothing, perhaps
+   * because of a typing error, so nobody should remember it. closer: the newest answers are
    * under the goal, which can be chance. less: they are not, but all checks together no longer prove the goal.
    */
   function afterSwitch(item, version, newest, { threshold } = policy) {
     if (item.critical || item.status === 'Critical failure') return 'back';
     // Answers of an unknown version count as failed beside known ones. So look at the version before the failures.
     if ((item.version ?? null) !== (version ?? null)) return 'version';
-    if (item.hold || ['Below quality target', 'Recent failures', 'Totals disagree', 'Model ending'].includes(item.status) || item.reason === 'retry') return 'back';
+    if (item.hold || ['Below quality target', 'Recent failures', 'Totals disagree', 'Model ending']
+      .includes(item.status) || item.checked && item.high < threshold) return 'back';
     if (item.status === 'No savings') return 'cost';
     if (newest?.checked && newest.bad > (1 - threshold) * newest.checked + 1e-9) return 'closer';
     return item.status === 'Recommend' ? 'holds' : 'less';

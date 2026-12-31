@@ -18,7 +18,7 @@ const text = html => html.replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g
 const wrong = (n, serious = false) => Array.from({ length: n }, (_, i) => ({ serious: serious && !i, request: 'Refund ' + i, current: 'Yes', candidate: 'No' }));
 
 test('yes, no and not yet each say what a signature means', () => {
-  assert.match(text(make()), /Yes, in small steps.*What a signature means You allow the smaller model to take over this task in small steps\. Everything goes back to the current model after one serious mistake, or if more than 10 of the newest 100.*Share of requests to move first/);
+  assert.match(text(make()), /Yes, in small steps.*What a signature means You allow the smaller model to take over this task in small steps\. All requests must go back to the current model after one serious mistake, or if more than 10 of the newest 100.*Share of requests to move first/);
   assert.match(text(make()), /Serious mistakes 0\./);
   const no = text(make({ bad: wrong(1, true), critical: 1 }));
   assert.match(no, /> ?|No The smaller model made 1 serious mistake/);

@@ -33,10 +33,10 @@ const InferDecisionPage = (() => {
     const answer = stands ? { holds: 'The switch may go on', less: 'The switch may go on, with less certainty', closer: 'The switch needs a closer look', cost: 'Go back to the current model, or correct the costs' }[stands] ?? 'Go back to the current model' : yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
     const row = (name, value) => `<tr><th scope="row">${safe(name)}</th><td>${value}</td></tr>`;
     const since = switched && 'The smaller model has done this task since ' + day(switched.date) + '. ';
-    const sign = stands === 'holds' || stands === 'less' ? since + `You allow it to go on. Everything goes back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad.`
+    const sign = stands === 'holds' || stands === 'less' ? since + `You allow it to go on. All requests must go back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad. Somebody has to do that. Only the gateway of InferMizer goes back by itself, and only for the faults that it can see.`
       : stands === 'closer' ? since + 'You allow no further requests to move. New answers must be read soon. You can also order the way back now.'
       : stands ? since + 'You order the way back. The current model takes over this task again.'
-      : yes ? `You allow the smaller model to take over this task in small steps. Everything goes back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad.`
+      : yes ? `You allow the smaller model to take over this task in small steps. All requests must go back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad. Somebody has to do that. Only the gateway of InferMizer goes back by itself, and only for the faults that it can see.`
       : no ? `You keep the current model for this task. The smaller model may be tested again after a change, as a new test.`
       : shortest ? `You do not allow a switch now. The current model stays, and the test goes on. At best ${plural(shortest, 'more good answer')} ${shortest === 1 ? 'is' : 'are'} enough. Each bad one adds more.` : 'You do not allow a switch now. The current model stays, and the test may go on.';
     const worse = rejected + failed;
@@ -73,7 +73,7 @@ ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).j
 <ul>${know.map(text => `<li>${safe(text)}</li>`).join('')}</ul>
 <section class="signs"><h2>What a signature means</h2>
 <p>${safe(sign)}</p>
-<table class="sign">${row('Where the requests came from', '')}${row('Who read the answers', '')}${yes && !stands ? row('Share of requests to move first', '') : ''}${row('Decided by, and date', '')}</table></section>
+<table class="sign">${row('Where the requests came from', '')}${row('Who read the answers', '')}${yes && !stands ? row('Share of requests to move first', '') : ''}${yes ? row('Who moves the requests back', '') : ''}${row('Decided by, and date', '')}</table></section>
 ${bad.length ? `<section class="cases"><h2>Rejected answers${bad.length > shown ? `: ${shown} of ${count(bad.length)}` : ''}</h2>
 <p><small>They can hold private text. Share this page only with people who may read them.</small></p>
 ${same ? `<p><small>Every request began with this instruction</small></p><blockquote>${safe(same.trim())}</blockquote>` : ''}${cases}</section>` : ''}</body></html>

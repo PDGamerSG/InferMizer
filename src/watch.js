@@ -9,7 +9,9 @@ const InferWatch = (() => {
   const wrong = list => list.filter(one => one.kind === 'rejected' || one.kind === 'failed').length;
   const key = one => one.question ?? one;
   // Everything from a table after the switch is new, whatever date somebody wrote beside it.
-  const since = (answers, switched) => answers.filter(one => one.batch > switched.batch);
+  // Answers of the table from before that somebody read only after the switch are news too. They form the oldest table.
+  const since = (answers, switched) => answers.filter(one => one.batch > switched.batch || one.late).map(one => one.batch > switched.batch ? one : { ...one, batch: switched.batch + 0.5 });
+  const before = (answers, switched) => answers.filter(one => one.batch <= switched.batch && !one.late);
   /**
    * The worst share of bad answers since the switch. It looks at the newest table, the two newest and so on, as soon as they
    * have 50 answers together, and at all tables. Looking at one group only would let a bad answer move the group and so
@@ -17,7 +19,7 @@ const InferWatch = (() => {
    * once for each question. Returns { checked, bad, more }: `more` good answers in a row bring every group back to the goal.
    */
   function newest(answers, switched, { threshold } = engine.policy) {
-    const known = new Set(answers.filter(one => one.batch <= switched.batch).map(key)), tables = new Map();
+    const known = new Set(before(answers, switched).map(key)), tables = new Map();
     for (const one of since(answers, switched).sort((a, b) => a.batch - b.batch)) {
       if (!tables.has(one.batch)) tables.set(one.batch, { good: new Set(), bad: new Set() });
       if (wrong([one])) tables.get(one.batch).bad.add(key(one)); else if (!known.has(key(one))) tables.get(one.batch).good.add(key(one));
@@ -34,7 +36,9 @@ const InferWatch = (() => {
     }
     return { ...worst, more };
   }
-  const stands = (item, answers, switched, limits = engine.policy) => engine.afterSwitch(item, switched.version, newest(answers, switched, limits), limits);
+  // Answers without a version cannot show that they came from the approved one. A failed call never names one.
+  const nameless = (answers, switched) => Boolean(switched.version) && since(answers, switched).some(one => 'version' in one && !one.version && one.kind !== 'failed');
+  const stands = (item, answers, switched, limits = engine.policy) => !item.critical && nameless(answers, switched) ? 'version' : engine.afterSwitch(item, switched.version, newest(answers, switched, limits), limits);
 
   /**
    * `item` is the decision over all checks. `answers` are the counted ones, each with its date, table (`batch`), `kind`
@@ -45,10 +49,10 @@ const InferWatch = (() => {
     return { ...message(data, limits), stands: stands(data.item, data.answers, data.switched, limits) };
   }
   function message({ item, answers, switched, today }, limits) {
-    const { current, candidate, hold } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), all = newest(fresh.map(one => ({ ...one, batch: switched.batch + 1 })).concat(answers.filter(one => one.batch <= switched.batch)), switched, limits), { bad } = all;
+    const { current, candidate, hold } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), all = newest(fresh.map(one => ({ ...one, batch: switched.batch + 1 })).concat(before(answers, switched)), switched, limits), { bad } = all;
     const seen = all.checked ? bad + ' of the ' + plural(all.checked, 'answer') + ' since the switch ' + (bad === 1 ? 'was' : 'were') + ' bad. ' : '';
     if (state === 'version') {
-      return { state: 'back', version: true, title: 'Go back to ' + current, text: 'The newest answers come from ' + (item.version ? 'version ' + item.version : 'an unknown version') + ' of ' + candidate + '. The approval was for '
+      return { state: 'back', version: true, title: 'Go back to ' + current, text: 'The newest answers come from ' + (item.version && !nameless(answers, switched) ? 'version ' + item.version : 'an unknown version') + ' of ' + candidate + '. The approval was for '
         + (switched.version ? 'version ' + switched.version : 'answers without a version') + '. A new version needs its own approval.' };
     }
     if (state === 'back') {
@@ -60,10 +64,10 @@ const InferWatch = (() => {
     }
     if (state === 'cost') return { state: 'cost', title: 'Go back to ' + current + ', or correct the costs', text: explain(item, limits).reason + ' So the switch saves nothing now. Check the numbers in step 1. If they are right, move the requests back.' };
     // Weeks count from the switch. A copy of an older question tells nothing new, so it does not fill a week.
-    const number = Math.max(0, Math.floor((Date.parse(today) - Date.parse(switched.date)) / 86400000 / week)), before = new Set(answers.filter(one => one.batch <= switched.batch).map(one => one.question)), weeks = Array.from({ length: number + 1 }, () => new Set());
+    const number = Math.max(0, Math.floor((Date.parse(today) - Date.parse(switched.date)) / 86400000 / week)), old = new Set(answers.filter(one => one.batch <= switched.batch).map(one => one.question)), weeks = Array.from({ length: number + 1 }, () => new Set());
     for (const one of fresh) {
       const at = Math.floor((Date.parse(one.date) - Date.parse(switched.date)) / 86400000 / week);
-      if (at >= 0 && at <= number && !before.has(one.question)) weeks[at].add(one.question);
+      if (at >= 0 && at <= number && !old.has(one.question)) weeks[at].add(one.question);
     }
     const until = add(switched.date, (number + 1) * week), left = perWeek - weeks[number].size, missed = weeks.slice(0, -1).filter(questions => questions.size < perWeek).length;
     if (state === 'closer') {

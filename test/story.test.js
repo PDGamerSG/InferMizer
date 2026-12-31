@@ -102,3 +102,44 @@ test('the page: a cost above today, a date before the switch, and step 4 after a
   assert.match(said[0], /Go back to Large/);
   assert.equal(new Set(said).size, 1, said.join('\n'));
 });
+
+test('the page: unread answers of the old table, a cost typed wrong, a missing version and the checklist', async () => {
+  const today = '2026-12-31', { costs, first, weeks } = story(today), amount = at => ['a', 'b'].map(side => /\$\d/.test(at.raw(side).textContent));
+  const read = (at, max = 300) => { for (let n = 0; !at.raw('read').hidden && n < max; n++) { const [a, b] = amount(at); at.choose(a === b ? 'same' : a ? 'a' : 'b'); } at.raw('stop').events.click(); };
+  const begin = async (table, max, format) => { const at = page({ today }); await at.enter(costs); await at.open('answers', table); read(at, max); assert.match(at.raw('decision').text, /Switch to Small/, format); at.raw('switched').value = '2026-12-03'; await at.raw('switch').events.submit({ preventDefault() {} }); return at; };
+  // Sixty of seventy are read, all good. The other ten are bad and are read after the switch.
+  const good = first.replace(/Hello (\w+), your refund for the/g, 'Hello $1, your $20 refund for the'), early = await begin(good, 60);
+  early.raw('more').events.click();
+  for (let n = 0; n < 9; n++) { const [a] = ['a', 'b'].map(side => /We sent/.test(early.raw(side).textContent)); early.choose(a ? 'a' : 'b'); }
+  early.raw('stop').events.click();
+  assert.match(early.raw('watchText').text, /Look closer|Go back/);
+  assert.match(early.raw('watchText').text, /9 of the newest/);
+  // The work can be saved and opened again with the same answer.
+  early.raw('save').events.click();
+  const again = page({ today });
+  await again.open('saved', early.saved.at(-1));
+  assert.equal(again.raw('watchText').text, early.raw('watchText').text);
+
+  const at = await begin(first);
+  assert.match(at.raw('next').text, /Switch without the gateway: a checklist/, 'the later items are still needed');
+  await at.enter({ ...costs, candidateCost: '83.5' });
+  assert.match(at.raw('watchText').text, /Go back to Large, or correct the costs/);
+  await at.enter(costs);
+  assert.doesNotMatch(at.raw('watchText').text, /Go back/);
+
+  // Approved as v1. Later answers name no version.
+  const lines = (table, version, from) => table.trim().split('\n').slice(1).map((line, i) => { const [request, current, smaller] = JSON.parse('[' + line.replaceAll('\n', '\\n') + ']'); return { id: from + i, date: today, employee: 'Team', team: 'Team', task: costs.task, currentModel: 'Large', candidateModel: 'Small', messages: [{ role: 'user', content: request }], current: { text: current, costMicros: 60000 }, candidate: { text: smaller, costMicros: 5000, ...(version && { version }) } }; });
+  const flat = table => table.replace(/\n\n/g, ' '), pairs = (...parts) => parts.flat().map(pair => JSON.stringify(pair)).join('\n');
+  const one = lines(flat(first), 'v1', 'one'), next = lines(flat(weeks[0]).replace(/your refund for/g, 'your $20 for'), undefined, 'two');
+  for (const same of [true, false]) {
+    const open = await begin(pairs(one), 300, 'v1');
+    await open.open('answers', pairs(one, next));
+    read(open);
+    assert.equal(open.raw('version').hidden, false);
+    assert.match(open.raw('watchText').text, /Answer the question in step 3 first/);
+    assert.doesNotMatch(open.raw('watchText').text, /were bad/);
+    open.raw(same ? 'sameVersion' : 'otherVersion').events.click();
+    if (same) assert.match(open.raw('watchText').text, /0 of the 25 answers since the switch were bad/);
+    else assert.match(open.raw('watchText').text, /Go back to Large.*an unknown version.*approval was for version v1/);
+  }
+});
