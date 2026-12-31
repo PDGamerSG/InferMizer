@@ -126,7 +126,7 @@ test('C. a smaller model that costs more is no reason to go on', () => {
 test('a way back can be chance, and the message says so with a measured number', () => {
   const { back } = states({ from: 0.95, weeks: 26, runs: 600 });
   assert.ok(back > 0.12 && back < 0.22, back);
-  const fall = after([['2026-12-03', 25, 5], ['2026-12-10', 25, 5], ['2026-12-17', 25, 4], ['2026-12-24', 25, 4]]);
+  const fall = after([['2026-12-03', 25, 3], ['2026-12-10', 25, 3], ['2026-12-17', 25, 3], ['2026-12-24', 25, 3]]);
   assert.match(watch({ ...fall, today: '2026-12-25' }).text, /by chance in about one of six half years\. Read a new sample and decide again/);
   const row = { ...fall.item, critical: 1 }, serious = watch({ ...fall, item: { ...row, ...decide(row, policy) }, today: '2026-12-25' });
   assert.equal(serious.state, 'back');
@@ -143,4 +143,10 @@ test('answers from the old table that were read after the switch are news too', 
   for (let i = 0; i < 9; i++) data.answers.push({ date: '2026-11-30', batch: 1, late: true, kind: 'rejected', question: 'late' + i });
   assert.equal(watch({ ...data, today: '2026-12-02' }).state, 'closer');
   assert.match(watch({ ...data, today: '2026-12-02' }).text, /9 of the newest 9 answers were bad/);
+});
+test('the word chance appears only near the limit, and a clear fall says that it is none', () => {
+  const said = (checked, bad) => { const data = after([['2026-12-03', checked, bad]], { base: 300 }), row = data.item; return watch({ ...data, item: { ...row, hold: { checked, bad, allowed: Math.floor(checked / 10) } }, today: '2026-12-04' }); };
+  // A steady 95% model reaches 13 of 100 in about 1.5 of 1,000 looks, and 14 of 100 in 0.5.
+  for (const [checked, bad] of [[100, 11], [100, 13]]) { const { state, text } = said(checked, bad); assert.equal(state, 'back'); assert.match(text, /safe step, not a verdict/); assert.doesNotMatch(text, /hardly chance/); }
+  for (const [checked, bad] of [[100, 14], [25, 13], [25, 25], [60, 60], [400, 60]]) { const { state, text } = said(checked, bad); assert.equal(state, 'back'); assert.doesNotMatch(text, /verdict|by chance/); assert.match(text, /This is hardly chance/, checked + '/' + bad); }
 });

@@ -138,6 +138,10 @@ test('the page: unread answers of the old table, a cost typed wrong, a missing v
     assert.equal(open.raw('version').hidden, false);
     assert.match(open.raw('watchText').text, /Answer the question in step 3 first/);
     assert.doesNotMatch(open.raw('watchText').text, /were bad/);
+    // The page to sign says the same as the screen.
+    find(open.raw('next'), 'Download one page to sign').events.click();
+    assert.match(open.saved.at(-1), /One question is open: is it still the same version\?/);
+    assert.doesNotMatch(open.saved.at(-1), /Go back to the current model|were worse than today/);
     open.raw(same ? 'sameVersion' : 'otherVersion').events.click();
     if (same) assert.match(open.raw('watchText').text, /0 of the 25 answers since the switch were bad/);
     else assert.match(open.raw('watchText').text, /Go back to Large.*an unknown version.*approval was for version v1/);

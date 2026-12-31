@@ -7,6 +7,13 @@ const InferWatch = (() => {
   const plural = (n, word) => n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
 
   const wrong = list => list.filter(one => one.kind === 'rejected' || one.kind === 'failed').length;
+  // How often a model that is right in 95% of answers makes at least so many mistakes. Under one in 1,000 is a clear fall.
+  const rare = 0.001;
+  function steady({ checked, bad }) {
+    let part = 0.95 ** checked, sum = 0;
+    for (let i = 0; i < bad; i++) { sum += part; part *= (checked - i) / (i + 1) * 0.05 / 0.95; }
+    return 1 - sum;
+  }
   const key = one => one.question ?? one;
   // Everything from a table after the switch is new, whatever date somebody wrote beside it.
   // Answers of the table from before that somebody read only after the switch are news too. They form the oldest table.
@@ -57,10 +64,11 @@ const InferWatch = (() => {
     }
     if (state === 'back') {
       const reason = hold ? hold.bad + ' of the newest ' + hold.checked + ' answers were bad, and your goal allows ' + hold.allowed + '.' : explain(item, limits).reason;
-      // A serious mistake is never put down to chance.
-      const chance = hold && !item.critical && item.status !== 'Critical failure';
+      // A serious mistake, a disagreement or the end of a model is never put down to chance.
+      const quality = !item.critical && item.status !== 'Critical failure' && (hold ?? (item.checked && item.high < limits.threshold ? { checked: item.checked, bad: Math.floor(item.checked - item.passed) } : undefined));
       return { state: 'back', title: 'Go back to ' + current, text: reason + ' The approval from before does not hold any more. Move the requests back first, and look for the cause then.'
-        + (chance ? ' This is a safe step, not a verdict. A model that stays right in 95% of answers gets this message by chance in about one of six half years. Read a new sample and decide again.' : '') };
+        + (!quality ? '' : steady(quality) >= rare ? ' This is a safe step, not a verdict. A model that stays right in 95% of answers gets this message by chance in about one of six half years. Read a new sample and decide again.'
+          : ' This is hardly chance. A model that stays right in 95% of answers makes so many mistakes in fewer than one of 1,000 such samples.') };
     }
     if (state === 'cost') return { state: 'cost', title: 'Go back to ' + current + ', or correct the costs', text: explain(item, limits).reason + ' So the switch saves nothing now. Check the numbers in step 1. If they are right, move the requests back.' };
     // Weeks count from the switch. A copy of an older question tells nothing new, so it does not fill a week.
