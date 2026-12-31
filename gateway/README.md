@@ -229,6 +229,7 @@ Known limits:
 - **Some checks must be made again.** A paused switch that ends drops the copies it had counted. A judge result with fewer labels, sent again after an approval, ends the evidence, and only new answers restore it.
 - **Logs from before December 31, 2026.** Their old lines have no number. The first line that this version writes stores how many there are. A cut before that goes unnoticed.
 - **Two spellings of one task.** `Refund` and `refund` count their checks apart. A critical failure under one name blocks both, and one `clear` ends it for both.
+- **A switch approved with fewer than about 40 labels.** Since December 31, 2026, a judge needs more labels. If you send the same labels again, the result is now on hold or too weak, and the switch ends. The old answers then count as seen. Label more answers before you send anything again. If the switch has ended already, collect new answers.
 - **No way back to an older version.** An older gateway writes lines without a number, and then this one refuses the log. Keep a copy of the folder before you upgrade.
 - **A power loss was not tested.** The gateway writes each line at once, but does not force it to the disk. The last lines can be lost.
 - **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.

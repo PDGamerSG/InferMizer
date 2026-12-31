@@ -39,3 +39,42 @@ test('a candidate that was tried later needs more labels', () => {
   assert.equal(proven(all, later.slice(0, 120).map(item => label(item)), 'tiny'), true);
   assert.equal(proven(all, pairs.slice(0, 45).map(item => label(item))), true, 'the first candidate is not changed');
 });
+
+// ---- One candidate chosen with --candidate ----
+
+test('choosing one candidate does not hide that others were tried before', async t => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http'), { spawn } = require('node:child_process');
+  const { evidence } = require('../judge/run');
+  const later = pairs.map((_, i) => pair(i, { candidateModel: 'tiny', date: '2026-12-09' })), all = [...pairs, ...later], labels = later.slice(0, 55).map(item => label(item));
+  const chosen = judge.select(all, 'tiny');
+  assert.equal(proven(all, labels, 'tiny'), false);
+  assert.equal(proven(chosen, labels, 'tiny'), false, 'the option gives the same answer');
+  assert.equal(judge.support(chosen, labels)[0].low, judge.support(all, labels).find(item => item.candidate === 'tiny').low);
+  const status = list => judge.assess(list, labels).decisions.find(item => item.candidate === 'tiny').status;
+  assert.deepEqual([status(all), status(chosen)], ['Judge not checked', 'Judge not checked']);
+  assert.ok(evidence(judge.assess(chosen, labels).decisions)[0].compared > 2, 'the gateway hears about the later start');
+
+  // The same through the real command, its output file, and a second run that reads this file again.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'looks-')), file = name => path.join(folder, name);
+  const server = http.createServer((request, response) => { request.resume(); response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ index: 0, finish_reason: 'stop', message: { content: '{"reason":"ok","score_a":9,"score_b":9,"critical_a":false,"critical_b":false}' } }], usage: { prompt_tokens: 10, completion_tokens: 10 } })); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(folder, { recursive: true }); });
+  const small = [...pairs.slice(0, 60), ...later.slice(0, 60)].map(({ judge: _, review, ...one }) => one);
+  fs.writeFileSync(file('pairs'), small.map(one => JSON.stringify(one)).join('\n'));
+  fs.writeFileSync(file('labels'), labels.map(one => JSON.stringify(one)).join('\n'));
+  const run = () => new Promise(resolve => {
+    const child = spawn(process.execPath, [path.join(__dirname, '..', 'judge', 'run.js'), '--pairs', file('pairs'), '--out', file('graded'), '--model', 'grader', '--url', 'http://127.0.0.1:' + server.address().port + '/v1', '--labels', file('labels'), '--candidate', 'tiny'], { env: { PATH: process.env.PATH } });
+    let text = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { text += data; });
+    child.on('close', () => resolve(text));
+  });
+  for (const round of [1, 2]) {
+    const text = await run();
+    assert.match(text, /Replies, tiny: Judge not checked/, 'round ' + round + ': ' + text);
+    if (round === 2) assert.doesNotMatch(text, /changed since the last run/);
+  }
+  const graded = judge.parsePairs(fs.readFileSync(file('graded'), 'utf8'));
+  assert.equal(graded.length, 60);
+  assert.equal(status(graded), 'Judge not checked', 'the page reads the output file with the same result');
+});
