@@ -6,6 +6,7 @@ const InferStart = (() => {
   const judge = load(typeof InferJudge !== 'undefined' ? InferJudge : undefined, './judge');
   const usage = load(typeof InferUsage !== 'undefined' ? InferUsage : undefined, './usage');
   const compare = load(typeof InferCompare !== 'undefined' ? InferCompare : undefined, './compare');
+  const checks = load(typeof InferChecks !== 'undefined' ? InferChecks : undefined, './checks');
   const limit = 16 * 1024 * 1024;
   const template = 'request,current_answer,smaller_answer,person,date\n'
     + '"Where is order 5100?","It left our warehouse today and arrives on Friday.","Order 5100 is on its way. It arrives on Friday.",,\n';
@@ -16,21 +17,26 @@ const InferStart = (() => {
 
   // A spreadsheet export. A quoted field can hold several lines, commas and doubled quotes.
   function table(text) {
-    const source = text.replace(/^\uFEFF/, ''), head = source.slice(0, source.search(/\r?\n|$/));
+    const source = text.replace(/^\uFEFF/, '').replace(/^(?:[ \t]*[\r\n])+/, '').replace(/^sep=[,;\t]\r?\n/i, '');
+    const head = source.split(/[\r\n]/, 1)[0].replace(/"[^"]*"/g, '');
     const comma = [',', ';', '\t'].reduce((best, c) => head.split(c).length > head.split(best).length ? c : best);
     const rows = [[]];
-    let value = '', quoted = false;
-    const next = () => { rows.at(-1).push(value.trim()); value = ''; };
+    let value = '', quoted = false, closed = false;
+    const next = () => { rows.at(-1).push(value.trim()); value = ''; closed = false; };
     for (let i = 0; i < source.length; i++) {
       const c = source[i];
       if (quoted) {
         if (c !== '"') value += c;
         else if (source[i + 1] === '"') { value += '"'; i++; }
-        else quoted = false;
-      } else if (c === '"' && !value.trim()) { value = ''; quoted = true; }
-      else if (c === comma) next();
-      else if (c === '\n') { next(); rows.push([]); }
-      else if (c !== '\r') value += c;
+        else { quoted = false; closed = true; }
+      } else if (c === comma) next();
+      else if (c === '\n' || c === '\r') {
+        next();
+        rows.push([]);
+        if (c === '\r' && source[i + 1] === '\n') i++;
+      } else if (closed && c.trim() || c === '"' && value.trim()) throw Error('Check the quotes in row ' + rows.length);
+      else if (c === '"') { value = ''; quoted = true; }
+      else value += c;
     }
     if (quoted) throw Error('A quote in the file never ends');
     next();
@@ -57,7 +63,8 @@ const InferStart = (() => {
   function typed({ task, current, candidate, requests, cost, candidateCost }, date) {
     const cell = value => '"' + String(value).trim().replaceAll('"', '""') + '"';
     const number = (value, name, field) => {
-      const text = String(value).trim().replace(/^\$/, '').replace(/,(?=\d{3}(\D|$))/g, '');
+      const raw = String(value).trim().replace(/^\$/, '');
+      const text = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) ? raw.replaceAll(',', '') : raw;
       if (!(field ? /^\d{1,9}(\.\d{1,6})?$/ : /^[1-9]\d{0,8}$/).test(text)) throw Object.assign(Error('Write ' + name + ' as a ' + (field ? 'number, such as 40 or 2.50' : 'whole number, such as 2000')), { field: field ?? 'requests' });
       return text;
     };
@@ -74,22 +81,28 @@ const InferStart = (() => {
 
   const people = item => item.people.length > 4 ? item.people.slice(0, 4).join(', ') + ' and ' + (item.people.length - 4) + ' more' : item.people.join(', ');
 
+  // Ignore judge grades here, but never erase a warning about harm.
+  const ungraded = ({ judge: _, review, ...pair }) => review?.critical ? { ...pair, review: { critical: true } } : pair;
+
   /** Answer pairs for one task, from a spreadsheet or from the pairs file of the gateway. */
   function answers(text, item, date) {
     if (text.length > limit) throw Error('The file is larger than 16 MB');
     if (text.trimStart().startsWith('{')) {
-      const pairs = judge.parsePairs(text).filter(pair => same(pair, item));
+      const pairs = judge.select(judge.parsePairs(text.trimStart()).filter(pair => pair.task === item.task && pair.currentModel === item.current), item.candidate);
       if (!pairs.length) throw Error('The file has no answers for ' + item.task + ' from ' + item.current + ' and ' + item.candidate);
       // This page decides from what a person reads. Grades of a judge belong to the judge page.
-      return pairs.map(({ judge: _, review, ...pair }) => pair);
+      return pairs.map(ungraded);
     }
     const [head = [], ...lines] = table(text), columns = head.map(name => names[name.toLowerCase().trim().replace(/[ -]+/g, '_')]);
+    const known = columns.filter(name => typeof name === 'string');
+    if (new Set(known).size !== known.length) throw Error('Use each answer table column only once');
     const missing = ['request', 'current', 'candidate'].filter(name => !columns.includes(name));
     if (missing.length) throw Error('The first line needs the columns request, current_answer and smaller_answer');
     if (!lines.length) throw Error('The file has no answers');
     const seen = new Map(), cost = { current: Math.floor(item.cost / item.requests), candidate: Math.ceil(item.candidateCost / item.requests) };
     return lines.map((line, i) => {
       const cell = Object.fromEntries(columns.map((name, at) => [name, line[at] ?? ''])), fail = why => { throw Error('Row ' + (i + 2) + ': ' + why); };
+      if (line.length > head.length || line.length <= columns.indexOf('candidate')) fail('check the number of columns');
       if (!cell.request) fail('the request is empty');
       if (!cell.current) fail('the answer of ' + item.current + ' is empty');
       const person = cell.person || (item.people.length === 1 ? item.people[0] : '');
@@ -98,7 +111,7 @@ const InferStart = (() => {
       const when = cell.date || date;
       if (!/^\d{4}-\d\d-\d\d$/.test(when) || !Number.isFinite(Date.parse(when)) || new Date(when).toISOString().slice(0, 10) !== when) fail('write the date as 2026-12-31');
       const pair = { date: when, employee: person, team: item.rows.find(row => row.employee === person).team, task: item.task, currentModel: item.current, candidateModel: item.candidate,
-        messages: [{ role: 'user', content: cell.request }], current: { text: cell.current, costMicros: cost.current }, candidate: { text: cell.candidate, costMicros: cost.candidate } };
+        messages: [{ role: 'user', content: cell.request }], current: { text: cell.current, costMicros: cost.current }, candidate: { text: cell.candidate, costMicros: cost.candidate, ...(!cell.candidate && { error: 'Empty answer' }) } };
       // The same line in two exports is one answer. The same line twice in one file is two.
       const mark = [judge.answerHash(pair), cell.date, person].join(' '), count = (seen.get(mark) ?? 0) + 1;
       seen.set(mark, count);
@@ -112,59 +125,156 @@ const InferStart = (() => {
    */
   function renew(old, labels, next) {
     const known = new Map(old.map(pair => [pair.id, pair])), here = new Set(next.map(pair => pair.id)), read = new Set(judge.matchingLabels(old, labels).map(label => label.id));
-    const kept = old.filter(pair => !here.has(pair.id) && (read.has(pair.id) || settled(pair))), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
+    for (const pair of next) {
+      const prior = known.get(pair.id);
+      if (!prior) continue;
+      if (judge.answerHash(prior) !== judge.answerHash(pair) || prior.employee !== pair.employee || prior.date !== pair.date && !pair.id.startsWith('read ') ||
+          prior.candidate.cut !== pair.candidate.cut || prior.current.cut !== pair.current.cut) throw Error('An answer changed under the same id. Give the new pair a different id');
+      if (pair.review?.critical) known.set(pair.id, { ...prior, review: pair.review });
+    }
+    // Otherwise removing the question on screen lets a reader skip hard cases.
+    const shown = progress(old, labels).next;
+    const kept = old.filter(pair => !here.has(pair.id) && (pair === shown || read.has(pair.id) || settled(pair))), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
     return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
   }
 
   // One file holds the whole state, so that a person can go on another day.
-  const save = ({ csv, item, pairs, labels, earlier = [] }) => JSON.stringify({ type: 'infermizer-first-decision', v: 1, csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels });
+  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false }) {
+    return { csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  }
+  function save(state, others = []) {
+    const works = others.map(work => ({ ...pack(work), csv: work.csv === state.csv ? undefined : work.csv }));
+    const data = { type: 'infermizer-first-decision', v: 2, ...pack(state), works };
+    return JSON.stringify({ ...data, checksum: judge.hash(JSON.stringify(data)) });
+  }
   function open(text) {
     let state;
     try { state = JSON.parse(text); } catch { /* The next line explains it. */ }
-    if (state?.type !== 'infermizer-first-decision' || state.v !== 1 || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
+    if (state?.type !== 'infermizer-first-decision' || ![1, 2].includes(state.v) || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !Array.isArray(state.earlier ?? []) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
+    const { checksum, ...data } = state;
+    if (state.v === 2 ? checksum !== judge.hash(JSON.stringify(data)) : checksum !== undefined) throw Error('The saved file changed or is incomplete. Open the original file');
+    const works = (state.works ?? []).map(work => unpack({ ...work, csv: work.csv ?? state.csv }));
+    return { ...unpack(state), works };
+  }
+  function unpack(state) {
     const rows = usage.parse(state.csv), item = tasks(rows).find(found => same(state, found));
     if (!item) throw Error('The saved task is not in its usage data');
     const lines = list => list.map(value => JSON.stringify(value)).join('\n');
-    const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(({ judge: _, review, ...pair }) => pair) : [];
+    const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(ungraded) : [];
     if (!pairs.every(pair => same(pair, item))) throw Error('The saved answers belong to another task');
-    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels: judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels))) };
+    if (pairs.some(pair => pair.batch !== undefined && (!Number.isSafeInteger(pair.batch) || pair.batch < 1))) throw Error('Invalid reading order');
+    const labels = judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels)));
+    if (labels.length !== state.labels.length || state.labels.some(one => typeof one.critical !== 'boolean' || !one.hash)) throw Error('A saved label does not match its answer');
+    const read = new Set(labels.map(one => one.id));
+    for (const pair of order(pairs)) {
+      if (!read.delete(pair.id) && !settled(pair)) break;
+    }
+    if (read.size) throw Error('Saved labels skip an answer in the reading order');
+    const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example };
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
-  const order = pairs => [...pairs].sort((a, b) => (a.batch ?? 1) - (b.batch ?? 1) || (judge.answerHash(a) < judge.answerHash(b) ? -1 : judge.answerHash(a) > judge.answerHash(b) ? 1 : a.id < b.id ? -1 : 1));
+  const order = pairs => pairs.map(pair => ({ pair, hash: judge.answerHash(pair) }))
+    .sort((a, b) => (a.pair.batch ?? 1) - (b.pair.batch ?? 1) || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : a.pair.id < b.pair.id ? -1 : 1))
+    .map(one => one.pair);
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
   // An equal answer passes and a failed call fails without a reader.
   const settled = pair => compare.decide(pair).outcome !== 'unscored';
 
-  /** The answers that count so far: everything in the fixed order before the first unread one. */
-  function progress(pairs, labels) {
-    const read = new Set(judge.matchingLabels(pairs, labels).map(label => label.id)), list = order(pairs);
-    const at = list.findIndex(pair => !read.has(pair.id) && !settled(pair)), taken = at < 0 ? list : list.slice(0, at);
-    return { taken, next: list[at], read: taken.filter(pair => read.has(pair.id)).length, settled: taken.filter(pair => !read.has(pair.id)).length,
-      left: at < 0 ? 0 : list.slice(at).filter(pair => !read.has(pair.id) && !settled(pair)).length };
+  // The page replaces the whole list on each import. Between clicks only labels change.
+  const prepare = pairs => order(pairs).map(pair => ({ pair, outcome: compare.decide(pair).outcome }));
+
+  /** Only the fixed order can add passes. A known failure counts even beyond a gap. */
+  function progress(pairs, labels, list = prepare(pairs)) {
+    const read = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label])), taken = [];
+    let next, left = 0, count = 0;
+    for (const { pair, outcome } of list) {
+      const label = read.get(pair.id);
+      if (label) {
+        if (!next || label.critical || label.choice === 'current') { taken.push(pair); count++; }
+      } else {
+        if (outcome === 'unscored') { next ??= pair; left++; }
+        else if (!next || outcome === 'fail') taken.push(pair);
+      }
+    }
+    return { taken, next, read: count, settled: taken.length - count, left };
   }
 
-  /**
-   * The decision for the task over all people. It uses the rule of the judge page and the gateway. What the
-   * usage file already knows still counts: compared candidates, critical failures, falls and newer versions.
-   */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = []) {
-    const { taken, next, ...counts } = progress(pairs, labels);
-    // Another candidate for the same task had a chance before, so this one needs stronger evidence.
-    if (taken.length && earlier.length) taken[0] = { ...taken[0], tested: [...earlier, { candidate: item.candidate, version: taken[0].candidate.version || undefined, since: taken.reduce((first, pair) => pair.date < first ? pair.date : first, taken[0].date) }] };
+  // Trials belong to the task, even when another person tried a model or the
+  // gateway put its comparison list on a pair we have not reached yet.
+  function trials(rows, item, pairs, earlier) {
+    const tested = new Map();
+    let planned = 1, first = pairs[0].date;
+    function add(candidate, version, since) {
+      const key = JSON.stringify([candidate, version]);
+      if (!tested.has(key) || since < tested.get(key).since) tested.set(key, { candidate, version, since });
+    }
+    for (const pair of pairs) {
+      if (pair.date < first) first = pair.date;
+      add(item.candidate, pair.candidate.version || undefined, pair.date);
+      planned = Math.max(planned, pair.compared ?? 1);
+      for (const one of pair.tested ?? []) add(one.candidate, one.version, one.since);
+    }
+    // The reader knows the order even if the spreadsheet dates tie or go backwards.
+    const before = new Date(Date.parse(first) - 86400000).toISOString().slice(0, 10);
+    for (const one of earlier) add(one.candidate, one.version, one.since < first ? one.since : before);
+    for (const row of rows) {
+      if (row.task !== item.task || row.current !== item.current) continue;
+      planned = Math.max(planned, row.compared ?? 1);
+      if (row.checked && (row.candidate !== item.candidate || row.version)) add(row.candidate, row.version, row.date);
+    }
+    return { tested: [...tested.values()], planned };
+  }
+
+  // Totals can stop a switch for the task or for one person. Never add them to
+  // the supporting checks. Keep an older version's critical failures as well.
+  function vetoes(item, pairs, input, limits) {
+    const named = [...item.rows, ...pairs].filter(row => row.candidateModel ? row.candidate.version : row.version);
+    const latest = named.reduce((day, row) => row.date > day ? row.date : day, '');
+    const versions = new Set(named.filter(row => row.date === latest).map(row => row.candidateModel ? row.candidate.version : row.version));
+    const active = (input.views ?? [input]).map(view => view.version);
+    const newer = [...versions].find(version => !active.includes(version));
+    const critical = sum(item.rows, 'critical');
+    if (newer) return { critical, dailyTotals: { checked: 0, passed: 0, newer } };
+    const groups = new Map();
+    for (const row of item.rows) {
+      if (!row.checked || row.version && !versions.has(row.version)) continue;
+      const day = versions.size && !row.version ? { ...row, passed: 0 } : row;
+      for (const key of [undefined, row.employee]) {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(day);
+      }
+    }
+    for (const checkDays of groups.values()) {
+      const dailyTotals = { checked: sum(checkDays, 'checked'), passed: sum(checkDays, 'passed'), checkDays, totalsOnly: true };
+      const verdict = engine.decide(dailyTotals, limits);
+      if (verdict.hold || verdict.status === 'Below quality target') return { critical, dailyTotals };
+    }
+    return { critical };
+  }
+
+  /** Decide once for all people, with the same single checks as the judge. */
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], list) {
+    const { taken, next, ...counts } = progress(pairs, labels, list);
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
-    const file = taken.length ? judge.checksFile(taken, labels) : undefined;
-    const joined = file ? usage.addChecks(rows, file).rows : rows, mine = engine.analyze(joined, { limits }).workloads.filter(row => same(row, item));
-    const own = file && judge.assess(taken, labels).decisions.find(row => same(row, item));
-    let result = { ...base, checked: 0, passed: 0, critical: 0 };
-    if (own) {
-      const most = mine.reduce((best, row) => (row.tested?.length ?? 0) > (best.tested?.length ?? 0) ? row : best, own);
-      result = { ...own, ...base, tested: most.tested, planned: Math.max(...mine.map(row => row.planned ?? 1), own.planned ?? 1) };
+    const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
+    if (warnings.size) labels = labels.map(label => warnings.has(label.id) ? { ...label, critical: true } : label);
+    let file, input = { checked: 0, passed: 0, critical: 0 };
+    if (taken.length) {
+      const { tested, planned } = trials(rows, item, pairs, earlier);
+      taken[0] = { ...taken[0], tested };
+      file = judge.checksFile(taken, labels, { planned });
+      [input] = checks.inputs(checks.parse(file), limits);
     }
+    const { critical, dailyTotals } = vetoes(item, pairs, input, limits);
+    const measured = taken.some(pair => !pair.id.startsWith('read '));
+    const priced = view => ({ ...view, ...base, dailyTotals, critical: Math.max(view.critical, critical),
+      candidateCost: measured ? checks.price(item, view) : item.candidateCost });
+    const result = priced(input);
+    if (input.views) result.views = input.views.map(priced);
     Object.assign(result, engine.decide(result, limits));
-    const block = mine.find(row => row.status === 'Critical failure') ?? mine.find(row => row.status === 'Totals disagree');
-    if (block && result.status !== 'Critical failure') result = { ...block, ...base };
     return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? engine.fewest(result, limits) : null };
   }
 
@@ -175,7 +285,7 @@ const InferStart = (() => {
   /** The answers of the smaller model that a person rejected, serious mistakes first. */
   function rejected(pairs, labels) {
     const known = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label]));
-    return order(pairs).filter(pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current'))
+    return order(pairs.filter(pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current')))
       .map(pair => ({ serious: known.get(pair.id).critical === true, request: request(pair), current: words(pair.current), candidate: words(pair.candidate) }))
       .sort((a, b) => b.serious - a.serious);
   }
@@ -195,6 +305,6 @@ const InferStart = (() => {
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
   }
 
-  return { words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, swapped, progress, decide, limit };
+  return { words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;
