@@ -154,7 +154,7 @@
   function showNext(result, words) {
     const { item, shortest, left, read, settled } = result;
     const bad = InferStart.rejected(state.pairs, state.labels, prepared), steps = [], link = (href, name) => make('a', { href }, name);
-    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Step 5 says what to do now.'));
+    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Go on with step 5.'));
     else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, 'Download the checks file below. It carries this result to the gateway.'),
@@ -195,7 +195,7 @@
     const words = now ? InferWatch.after(InferStart.say(result, limits), now, item) : InferStart.say(result, limits);
     $('decision').replaceChildren(make('div', { class: 'decision ' + words.tone },
       make('p', { class: 'decision-title' }, words.decision),
-      make('dl', {}, ...[['Why', words.reason], ...(words.changes ? [['What would change it', words.changes]] : []), ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
+      make('dl', {}, ...[['Why', ['back', 'cost', 'closer'].includes(now?.state) ? 'Step 5 says why, and what to do.' : words.reason], ...(words.changes ? [['What would change it', words.changes]] : []), ...(item.repeated ? [['Counted once', plural(item.repeated, 'answer') + ' asked a question that another row had asked before. They count together, with their average.']] : []), ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
         .map(([name, value]) => make('div', {}, make('dt', {}, name), make('dd', {}, value))))));
     if (item.checked) showNext(result, words); else $('next').hidden = true;
   }

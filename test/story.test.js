@@ -55,7 +55,7 @@ test('from an invoice to a yes, four weeks of reading, a fall and the way back',
   assert.match(seen[1], /2 of the 50 answers since the switch were bad/);
   assert.match(seen[2], /6 of the 75 answers since the switch were bad\. Your goal allows 10 of 100.*less certain/);
   assert.match(seen[3], /Go back to Large.*12 of the newest 100 answers were bad, and your goal allows 10/);
-  assert.match(raw('next').text, /You switched on .*Step 5/);
+  assert.match(raw('next').text, /You switched on .*step 5/);
 
   current.raw('save').events.click();
   const back = page({ today });
