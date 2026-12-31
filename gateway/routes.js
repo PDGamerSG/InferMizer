@@ -23,7 +23,7 @@ function percentile95(values) {
 // The running maps are a projection of the log. Embedded callers may also request a snapshot.
 function routes({ settings, policy, cards, saved = {}, journal = state(), log, save, targets, currentVersion = () => true,
   now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
-  const { active, evidence, checks, windows, statements, halted } = journal;
+  const { active, evidence, checks, windows, statements } = journal;
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const modelChanged = 'Model changed. Send new checks';
   const unlogged = [];
@@ -216,19 +216,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   const blocksOf = item => [...evidence.values()].filter(other => other.blocked && sameTask(other, item));
   /** A statement is asked last. The evidence is worked through as if there was none, so a statement can only add a stop. */
   function status(item, override = 0) {
-    settle(item);
     const result = judged(item, override);
     return result !== 'Critical failure' && standing(item, override) ? stopped : result;
-  }
-  // A running switch ends when its evidence turns bad, and new checks are needed. The same holds for one that was stopped.
-  const waiting = () => ['Cost unknown', 'Price expired', future];
-  function settle(item) {
-    const place = { task: item.task, current: item.current, candidate: item.candidate }, own = halted.get(workload(place));
-    if (!own) return;
-    const result = judged(place, own.override);
-    if (!result || result === 'Recommend' || waiting().includes(result) || !halted.has(workload(place))) return;
-    halted.delete(workload(place));
-    retire(recordFor(place), 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', false, 'reset', { halted: true });
   }
   function judged(item, override = 0) {
     expire(item);
@@ -290,7 +279,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   // Apply the same permission check on recovery, on new results and before choosing a model.
   function allowed(route) {
     const result = judged(route, route.override), no = standing(route, route.override);
-    if (result && result !== 'Recommend' && !waiting().includes(result)) end(route, 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', 'guard');
+    if (result && result !== 'Recommend' && !['Cost unknown', 'Price expired', future].includes(result)) end(route, 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', 'guard');
+    else if (route.halted) return false;
     else if (no) end(route, no.writer + ': ' + no.reason, 'statement');
     else if (!result || result === 'Recommend') { delete route.paused; return true; }
     else {
@@ -424,7 +414,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (card || item.totals) remember(item, item.totals ?? { checked: card.pairs, passed: card.passed });
     if (!failed && (!item.forgotten || card || item.copy)) item.starts = Math.max(item.starts, cards.raw(item)?.starts ?? 0) + 1;
     const sequence = journal.sequence + 1;
-    Object.assign(item, { failed, forgotten: reason, reason, through: today(), ...((['roll back', 'evidence', 'repeat'].includes(action) || failed || item.failed || fields.halted) && { ended: today() }),
+    Object.assign(item, { failed, forgotten: reason, reason, through: today(), ...((['roll back', 'evidence', 'repeat'].includes(action) || failed || item.failed) && { ended: today() }),
       sequence, epoch: sequence, targets: targets(item.current, item.candidate) });
     if (action !== 'expire') item.cancelled = sequence;
     if (!failed) { delete item.copy; delete item.totals; }
@@ -434,7 +424,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       delete item.repriced;
       delete item.priceDay;
     }
-    if (action === 'roll back' || fields.halted) {
+    if (action === 'roll back') {
       item.forgotten = 'More samples needed';
       item.reason = 'Automatic rollback. New checks needed. ' + reason;
     }
@@ -466,7 +456,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (override !== undefined && (typeof override !== 'string' || !override.trim())) throw new Refused('Give a reason', 400);
     const existing = find(task, current);
     const supplied = given && supply({ ...given, task, current, candidate });
-    if (existing) throw new Refused('This task and model already have an active route');
+    if (existing && !existing.halted) throw new Refused('This task and model already have an active route');
     const result = supplied?.status ?? status({ task, current, candidate });
     const route = { id: randomUUID(), task, current, candidate, split, step: 0, share: settings.steps[0], state: 'ramping',
       targets: targets(current, candidate), started: now(), stepStarted: now() };
@@ -481,7 +471,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (result !== 'Recommend' && !override) {
       const no = result === stopped && standing(route), detail = no ? no.writer + ': ' + no.reason : basis?.hold || (result === 'More samples needed' && basis?.reason);
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase() + (detail ? '. ' + detail : '');
-      commit(event('refuse', route, { ...details, reason, share: 0, ...(result === stopped && judged(route) === 'Recommend' && { halted: true }) }));
+      commit(event('refuse', route, { ...details, reason, share: 0, ...(result === stopped && !existing && judged(route) === 'Recommend' && { route: { ...route, halted: true } }) }));
       throw new Refused(reason);
     }
     commit(event('promote', route, { ...details, share: route.share, route }));
@@ -490,7 +480,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   function end(route, reason, by) {
     const live = windowOf(route.id);
-    const entry = event('roll back', route, { by, reason, ...(by === 'statement' && route.override && { covered: route.override }), from: route.share, share: 0,
+    const entry = event('roll back', route, { by, reason, ...(by === 'statement' && { route: { ...route, halted: true } }), from: route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
     // A slow answer says nothing about whether it is right, so the checks stay. Only a person starts the switch again.
     if (['operator', 'statement'].includes(by) || /^Slow responses/.test(reason)) commit(entry, true);
@@ -592,13 +582,14 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     review(route);
   }
 
-  return { check, named, pick, status, decisions, record, compared, promote: naming(promote), rollback: naming(rollback), supply: naming(supply), state: naming(say), clear: naming(clear), forget, retry, find, quality,
+  const running = (task, current) => { const route = find(task, current); return route?.halted ? undefined : route; };
+  return { check, named, pick, status, decisions, record, compared, promote: naming(promote), rollback: naming(rollback), supply: naming(supply), state: naming(say), clear: naming(clear), forget, retry, find: running, quality,
     commit, copy, writable: () => !broken, stamp: () => journal.sequence,
     accepts: (pair, stamp) => !(evidence.get(workload({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel }))?.epoch > stamp),
-    active: () => active.values(),
+    active: () => [...active.values()].filter(route => !route.halted),
     critical: () => [...evidence.values()].filter(item => item.blocked),
     blocked: item => Boolean(evidence.get(workload(item))?.blocked),
-    list: () => [...active.values()].map(({ targets: _, since: _since, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
+    list: () => [...active.values()].filter(route => !route.halted).map(({ targets: _, since: _since, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
 }
 
 module.exports = { routes, Refused };

@@ -22,7 +22,7 @@ const at = n => new Date(Date.parse('2026-12-01T10:00:00.000Z') + n * 60000).toI
 // Only the log survives a restart.
 function machine() {
   let gate, cards, time = Date.parse(at(600)), full = false, version = 'v1', number = 0;
-  const config = configure({ providers: { p: { url: 'https://example.org' } }, models: { large: { provider: 'p', price: { input: 10, output: 20 } }, small: { provider: 'p', price: { input: 1, output: 2 } } } }).models, log = [];
+  const config = configure({ providers: { p: { url: 'https://example.org' } }, models: { tiny: { provider: 'p', price: { input: 1, output: 1 } }, large: { provider: 'p', price: { input: 10, output: 20 } }, small: { provider: 'p', price: { input: 1, output: 2 } } } }).models, log = [];
   const targets = (a, b) => [a, b].map(name => identity(config.get(name), name === 'small' ? version : undefined).target).join('\n');
   function restart() {
     gate?.retry();
@@ -39,8 +39,9 @@ function machine() {
   const counts = (more = {}) => { const date = new Date(time).toISOString().slice(0, 10); number++; return gate.supply({ ...place, checked: 200 + number, passed: 200 + number, critical: 0, cost: 1000, candidateCost: 100, newest: date, oldest: date, digest: number.toString(16).padStart(64, '0'), ...more }); };
   // A copy of a request that both models answered. The gateway compares it by itself.
   const copy = pass => { const pair = { task: place.task, currentModel: place.current, candidateModel: place.candidate, employee: 'A', date: new Date(time).toISOString().slice(0, 10), id: 'c' + ++number, current: { text: 'ok', costMicros: 100 }, candidate: { text: 'ok', costMicros: 10, ...(!pass && { error: 'Failed' }) } }; cards.add(pair); gate.compared(pair); };
-  const report = (checked, passed, name) => gate.supply({ ...place, checked, passed, critical: 0, cost: 1000, candidateCost: 100, newest: new Date(time).toISOString().slice(0, 10), oldest: new Date(time).toISOString().slice(0, 10), digest: name.toString(16).padStart(64, '0') });
-  return { copy, report, restart, counts, log, say: more => gate.state({ ...place, writer: 'First decision', says: 'no', reason: 'The usage file and the checks disagree.', made: at(0), ...more }),
+  const report = (checked, passed, name, more = {}) => gate.supply({ ...more, ...place, checked, passed, critical: 0, cost: 1000, candidateCost: 100, newest: new Date(time).toISOString().slice(0, 10), oldest: new Date(time).toISOString().slice(0, 10), digest: name.toString(16).padStart(64, '0') });
+  const other = (checked, passed) => gate.supply({ ...place, candidate: 'tiny', checked, passed, critical: 0, cost: 1000, candidateCost: 100 });
+  return { other, copy, report, restart, counts, log, say: more => gate.state({ ...place, writer: 'First decision', says: 'no', reason: 'The usage file and the checks disagree.', made: at(0), ...more }),
     refusedSay(more) { return refused(() => this.say(more)); }, promote: more => refused(() => gate.promote({ ...place, ...more })), clear: more => refused(() => gate.clear({ ...place, reason: 'Checked by hand', ...more })), clearing: more => gate.clear({ ...place, reason: 'Checked by hand', ...more }),
     stop: () => refused(() => gate.rollback(place)), model: () => { version += 'x'; gate.forget('small'); }, price: () => { config.get('small').price.output++; }, wait: n => { time += n * day; }, disk: value => { full = value; if (!value) gate.retry(); },
     fail: () => { for (let i = 0; i < 40; i++) { const choice = gate.pick(place, 'large'); if (choice) gate.record(choice, 'candidate', { ok: false, milliseconds: 1 }); } },
@@ -230,18 +231,25 @@ test('statements only add a stop: whatever a gateway with them allows, one witho
   let both = 0, stopped = 0;
   for (let run = 0; run < Number(process.env.RUNS ?? 1) * 1500; run++) {
     const with_ = machine(), without = machine(), all = [with_, without];
-    let minute = 0;
+    let minute = 0, again = false;
     for (let i = 0; i < 14; i++) {
-      const event = int(13), amount = 45 + int(250), good = amount - int(3) * int(20), name = 1 + int(6);
+      const event = int(16), amount = 45 + int(250), good = amount - int(3) * int(20), name = 1 + int(6);
       if (event < 3) { const says = int(2) ? 'no' : 'yes', made = at(int(5) ? ++minute : int(minute + 1)); with_.say({ writer: ['First decision', 'judge'][int(2)], says, reason: says === 'no' ? 'Invented.' : undefined, made }); }
       else if (event < 5) for (const m of all) m.report(amount, Math.max(0, good), name);
       else if (event < 7) { const bad = int(12), more = 10 + int(40); for (const m of all) for (let k = 0; k < more; k++) m.copy(k >= bad); }
-      else if (event < 10) for (const m of all) m.promote();
-      else if (event === 10) for (const m of all) m.restart();
+      // A second start of the stopped switch is a new one. Its bar can then differ from the switch that ran on.
+      else if (event < 10) { const ran = without.live(), mine = with_.promote(), theirs = without.promote(); again ||= ran && mine === '' && theirs !== ''; }
+      else if (event === 10) for (const m of all) { m.restart(); m.restart(); }
       else if (event === 11) for (const m of all) m.wait(1);
+      else if (event === 12) for (const m of all) m.report(amount, amount, name, { hold: 'Read on' });
+      else if (event === 13) for (const m of all) m.other(20 + int(40), int(20));
+      else if (event === 14) { const mine = with_.promote({ override: 'We know' }), theirs = without.promote({ override: 'We know' }); if (mine !== theirs) break; } // A person decided something else in each.
       // Failed calls can only happen where the switch runs. So they come only if it runs in both.
       else if (with_.live() && without.live()) for (const m of all) m.fail();
       if (with_.status() === 'Recommend') { assert.equal(without.status(), 'Recommend', 'run ' + run + ' step ' + i); both++; } else if (without.status() === 'Recommend') stopped++;
+      // The other direction: a statement takes nothing away for good. Evidence and bar stay the same, also after restarts.
+      const [mine, theirs] = all.map(m => { const { statement, status, reason, hold, ...rest } = m.seen() ?? {}; return rest.checked ? JSON.stringify(rest) : ''; });
+      if (!again) assert.equal(mine, theirs, 'run ' + run + ' step ' + i + ' evidence');
       if (with_.live()) assert.ok(without.live() || without.status() === 'Recommend', 'run ' + run + ' step ' + i);
     }
   }
@@ -274,4 +282,25 @@ test('a serious no that a person lifted stays lifted, also after a newer yes of 
   assert.equal(n.promote({ override: 'We know' }), '');
   n.say({ serious: true, reason: 'A wrong amount.' });
   assert.equal(n.live(), true);
+});
+test('a no that a yes takes back costs a good model nothing', () => {
+  // Restarts delete no good copies.
+  const m = machine();
+  for (let i = 0; i < 60; i++) m.copy(true);
+  assert.equal(m.promote(), '');
+  m.say();
+  m.say({ says: 'yes', reason: undefined, made: at(1) });
+  const before = JSON.stringify(m.seen());
+  for (let i = 0; i < 3; i++) m.restart();
+  assert.equal(JSON.stringify(m.seen()), before);
+  assert.equal(m.promote(), '');
+  // The bar that the switch had passed stays, also when another candidate is tried in between.
+  const n = machine();
+  n.report(44, 44, 1);
+  assert.equal(n.promote(), '');
+  n.say();
+  n.other(40, 10);
+  n.say({ says: 'yes', reason: undefined, made: at(1) });
+  assert.equal(n.status(), 'Recommend');
+  assert.equal(n.promote(), '');
 });

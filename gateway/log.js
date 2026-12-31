@@ -22,7 +22,7 @@ const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
-    statements: new Map(), halted: new Map(), versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
+    statements: new Map(), versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
 }
 
 // The same changes run on receipt and on restart. Keep only the latest state of each workload.
@@ -62,11 +62,15 @@ function apply(s, entry) {
     s.sequence = Math.max(s.sequence, item.sequence ?? 0);
   }
   if (route) {
+    // A new start takes the place of a switch that a statement had stopped.
+    if (action === 'promote') for (const [key, old] of s.active) if (old.halted && old.task === route.task && old.current === route.current) s.active.delete(key);
     s.active.set(id, { ...route });
     s.sequence = Math.max(s.sequence, route.override ?? 0);
     if (action === 'advance') s.windows.delete(id);
   }
-  if (action === 'roll back') {
+  // A switch that a statement stops keeps its place without traffic. So every rule for a running switch still holds for its
+  // evidence, and only a person can start it again.
+  if (action === 'roll back' && !route?.halted) {
     s.active.delete(id);
     s.checks.delete(id);
     s.windows.delete(id);
@@ -101,10 +105,6 @@ function apply(s, entry) {
     s.statements.set(key, all);
     s.sequence = Math.max(s.sequence, entry.sequence ?? 0);
   }
-  // A switch that a statement stopped, or whose start only a statement refused. Later bad news about its answers still ends the evidence, as if it was running.
-  if (action === 'refuse' && entry.halted) { if (!s.halted.has(workload(entry))) s.halted.set(workload(entry), { override: 0 }); }
-  else if (action === 'roll back' && entry.by === 'statement') s.halted.set(workload(entry), { override: entry.covered ?? 0 });
-  else if (['promote', 'roll back'].includes(action) || item?.ended && item.ended !== s.evidence.get(workload(item))?.ended) s.halted.delete(workload(entry));
   if (action === 'budget') s.budget = entry.value;
   if (action === 'cost') {
     if (entry.event) s.costs.set(workload(entry), entry);
