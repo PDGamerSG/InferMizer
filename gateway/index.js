@@ -13,7 +13,7 @@ const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
 const { shadow, attachments } = require('./shadow');
 const { routes, Refused } = require('./routes');
-const { workload, readLog, imported, apply } = require('./log');
+const { workload, readLog, imported, apply, oneName } = require('./log');
 const { versions } = require('./versions');
 
 const maxChat = 4 * 1024 * 1024, maxAdmin = 64 * 1024;
@@ -106,6 +106,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
         if (card.all) old.seen.push(card.all.pairs + '/' + card.all.passed);
         if (!item) evidence.push(old);
       }
+      oneName(evidence); // Before anything is written.
       const entry = { action: 'import', format: 1, at: clock(), evidence };
       log(entry);
       apply(book, entry);
