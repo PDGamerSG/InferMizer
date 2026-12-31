@@ -124,3 +124,127 @@ test('the private list opens as a table, also with quotes and commas in names', 
   const { list } = await codes.replace(usage.header + line(1, '"Rao, ""Ash"""') + line(2, 'Ben'), key);
   assert.equal(codes.listFile(list), `name,code\r\n"Rao, ""Ash""",${expected('Rao, "Ash"')}\r\nBen,${expected('Ben')}\r\n`);
 });
+
+// The page codes.html without a browser: its scripts run in order on simple elements.
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const vm = require('node:vm');
+const read = name => readFileSync(join(__dirname, '..', name), 'utf8');
+const html = read('codes.html'), scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
+
+function page() {
+  const ids = new Map(), saved = [], links = [];
+  let focused = '';
+  const node = id => ({ id, children: [], textContent: '', value: '', events: {}, attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; if (name === 'href') links.push(value); }, removeAttribute(name) { delete this.attributes[name]; },
+    addEventListener(name, fn) { this.events[name] = fn; }, focus() { focused = id; }, click() { saved.push([this.attributes.download, last]); },
+    append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; },
+    get text() { return this.textContent + this.children.map(item => item.text ?? item).join(' '); } });
+  let last;
+  for (const [tag, id] of html.matchAll(/<[^>]* id="([^"]+)"[^>]*>/g)) ids.set(id, Object.assign(node(id), { hidden: / hidden[ >]/.test(tag) }));
+  const get = id => { assert.ok(ids.has(id), 'no element ' + id); return ids.get(id); };
+  const context = vm.createContext({ document: { getElementById: get, createElement: () => node('') }, addEventListener() {}, setTimeout() {}, crypto: globalThis.crypto, btoa, TextEncoder, TextDecoder,
+    Blob: class { constructor(parts) { last = parts.join(''); } }, URL: { createObjectURL: () => 'blob:here', revokeObjectURL() {} } });
+  for (const script of scripts) vm.runInContext(read(script), context);
+  const pick = (id, file) => get(id).events.change({ target: { files: [file], value: 'x' } });
+  const open = (id, content, name = 'file') => { const data = Buffer.from(content); return pick(id, { name, size: data.length, arrayBuffer: async () => new Uint8Array(data).buffer }); };
+  return { get, saved, links, pick, open, focused: () => focused, click: id => get(id).events.click(), all: () => [...ids.values()].map(item => item.text + item.value).join('\n') };
+}
+const names = usage.header + line(1, 'Asha Rao') + line(2, 'asha rao') + line(3, '"Lee, Ben"') + line(4, 'p-0123456789abcdef') + '\n';
+
+test('the policy of the page forbids every connection, and it stands before everything that loads', () => {
+  const policy = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+  assert.ok(policy.index < html.search(/<(link|script|img)/));
+  assert.deepEqual(Object.fromEntries(policy[1].split('; ').map(rule => rule.split(/ (.*)/).slice(0, 2))), { 'default-src': "'none'", 'connect-src': "'none'", 'form-action': "'none'", 'base-uri': "'none'",
+    'script-src': "'self'", 'style-src': "'self'", 'font-src': "'self'", 'img-src': "'self'" });
+});
+
+test('no script of the page can send, open an address or store anything, and no link carries data', async () => {
+  assert.ok(scripts.includes('src/codes.js') && scripts.includes('src/codes-ui.js'));
+  const calls = /\bfetch\b|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|\bRTC|\bImage\b|\bAudio\b|Worker|importScripts|\bimport\b|\blocation\b|\bhistory\b|\bopen\s*\(|\bsrc\b|\baction\b|\bsubmit\b|postMessage|BroadcastChannel|localStorage|sessionStorage|indexedDB|\bcookie|\bcaches\b|\beval\b|\bFunction\b|innerHTML|insertAdjacent|document\.write/;
+  for (const script of scripts) assert.doesNotMatch(read(script), calls, script);
+  assert.doesNotMatch(html, /<(form|iframe|object|embed|base)\b|http-equiv="refresh"|\sping=|\starget=/i);
+  for (const [, target] of html.matchAll(/\shref="([^"]*)"/g)) assert.match(target, /^(#main|[\w/-]+\.(html|css|svg|woff2)(#[a-z]+)?)$/);
+  const { get, open, click, links } = page();
+  get('team').value = team;
+  click('make');
+  await open('key', file());
+  await open('usage', names);
+  click('save');
+  click('list');
+  assert.deepEqual([...new Set(links)], ['blob:here']);
+});
+
+test('from a new key to a file with codes, and no name stays on the page', async () => {
+  const { get, open, click, saved, focused, all } = page();
+  assert.deepEqual([get('usageOpen').hidden, get('result').hidden], [true, true]);
+  click('make');
+  assert.match(get('keyProblem').textContent, /team ID/);
+  assert.deepEqual([focused(), saved.length], ['team', 0]);
+  get('team').value = team;
+  click('make');
+  const [[name, content]] = saved;
+  assert.equal(name, 'infermizer-team-key.json');
+  assert.equal(get('usageOpen').hidden, true, 'a key that nobody kept must not make codes');
+  assert.doesNotMatch(all(), new RegExp(JSON.parse(content).key));
+  await open('key', content);
+  assert.deepEqual([get('keyProblem').hidden, get('usageOpen').hidden, focused()], [true, false, 'usageTitle']);
+  await open('usage', '\uFEFF' + names);
+  assert.deepEqual([get('usageProblem').hidden, get('result').hidden, focused()], [true, false, 'resultTitle']);
+  assert.match(get('counts').textContent, /^3 people\. 1 already had a code/);
+  assert.doesNotMatch(all(), /asha|\bben\b/i);
+  const of = JSON.parse(content), code = expected('Asha Rao', of);
+  assert.equal(get('rows').children.length, 4);
+  assert.match(get('rows').text, new RegExp(code));
+  click('save');
+  assert.equal(saved[1][0], 'usage-with-codes.csv');
+  assert.equal(saved[1][1], '\uFEFF' + names.replace(/asha rao/gi, code).replace('"Lee, Ben"', expected('Lee, Ben', of)));
+  assert.deepEqual(usage.parse(saved[1][1]).map(row => row.employee), [code, code, expected('Lee, Ben', of), 'p-0123456789abcdef']);
+  click('list');
+  assert.match(saved[2][0], /private/);
+  assert.equal(saved[2][1], `name,code\r\nAsha Rao,${code}\r\n"Lee, Ben",${expected('Lee, Ben', of)}\r\n`);
+});
+
+test('a file that fails takes the old result away, so nobody downloads the wrong file', async () => {
+  const { get, open, pick, click, saved } = page();
+  await open('key', file());
+  await open('usage', names);
+  await open('usage', usage.header + line(1, ''));
+  assert.match(get('usageProblem').textContent, /Row 2 — Invalid label\.$/);
+  assert.equal(get('result').hidden, true);
+  click('save');
+  click('list');
+  assert.deepEqual(saved, []);
+  await open('usage', names);
+  await open('key', '{"type":');
+  assert.match(get('keyProblem').textContent, /key file/);
+  assert.deepEqual([get('result').hidden, get('usageOpen').hidden], [true, true]);
+  await open('key', file());
+  await open('usage', Buffer.from(names.replace('Asha', 'Zoë'), 'latin1'));
+  assert.match(get('usageProblem').textContent, /UTF-8/, 'letters that cannot be read would join two people');
+  await open('usage', 'x', 'usage.xlsx');
+  assert.match(get('usageProblem').textContent, /spreadsheet/);
+  await pick('usage', { name: 'a.csv', size: 1e9, arrayBuffer: () => assert.fail('too large to read') });
+  assert.match(get('usageProblem').textContent, /8 MiB/);
+});
+
+test('the file that was chosen last wins, also when an earlier one is read later', async () => {
+  const { get, open, pick, click, saved } = page();
+  await open('key', file());
+  let finish;
+  const slow = pick('usage', { name: 'slow.csv', size: 9, arrayBuffer: () => new Promise(done => { finish = done; }) });
+  await open('usage', usage.header + line(1, 'Ben'));
+  finish(new Uint8Array(Buffer.from(names)).buffer);
+  await slow;
+  assert.match(get('counts').textContent, /^1 person\b/);
+  click('save');
+  assert.equal(saved[0][1], usage.header + line(1, expected('Ben')));
+});
+
+test('a file with only codes needs no private list', async () => {
+  const { get, open } = page();
+  await open('key', file());
+  await open('usage', usage.header + line(1, 'p-0123456789abcdef'));
+  assert.equal(get('private').hidden, true);
+  assert.match(get('counts').textContent, /already/);
+});

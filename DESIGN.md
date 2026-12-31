@@ -10,6 +10,7 @@ InferMizer helps a team lead decide which recurring tasks can move to a smaller 
 - `compare.html` checks one pair of answers.
 - `pairs.html` reads a file of stored answer pairs: speed, cost and word differences. Its views in `src/pairs.js` do not depend on the page.
 - `setup.html` builds a gateway config from a form. It asks only for names of environment variables, never for a key. Its checks in `src/setup.js` repeat `gateway/config.js`, and a test fails when the two disagree.
+- `codes.html` replaces the names of people in a usage CSV by codes. No other page links to it yet. Its own security policy forbids every connection, and a test looks for calls that could send something. Its logic in `src/codes.js` makes the same codes as `server/store.js`.
 - `live.html` shows a running gateway. It is the only page that uses the network, and its own security policy allows only requests to its own site.
 
 The team server adds `server/web/team.html` and `server/web/join.html`. They use the same rules and are not part of the public site.

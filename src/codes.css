@@ -1,0 +1,9 @@
+.team { max-width: 28rem; }
+.rules { display: grid; gap: .5rem; max-width: 70ch; padding-left: 1.25rem; }
+.keep { color: var(--stop); font-weight: 600; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-small); }
+.scroll:focus-visible { outline: 2px solid var(--saved); outline-offset: 2px; }
+.scroll table { width: 100%; border-collapse: collapse; }
+.scroll caption { padding: .7rem 1rem; color: var(--quiet); font-size: .9375rem; text-align: left; }
+.scroll :is(th, td) { padding: .6rem 1rem; border-top: 1px solid var(--line); font-weight: 400; text-align: left; white-space: nowrap; }
+.scroll thead th { color: var(--quiet); font-size: .9375rem; }
