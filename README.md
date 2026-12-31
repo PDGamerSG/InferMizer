@@ -2,7 +2,7 @@
 
 InferMizer helps teams decide when a smaller language model can handle an employee's recurring task. It compares the cost of the same workload on two models and requires evidence of acceptable quality before recommending a switch.
 
-> **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found more than 70 faults. Many of them could approve a model wrongly or lose a serious mistake. The known ones are fixed. No company has used it for a real switch yet. Read answers yourself, and let a person decide. See [what it cannot do](#what-it-cannot-do).
+> **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found more than 100 faults. Many of them could approve a model wrongly or lose a serious mistake. The known ones are repaired or their code was taken out, except those listed as [found and still open](#what-it-cannot-do). No company has used it for a real switch yet. Read answers yourself, and let a person decide. See [what it cannot do](#what-it-cannot-do).
 
 **New here? Open [First decision](start.html).** It answers one question for one task: can a smaller model do it? You type what the task costs, open a table with answers from both models, read at least 40 of them, and see the decision with its reason and the next step. It also writes one page for the person who signs, and after a switch it says what to read each week and when to go back. It needs no account, no key and no other tool.
 
@@ -64,6 +64,10 @@ Seven words that the guides use:
 | Results of the rule on real models | **Not run yet.** The plan was fixed before the data was opened | [Plan](docs/coderoute-plan.md) |
 
 ## What it cannot do
+
+**Found and still open**
+- First decision does not point out numbers that differ between two answers. Compare every amount yourself.
+- The example on that page replaces your answers without asking. Save them first. Smaller points about its use on a phone are open too.
 
 **Evidence**
 - It cannot tell if your checks represent real use. Take requests at random, from different people and days.

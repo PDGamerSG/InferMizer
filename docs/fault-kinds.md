@@ -1,6 +1,6 @@
 # Kinds of faults that came back
 
-Reviews on 31 December 2026 found more than 70 faults. Many were the same few kinds in new places. Read this list before you change how answers are counted, and run the random tests in [fault-kinds.test.js](../test/fault-kinds.test.js).
+Reviews on 31 December 2026 found more than 100 faults. Many were the same few kinds in new places. Read this list before you change how answers are counted, and run the random tests in [fault-kinds.test.js](../test/fault-kinds.test.js).
 
 | Kind | What happened | Rule | Random test |
 |---|---|---|---|

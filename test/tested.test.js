@@ -36,7 +36,6 @@ test('numbers on the page are the same as in the README and the benchmark', () =
     assert.match(source, there);
     assert.deepEqual(numbers(page.match(here)), numbers(source.match(there)), String(here));
   }
-  assert.equal(page.match(/“more than (\d+)”/)[1], readme.match(/found more than (\d+) faults/)[1]);
   assert.equal(page.match(/Node\.js (\d+) or newer/)[1], readme.match(/Node\.js (\d+) or newer/)[1]);
   assert.match(page, /simulated team of ten people/);
   assert.match(readme, /simulated team of ten people/);
@@ -51,9 +50,27 @@ test('a new number in the lists of limits and results needs a source here', () =
 test('the counted faults add up to the sum on the page', () => {
   const cells = [...part('rounds').matchAll(/<\/th><td>([^<]+)<\/td>/g)].map(match => match[1]);
   assert.ok(cells.every(cell => /^\d+$/.test(cell) || cell === 'Not counted'), cells.join());
-  const sum = cells.reduce((all, cell) => all + (Number(cell) || 0), 0);
+  const add = list => list.reduce((all, one) => all + (Number(one) || 0), 0), sum = add(cells);
   assert.equal(sum, Number(words(html).match(/add up to (\d+)/)[1]));
-  assert.ok(sum > Number(readme.match(/found more than (\d+) faults/)[1]));
+  // A row with several reviews names the count of each.
+  for (const [, what, count] of part('rounds').matchAll(/<th scope="row">([^<]*reviews \([^<]+)<\/th><td>(\d+)/g)) assert.equal(add(what.match(/\(([^)]+)\)/)[1].match(/\d+/g)), Number(count), what);
+  // The list above the table has one line for each group, with the same name and sum.
+  const groups = [...part('rounds').matchAll(/<tbody>[^]*?<\/tbody>/g)].map(([body]) => [body.match(/colspan="3">([^<]+)/)[1], add([...body.matchAll(/<\/th><td>(\d+)/g)].map(match => match[1]))]);
+  const lines = [...part('rounds').matchAll(/<li><strong>(.+?), (?:(\d+) faults|not counted)/g)].map(match => [match[1], Number(match[2] ?? 0)]);
+  assert.deepEqual(lines, groups);
+});
+
+test('every place gives the same number of faults, and the counted rows support it', () => {
+  const sum = Number(words(html).match(/add up to (\d+)/)[1]), said = /more than (\S+) (?:such )?faults/g;
+  for (const [name, text] of [['tested.html', words(html)], ['README.md', readme], ['docs/fault-kinds.md', read('docs/fault-kinds.md')], ['docs/benchmark.md', benchmark]]) {
+    assert.deepEqual([...text.matchAll(said)].map(match => match[1]), ['100'], name);
+  }
+  assert.ok(sum > 100);
+});
+
+test('a finding is listed as open only until its repair is here', () => {
+  const open = !existsSync(join(root, 'src/numbers.js'));
+  for (const [name, text] of [['tested.html', words(html)], ['README.md', readme]]) assert.equal(/does not point out numbers that differ/.test(text), open, name + ': see docs/tested-next.md');
 });
 
 test('links to guides and commands name real files and headings', () => {

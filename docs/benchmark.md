@@ -459,7 +459,7 @@ The product uses D4. [The guide of the workspace](../src/README.md#recent-failur
 
 ## Limits
 
-- These rates describe the rule. They do not cover faults in the program around it. Two reviews on 31 December 2026 found more than thirty such faults, for example evidence of an older model that still counted.
+- These rates describe the rule. They do not cover faults in the program around it. Reviews on 31 December 2026 found more than 100 faults in InferMizer, for example evidence of an older model that still counted.
 - All candidates here cost less and have no critical failures. A real switch also needs cost, safety and capability checks. The dashboard still uses the absolute goal.
 - The guarantee applies to one chosen workload and rule. Pick the margin, model pair and scoring method before testing. Trying many and keeping the first success changes the risk. Repeated or changing traffic can break the assumptions.
 - These are comparisons of methods. They do not measure which methods other teams use. They do not measure actual savings, speed or any vendor.

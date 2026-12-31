@@ -11,7 +11,10 @@
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .7rem 1.25rem .7rem 0; text-align: left; vertical-align: top; font-weight: 400; }
 thead th { color: var(--quiet); font-size: .9375rem; }
+.part summary { font-weight: 600; }
+.part details > p { max-width: 70ch; margin-block: .5rem 1rem; }
 tbody th { font-weight: 600; }
+.group th { padding-top: 1.5rem; color: var(--quiet); }
 tbody tr > * { border-top: 1px solid var(--line); }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .875em; }
 pre { margin: 0; padding: 1rem 1.25rem; border-radius: var(--radius-small); background: var(--well); line-height: 1.6; overflow-x: auto; }
