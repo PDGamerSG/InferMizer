@@ -97,9 +97,16 @@ const InferEngine = (() => {
   }
 
   /** The fewest further answers that could be enough if all of them are good, or null when 500 are not. */
-  function fewest({ passed, checked, penalty = 1 }, { minimum, threshold }) {
-    for (let more = 1; more <= 500; more++) {
-      if (checked + more >= minimum && lowerBound(passed + more, checked + more, penalty) >= threshold) return more;
+  function fewest(row, limits = policy) {
+    const { checked, passed, penalty = 1, checkDays } = row;
+    if (row.views || row.dailyTotals || row.pending) return null;
+    for (let more = Math.max(1, limits.minimum - checked); more <= 500; more++) {
+      if (sequence(passed + more, checked + more, (limits.alpha ?? 0.05) / penalty).low < limits.threshold) continue;
+      // New questions on a new day must cover retries and end any recent hold too.
+      const days = checkDays && [...checkDays, { date: '9999-12-31', checked: more, passed: more, critical: 0 }];
+      const result = decide({ ...row, checked: checked + more, passed: passed + more, checkDays: days }, limits);
+      if (result.status === 'Recommend') return more;
+      if (result.reason !== 'retry' && result.reason !== 'recent' && result.status !== 'More samples needed') return null;
     }
     return null;
   }

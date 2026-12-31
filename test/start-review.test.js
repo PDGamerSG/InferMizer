@@ -279,3 +279,56 @@ test('a comma in the wrong place must not multiply a price by a thousand', () =>
   for (const cost of [',250', '2.50,000', '1234,567']) assert.throws(() => start.typed({ ...fields, cost }, date), /cost/);
   assert.equal(start.tasks(usage.parse(start.typed({ ...fields, cost: '$1,234.50' }, date)))[0].cost, 1234500000);
 });
+
+test('the shortest run must pay for retries and clear recent failures', () => {
+  const row = { cost: 100000, candidateCost: 99000, checked: 39, passed: 38 };
+  const more = engine.fewest(row, engine.policy);
+  const after = n => engine.verdict({ ...row, checked: row.checked + n, passed: row.passed + n });
+  assert.equal(after(more), 'Recommend');
+  assert.notEqual(after(more - 1), 'Recommend');
+  const fall = { checked: 99, passed: 79, date };
+  const held = { ...row, checked: 100, passed: 99, candidateCost: 100, checkDays: [fall] };
+  assert.equal(engine.fewest(held, engine.policy), 101);
+});
+
+test('the page does not promise that repeated questions will be enough', () => {
+  const list = start.answers(head + '\n' + Array.from({ length: 60 }, (_, i) => 'Order ' + i + ',Desk,Inbox').join('\n'), item, date);
+  const read = start.order(list).slice(0, 39).map(label);
+  const result = start.decide(rows, item, list, read);
+  assert.equal(result.item.checked, 1);
+  assert.equal(result.shortest, null);
+});
+
+test('no streak can settle a disagreement with daily totals', () => {
+  const result = fromUsage([daily('Ana', '100,89,0')], 39);
+  assert.equal(result.shortest, null);
+});
+
+test('a late click in a 2000-answer table still takes under 100 ms', async t => {
+  const list = pairs(2000), labels = start.order(list).slice(0, -1).map(label);
+  const { open, get, choose } = page();
+  await open('saved', start.save({ csv, item, pairs: list, labels }));
+  const before = performance.now();
+  choose('same');
+  const ms = performance.now() - before;
+  t.diagnostic('Last page click ' + ms.toFixed(2) + ' ms');
+  assert.match(get('count').textContent, /2000 read, 0 left/);
+  assert.ok(ms < 100, ms + ' ms');
+});
+
+test('the exported checks match a fresh judge decision after undo and relabelling', async () => {
+  const { enter, open, get, saved, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(50));
+  for (let i = 0; i < 45; i++) choose('same');
+  get('undo').events.click();
+  get('seriousA').checked = get('seriousB').checked = true;
+  choose('same');
+  get('save').events.click();
+  const back = start.open(saved.at(-1));
+  const find = item => item?.children?.reduce((found, child) => found ?? (child?.text === 'Download the checks file' ? child : find(child)), undefined);
+  find(get('next')).events.click();
+  const actual = checks.decide(checks.parse(saved.at(-1)))[0];
+  const expected = judge.assess(start.order(back.pairs).slice(0, 45), back.labels).decisions[0];
+  assert.deepEqual(actual, expected);
+});
