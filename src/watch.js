@@ -85,7 +85,7 @@ const InferWatch = (() => {
     }
     const gaps = missed ? missed + ' of the ' + plural(number, 'week') + ' before had fewer than ' + perWeek + ' new questions, so a fall can stay hidden for longer. ' : '';
     const needed = state === 'less' ? engine.fewest(item, limits) : null;
-    const quiet = state === 'less' ? 'Your goal allows ' + Math.round((1 - limits.threshold) * 100) + ' of 100, so the switch may go on. It is less certain than at the start, because there are few answers. ' + (needed ? plural(needed, 'more good answer') + ' in a row would make it as certain again. ' : '') : '';
+    const quiet = state === 'less' ? 'Your goal allows ' + Math.round((1 - limits.threshold) * 100) + ' of 100, so the switch may go on. It is less certain than at the start, because there are few answers. ' + (needed ? plural(needed, 'more good answer') + ' in a row would make it as certain again. ' : '') + 'The gateway is stricter: with the same checks it goes back. ' : '';
     // `parts` are the same words in short paragraphs.
     const say = (state, title, ...parts) => { const list = parts.map(part => part.trim()).filter(Boolean); return { state, title, parts: list, text: list.join(' ') }; };
     if (left <= 0) return say(state === 'less' ? 'less' : 'done', 'Read for this week', seen + (quiet || 'The approval still holds. '), gaps, 'The next ' + perWeek + ' are due after ' + until + '.');

@@ -150,3 +150,8 @@ test('the word chance appears only near the limit, and a clear fall says that it
   for (const [checked, bad] of [[100, 11], [100, 13]]) { const { state, text } = said(checked, bad); assert.equal(state, 'back'); assert.match(text, /safe step, not a verdict/); assert.doesNotMatch(text, /hardly chance/); }
   for (const [checked, bad] of [[100, 14], [25, 13], [25, 25], [60, 60], [400, 60]]) { const { state, text } = said(checked, bad); assert.equal(state, 'back'); assert.doesNotMatch(text, /verdict|by chance/); assert.match(text, /This is hardly chance/, checked + '/' + bad); }
 });
+test('the softer rule for weaker counts notices a fall weeks later, so the gateway keeps the strict one', () => {
+  const { compare } = require('./weaker'), fall = compare({ to: 0.88, weeks: 12, runs: 400 }), steady = compare({ to: 0.95, weeks: 4, runs: 400 });
+  assert.ok(fall.today.middle <= 2 && fall.pause.middle >= 3, JSON.stringify(fall));
+  assert.ok(steady.today.four > 0.4 && steady.pause.four < 0.05, JSON.stringify(steady));
+});
