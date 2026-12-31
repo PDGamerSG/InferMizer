@@ -38,25 +38,30 @@ const InferUsage = (() => {
     const first = split(lines.shift()).join(','), width = first === versioned ? 14 : first === several ? 13 : 12;
     if (![header, several, versioned].includes(first)) throw Error('Use the column order in the template');
     if (!lines.length || lines.length>50000) throw Error('Include 1 to 50,000 daily records');
-    const seen = new Set(), teams = new Map();
+    const seen = new Set(), teams = new Map(), spell = (typeof InferEngine !== 'undefined' ? InferEngine : require('./engine')).names();
     let total = 0;
     return lines.map((line,i) => {
       try {
         const fields = split(line);
         if (fields.length !== width) throw Error('Expected ' + width + ' columns');
-        const [date,employee,team,task,current,candidate,n,costUSD,altUSD,s,p,f,m = '1',version] = fields;
+        const [date,,team,,,,n,costUSD,altUSD,s,p,f,m = '1',version] = fields, raw = [fields[1], fields[3], fields[4], fields[5]];
         if (!/^\d{4}-\d\d-\d\d$/.test(date) || !Number.isFinite(Date.parse(date)) ||
             new Date(date).toISOString().slice(0,10)!==date) throw Error('Invalid calendar date');
-        for (const label of [employee,team,task,current,candidate]) {
+        for (const label of [team, ...raw]) {
           if (!label || label.length>80 || /^[=+@-]|[\x00-\x1f\x7f]/.test(label)) throw Error('Invalid label');
         }
+        // Two spellings of one name are one name. The first one in the file is kept.
+        const [employee, task, current, candidate] = [spell.person(raw[0]), spell.task(raw[1]), spell.model(raw[2]), spell.model(raw[3])];
         if (version && (version.length > 256 || /^[=+@-]|[\x00-\x1f\x7f]/.test(version))) throw Error('Invalid candidate version');
         if (current===candidate) throw Error('Choose two different models');
         const personDay = JSON.stringify([employee, date]);
         if (teams.has(personDay) && teams.get(personDay)!==team) throw Error('Use one team per employee on each day');
         teams.set(personDay,team);
         const key = JSON.stringify([date,employee,task,current]);
-        if (seen.has(key)) throw Error('Duplicate daily workload');
+        if (seen.has(key)) {
+          const other = raw.findIndex((name, at) => name !== [employee, task, current, candidate][at]);
+          throw Error(other < 0 ? 'Duplicate daily workload' : '“' + raw[other] + '” and “' + [employee, task, current, candidate][other] + '” are the same name. Add these two rows of one day together');
+        }
         seen.add(key);
         const [requests,checked,passed,critical,compared]=[n,s,p,f,m].map(x=>number(x));
         if (compared < 1 || compared > 100) throw Error('Invalid number of compared models');
@@ -75,6 +80,10 @@ const InferUsage = (() => {
       const reader = typeof InferChecks !== 'undefined' ? InferChecks : require('./checks');
       return reader.add(rows, checks);
     }
+    const spell = (typeof InferEngine !== 'undefined' ? InferEngine : require('./engine')).names();
+    const named = row => ({ ...row, employee: spell.person(row.employee), task: spell.task(row.task), current: spell.model(row.current), candidate: spell.model(row.candidate) });
+    rows.forEach(named); // The names of the usage file come first.
+    checks = checks.map(named);
     const key = row => JSON.stringify([row.employee, row.task, row.current, row.candidate]);
     const next = rows.map(row => ({ ...row })), groups = new Map(), found = new Map();
     if (rows.records) next.records = rows.records;

@@ -88,3 +88,7 @@ For equal IDs only a person has higher rank. Keep a critical warning even when
 a later file has a label. Reject conflicting identities. Treat missing prices as
 unknown. The offline scorer uses the independent example ID as the request key
 when the input has no request. Invented samples follow the same format.
+
+## Names
+
+Task, model and person names count as the same if they differ only in capitals, spaces or character width. The first spelling is kept. So a critical failure of `large` also blocks `Large`. The usage file, the checks file, the judge and the page First decision all use `names()` in `src/engine.js`.

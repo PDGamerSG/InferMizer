@@ -7,6 +7,23 @@ const InferEngine = (() => {
   const otherFailure = item => 'This model made ' + item.otherCritical + ' serious mistake' + (item.otherCritical === 1 ? '' : 's') + ' for another person.';
   const repeats = 'Repeated questions count once, with their average.';
 
+  // "Large", "large " and a full-width spelling are one name. Otherwise a mistake under one would not block the other.
+  const fold = name => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  /** Gives each name the spelling that was seen first, apart for tasks, models and people. */
+  function names() {
+    const make = () => {
+      const first = new Map(), known = new Map();
+      return name => {
+        if (known.has(name)) return known.get(name);
+        const id = fold(name);
+        if (!first.has(id)) first.set(id, name);
+        known.set(name, first.get(id));
+        return first.get(id);
+      };
+    };
+    return { task: make(), model: make(), person: make() };
+  }
+
   // ln of the gamma function (Lanczos approximation), for positive numbers.
   const lanczos = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
   function logGamma(x) {
@@ -453,6 +470,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { recentFailures: recent, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, fold, names, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;
