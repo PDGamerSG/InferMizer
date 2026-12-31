@@ -20,12 +20,39 @@ function readFile(file, fallback) {
   try { return JSON.parse(text); } catch { throw new Error('Damaged file: ' + file + '. Move it away to start again'); }
 }
 
+const held = new Set();
+/** One gateway per folder. A lock of a program that no longer runs is taken over. */
+function lock(folder) {
+  const file = path.join(folder, 'gateway.lock');
+  const runs = pid => { if (pid === process.pid) return held.has(file); try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+  for (let again = false; ; again = true) {
+    try { fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 }); break; } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const pid = Number(fs.readFileSync(file, 'utf8'));
+      if (again || (pid > 0 && runs(pid))) throw new Error('Another gateway uses this folder (process ' + pid + '). Stop it first. If none runs, delete ' + file);
+      fs.rmSync(file, { force: true });
+    }
+  }
+  held.add(file);
+  return () => { held.delete(file); fs.rmSync(file, { force: true }); };
+}
+
 /**
  * Add JSON lines to a file. A crash or a full disk can leave half a line at the end. It is
  * removed first, or the next entry would be joined to it and lost as well.
  */
-function journal(file, existing = false, needsNewline = false) {
+function journal(file, existing = false, needsNewline = false, alone = false) {
   let clean = false;
+  // With `alone`, nobody else may write or shorten the file while this program runs.
+  const length = () => { try { return fs.statSync(file).size; } catch (error) { if (error.code === 'ENOENT') return 0; throw error; } };
+  let size = alone ? length() : 0, own = false;
+  function check() {
+    const now = length();
+    if (now === size) return;
+    // The rest of our own failed write is removed. Anything else is not ours.
+    if (own && now > size) return fs.truncateSync(file, size);
+    throw new Error('Another program changed ' + path.basename(file));
+  }
   function repair() {
     let handle;
     try { handle = fs.openSync(file, 'r+'); } catch (error) { if (error.code === 'ENOENT') return; throw error; }
@@ -42,6 +69,7 @@ function journal(file, existing = false, needsNewline = false) {
     } finally { fs.closeSync(handle); }
   }
   return value => {
+    if (alone) { check(); own = true; }
     if (needsNewline) {
       fs.appendFileSync(file, '\n', { flag: fs.constants.O_APPEND | fs.constants.O_WRONLY });
       needsNewline = false;
@@ -51,6 +79,7 @@ function journal(file, existing = false, needsNewline = false) {
     fs.appendFileSync(file, JSON.stringify(value) + '\n', { mode: 0o600, flag });
     existing = true;
     clean = true;
+    if (alone) { size = length(); own = false; }
   };
 }
 
@@ -131,4 +160,4 @@ function budget(file, cap, now = () => new Date(), { latest, write = writeFile, 
   };
 }
 
-module.exports = { budget, readFile, writeFile, journal, forget };
+module.exports = { budget, readFile, writeFile, journal, forget, lock };

@@ -3,11 +3,12 @@
 const fs = require('node:fs');
 
 const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
+const recent = 500; // Compared answers per workload that can be read again after a kill.
 const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
-    versions: new Map(), costs: new Map(), history: [], legacy: new Map() };
+    versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0 };
 }
 
 // The same changes run on receipt and on restart. Keep only the latest state of each workload.
@@ -15,7 +16,7 @@ function state() {
 function apply(s, entry) {
   const { action, id, item, route } = entry;
   if (visible(entry)) {
-    const { route, item, remember, ...publicEntry } = entry;
+    const { route, item, remember, n, ...publicEntry } = entry;
     s.history.push(publicEntry);
     if (s.history.length > 200) s.history.shift();
   }
@@ -32,6 +33,14 @@ function apply(s, entry) {
       const days = s.resets.get(key) ?? [];
       if (days.at(-1) !== item.through) days.push(item.through);
       s.resets.set(key, days);
+    }
+    // The counters are saved once a second. These facts bring them up to date after a kill.
+    if (!item.copy) s.copies.delete(key);
+    else if (item.copy !== s.evidence.get(key)?.copy) {
+      const list = s.copies.get(key) ?? [];
+      list.push({ copy: item.copy, facts: entry.facts });
+      if (list.length > recent) list.shift();
+      s.copies.set(key, list);
     }
     seen.push(...(entry.remember ?? []));
     s.evidence.set(key, { ...item, seen });
@@ -110,6 +119,10 @@ function readLog(file) {
   const buffer = Buffer.alloc(1 << 20), decoder = new TextDecoder('utf-8', { fatal: true });
   let tail = Buffer.alloc(0), line = 0;
   function accept(entry) {
+    // Every line has the number of the line before plus one. So a missing beginning, a missing line,
+    // a copied line and a second writer all show. Only lines from before the numbers may lack one.
+    if (s.lines ? entry.n !== s.lines + 1 : entry.n !== undefined && entry.n !== 1) throw new Error('order');
+    if (entry.n) s.lines = entry.n;
     if (entry.format !== undefined && entry.format !== 1) throw new Error();
     if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',
       'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
@@ -141,7 +154,11 @@ function readLog(file) {
       accept(entry);
       s.needsNewline = true;
     }
-  } catch (cause) { throw new Error('Cannot read rollouts.jsonl at line ' + (line || 1) + '. Restore the log before starting.', { cause }); }
+    if (!line) throw new Error('empty');
+  } catch (cause) {
+    const why = cause.message === 'order' ? 'Lines are missing, repeated or from another gateway.' : cause.message === 'empty' ? 'The file is empty.' : 'The line is damaged.';
+    throw new Error('Cannot read rollouts.jsonl at line ' + (line || 1) + '. ' + why + ' Restore the log before starting.', { cause });
+  }
   finally { fs.closeSync(fd); }
   return s;
 }
