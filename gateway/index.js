@@ -279,7 +279,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
       const decisions = url === '/api/status' && live.decisions();
       if (url === '/api/status' || url === '/api/alerts') notices.refresh(live, ledger, spend);
       if (url === '/api/alerts') return send(res, 200, { alerts: notices.list() });
-      if (url === '/api/status') return send(res, 200, { ...counts, logWritable: live.writable(), openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions, routes: live.list(), costs: ledger.list() });
+      if (url === '/api/status') return send(res, 200, { ...counts, logWritable: live.writable(), openAlerts: notices.count(), shadow: copies.status(), budget: spend.status(), decisions, routes: live.list(), lastBack: book.history.findLast(entry => entry.action === 'roll back'), costs: ledger.list() });
       if (url === '/api/scorecards') {
         live.decisions();
         return send(res, 200, { scorecards: cards.list() });

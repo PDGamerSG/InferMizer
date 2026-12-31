@@ -429,7 +429,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const live = windowOf(route.id);
     const entry = event('roll back', route, { by, reason, from: route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
-    if (by === 'operator') commit(entry, true);
+    // A slow answer says nothing about whether it is right, so the checks stay. Only a person starts the switch again.
+    if (by === 'operator' || /^Slow responses/.test(reason)) commit(entry, true);
     else retire(route, reason, false, 'roll back', entry);
     ended(entry);
     return entry;

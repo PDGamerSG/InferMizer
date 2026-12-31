@@ -68,7 +68,7 @@ const usd = micros => (micros < 0 ? '-$' : '$') + (Math.abs(micros) / 1e6).toFix
 const share = value => Math.round(value * 100) + '%';
 
 const views = {
-  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs, logWritable, decisions = [] }) => [
+  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs, logWritable, lastBack, decisions = [] }) => [
     `${requests} requests, ${failed} failed, ${fallbacks} answered by the current model after a failure`,
     `Copies: ${shadow.completed} compared, ${usd(budget.spentMicros)} of ${usd(budget.capMicros)} spent today`,
     `${openAlerts} open alerts`,
@@ -78,6 +78,7 @@ const views = {
     ...decisions.filter(item => item.hold).map(item => item.task + ' (' + item.candidate + ') on hold — ' + item.hold),
     ...routes.map(route => `${route.task}: ${share(route.share)} on ${route.candidate} instead of ${route.current}, ${route.state}. ${route.note ?? ''}`.trim()),
     ...(routes.length ? [] : ['No switch is running. The last changes: node gateway/ctl.js log']),
+    ...(lastBack && !routes.some(route => route.task === lastBack.task && route.current === lastBack.current) ? ['Last way back: ' + lastBack.task + ', ' + lastBack.at.slice(0, 10) + '. ' + lastBack.reason] : []),
     ...costs.filter(row => row.savingMicros !== undefined).map(row => `${row.task}: ${row.requests} answers from ${row.served} cost ${usd(row.costMicros)}, ` +
       (row.savingMicros === null ? 'saving not known yet' : row.savingMicros < 0 ? usd(-row.savingMicros) + ' more than ' + row.asked : usd(row.savingMicros) + ' less than ' + row.asked))],
   alerts: ({ alerts }) => alerts.map(a => `${a.at}  ${a.open ? a.level : 'resolved'}  ${a.kind}  ${a.text}`),

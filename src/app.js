@@ -43,7 +43,7 @@
       + (holds ? ' Recent quality puts ' + plural(holds, 'workload') + ' on hold.' : '');
     if (entries.some(e => e.item.reason === 'totals')) $('subline').textContent += ' These are daily totals. To approve a switch, open the checks file from the judge.';
     const missing = result.unmatched.reduce((n, row) => n + row.critical, 0);
-    if (missing) $('subline').textContent += ' ' + plural(missing, 'critical failure') + ' without matching usage. Matching tasks are on hold.';
+    if (missing) $('subline').textContent += ' ' + plural(missing, 'serious mistake') + ' without matching usage. Matching tasks are on hold.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
     const steps = InferWorkloads.actions(entries);
     $('steps').replaceChildren(...steps.map(({ entry, title, reason }) => make('li', {},

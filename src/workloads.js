@@ -83,7 +83,7 @@ const InferWorkloads = (() => {
   function explainAdded({ workloads, checks, already, revised, critical, unknown, unmatched, estimate, measured }) {
     return [workloads && 'Added ' + plural(checks, 'check') + ' to ' + plural(workloads, 'workload') + '. They stay in this page until you close it.',
       measured !== estimate && 'The smaller model would cost ' + usd(measured) + ', measured on the compared requests. The estimate was ' + usd(estimate) + '.',
-      critical && plural(critical, 'critical failure') + ' found.',
+      critical && plural(critical, 'serious mistake') + ' found.',
       revised && 'Updated ' + plural(revised, 'overlapping day') + '. Kept the lower pass count and the higher failure and comparison counts.',
       unmatched && plural(unmatched, 'serious mistake') + ' in checks without matching usage. Review these before switching.',
       already && plural(already, 'workload') + ' already had checks, so ' + (already === 1 ? 'it was' : 'they were') + ' not counted again.',

@@ -129,7 +129,7 @@ The gateway notices failed calls, slow answers and broken formats. It cannot see
 2. During the steps, `shadow.sample` decides how many requests get both answers. After a complete switch it is `rollout.recheck`. The default of 2% gives 25 answers a week only from 1,250 requests a week. With 350 a week, use at least 0.08.
 3. Each week, open `pairs.jsonl` from the data folder in step 3 of [First decision](../start.html), together with your saved work. The page counts new answers only once.
 
-An automatic way back also ends the evidence. The next switch needs new checks from a later day. A way back by hand keeps it.
+An automatic way back because of errors or bad answers also ends the evidence. The next switch then needs new checks from a later day. A way back by hand or because of slow answers keeps it.
 
 ## Alerts
 
@@ -192,7 +192,7 @@ Optional fields for supplied evidence are as follows.
 - `version` must match the candidate version the provider names once known.
 - `hold` gives a reason in 1 to 200 characters. The status shows this text. A held report can reject a model, block it or end a switch. It can never approve a switch. Removing the text and sending the same checks again cannot lift the hold.
 
-An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. After an automatic rollback or a proven failure, a good report also needs `oldest`, the UTC date of its oldest check, and that day must be later too. One new check can so never bring the old ones back. The reply names the day in `after`, and the judge then sends only the newer checks by itself. Bad news counts in any case. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
+An automatic rollback ends both copied and supplied evidence. There is one exception: slow answers say nothing about whether they are right, so a rollback for slowness keeps the checks. A person starts the switch again, from the first step. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. After an automatic rollback or a proven failure, a good report also needs `oldest`, the UTC date of its oldest check, and that day must be later too. One new check can so never bring the old ones back. The reply names the day in `after`, and the judge then sends only the newer checks by itself. Bad news counts in any case. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
 
 The gateway checks permission again before sending traffic. When costs need new measurements, the switch pauses at zero traffic while copies collect prices. The status explains the pause. An override needs a reason and applies only to that switch.
 
