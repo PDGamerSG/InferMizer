@@ -34,7 +34,7 @@ test('a quiet week, a due week and missed weeks read differently', () => {
   assert.deepEqual([first.state, first.title], ['read', 'Read 25 more answers by 2026-12-08']);
   assert.equal(watch({ ...after([['2026-12-03', 25]]), today: '2026-12-04' }).state, 'done');
   assert.match(watch({ ...after([['2026-12-03', 24]]), today: '2026-12-04' }).title, /^Read 1 more answer by/);
-  assert.match(watch({ ...after([['2026-12-03', 10]]), today: '2026-12-10' }).text, /1 of the 1 week before had fewer than 25/);
+  assert.match(watch({ ...after([['2026-12-03', 10]]), today: '2026-12-10' }).text, /The week before had fewer than 25/);
   assert.match(watch({ ...after([]), today: '2027-01-28' }).text, /8 of the 8 weeks before had fewer than 25/);
 });
 test('a fall says to go back, whatever was read this week', () => {
@@ -149,4 +149,9 @@ test('the word chance appears only near the limit, and a clear fall says that it
   // A steady 95% model reaches 13 of 100 in about 1.5 of 1,000 looks, and 14 of 100 in 0.5.
   for (const [checked, bad] of [[100, 11], [100, 13]]) { const { state, text } = said(checked, bad); assert.equal(state, 'back'); assert.match(text, /safe step, not a verdict/); assert.doesNotMatch(text, /hardly chance/); }
   for (const [checked, bad] of [[100, 14], [25, 13], [25, 25], [60, 60], [400, 60]]) { const { state, text } = said(checked, bad); assert.equal(state, 'back'); assert.doesNotMatch(text, /verdict|by chance/); assert.match(text, /This is hardly chance/, checked + '/' + bad); }
+});
+test('the softer rule for weaker counts notices a fall weeks later, so the gateway keeps the strict one', () => {
+  const { compare } = require('./weaker'), fall = compare({ to: 0.88, weeks: 12, runs: 400 }), steady = compare({ to: 0.95, weeks: 4, runs: 400 });
+  assert.ok(fall.today.middle <= 2 && fall.pause.middle >= 3, JSON.stringify(fall));
+  assert.ok(steady.today.four > 0.4 && steady.pause.four < 0.05, JSON.stringify(steady));
 });

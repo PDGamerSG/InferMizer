@@ -112,7 +112,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
       apply(book, entry);
     }
   }
-  oneName([...book.evidence.values(), ...book.active.values()]); // Before prices or versions write a line.
+  oneName([...book.evidence.values(), ...book.active.values(), ...[...book.statements.values()].flatMap(all => [...all.values()])]); // Before prices or versions write a line.
   const served = versions([...book.versions.values()], config.models, (name, from, to) => {
     live.forget(name);
     ledger.forget(name);
@@ -286,7 +286,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
       }
       if (url === '/api/rollouts') return send(res, 200, { rollouts: book.history });
     }
-    const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply, '/api/clear': live.clear };
+    const actions = { '/api/promote': live.promote, '/api/rollback': live.rollback, '/api/evidence': live.supply, '/api/statement': live.state, '/api/clear': live.clear };
     if (req.method !== 'POST' || !Object.hasOwn(actions, url)) throw new Refused('Unsupported route', 404);
     const body = await readJSON(req, maxAdmin);
     const { task, current, candidate, override, split, reason } = body;

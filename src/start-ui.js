@@ -154,7 +154,7 @@
   function showNext(result, words) {
     const { item, shortest, left, read, settled } = result;
     const bad = InferStart.rejected(state.pairs, state.labels, prepared), steps = [], link = (href, name) => make('a', { href }, name);
-    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Go on with step 5.'));
+    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Go on with step 5.'), ...(state.switched.back ? [make('li', {}, 'If the gateway runs this switch, download the checks file and send it with ', make('code', {}, 'node gateway/ctl.js statement --checks FILE'), '. It stops the switch at once.')] : []));
     else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It collects its own evidence before it starts. It goes back by itself when calls fail, get much slower or break a fixed check. It cannot judge free text, so go on reading answers each week. Without the gateway, use the checklist below.'),
@@ -176,7 +176,7 @@
       make('div', { class: 'files' },
         make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
-        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words), 'application/x-ndjson') }, 'Download the checks file'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words, new Date().toISOString()), 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
         make('a', { href: 'app.html', target: '_blank', rel: 'noopener' }, 'Open the workspace in a new tab')),
       make('p', { class: 'note small' }, 'The page is for the person who is responsible. It holds up to five rejected answers, and the full report up to fifty. Keep both private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
