@@ -13,12 +13,14 @@
 
 ## What happened
 
+The page shows nothing about the result while somebody reads. The rows show what it says if the reader stops there.
+
 | Step | On the page |
 |---|---|
 | Open the table | 105 answers were equal and needed no reading. 45 differed |
-| After 10 read | 26 of 36 good. "Too close or too few to be sure" |
-| After 14 read | 31 of 45 good. "Keep Known right answers." The model misses the goal of 9 in 10 |
-| After 22 read | A chair arrived cracked, and the model offered an exchange in place of the refund. This serious mistake blocks the switch |
+| Stop after 10 read | 26 of 36 good. "Too close or too few to be sure" |
+| Stop after 14 read | 31 of 45 good. "Keep Known right answers." The model misses the goal of 9 in 10 |
+| Stop after 22 read | A chair arrived cracked, and the model offered an exchange in place of the refund. This serious mistake blocks the switch |
 | All 45 read | 105 of 150 good, one serious mistake. The answer stays no |
 
 A reader could stop after 14 answers.

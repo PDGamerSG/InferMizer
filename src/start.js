@@ -64,7 +64,9 @@ const InferStart = (() => {
   function typed({ task, current, candidate, requests, cost, candidateCost }, date) {
     const cell = value => '"' + String(value).trim().replaceAll('"', '""') + '"';
     const number = (value, name, field) => {
-      const raw = String(value).trim().replace(/^\$/, '');
+      const raw = String(value).trim().replace(/^\$/, ''), wrong = message => { throw Object.assign(Error(message), { field: field ?? 'requests' }); };
+      if (field && /[^\d.,\s-]/.test(raw)) wrong('Write ' + name + ' in US dollars, as a number without another sign');
+      if (field && /^\d+,\d{1,2}$/.test(raw)) wrong('Use a point for cents in ' + name + ', such as 40.50');
       const text = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) ? raw.replaceAll(',', '') : raw;
       if (!(field ? /^\d{1,9}(\.\d{1,6})?$/ : /^[1-9]\d{0,8}$/).test(text)) throw Object.assign(Error('Write ' + name + ' as a ' + (field ? 'number, such as 40 or 2.50' : 'whole number, such as 2000')), { field: field ?? 'requests' });
       return text;
@@ -94,6 +96,7 @@ const InferStart = (() => {
       // This page decides from what a person reads. Grades of a judge belong to the judge page.
       return pairs.map(ungraded);
     }
+    if (text.startsWith('PK') || text.includes('\u0000')) throw Error('This looks like an Excel or Numbers file. Save the table as CSV and open that file');
     const [head = [], ...lines] = table(text), columns = head.map(name => names[name.toLowerCase().trim().replace(/[ -]+/g, '_')]);
     const known = columns.filter(name => typeof name === 'string');
     if (new Set(known).size !== known.length) throw Error('Use each answer table column only once');
@@ -137,9 +140,10 @@ const InferStart = (() => {
       if (pair.tested) updated.tested = [...new Map([...(prior.tested ?? []), ...pair.tested].map(one => [JSON.stringify(one), one])).values()];
       known.set(pair.id, updated);
     }
-    // Otherwise removing the question on screen lets a reader skip hard cases.
-    const shown = progress(old, labels).next;
-    const kept = old.filter(pair => !here.has(pair.id) && (pair === shown || read.has(pair.id) || settled(pair) || pair.candidate.version || pair.tested || pair.compared)), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
+    // Everything stays up to the question on screen, which nobody can skip. After it, unread answers go, equal ones too.
+    // Keeping only the equal ones would add good answers and drop the hard ones.
+    const { taken, next: shown } = progress(old, labels), reached = new Set([...taken, shown]);
+    const kept = old.filter(pair => !here.has(pair.id) && (reached.has(pair) || read.has(pair.id) || pair.candidate.version || pair.tested || pair.compared)), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
     return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
   }
 
@@ -148,8 +152,9 @@ const InferStart = (() => {
     return { csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
   }
   function save(state, others = []) {
-    const works = others.map(work => ({ ...pack(work), csv: work.csv === state.csv ? undefined : work.csv }));
-    const data = { type: 'infermizer-first-decision', v: 2, ...pack(state), works };
+    // Many tasks can come from one usage file. It is stored once.
+    const files = [...new Set([state.csv, ...others.map(work => work.csv)])];
+    const data = { type: 'infermizer-first-decision', v: 2, ...pack(state), files: files.slice(1), works: others.map(work => ({ ...pack(work), csv: files.indexOf(work.csv) })) };
     return JSON.stringify({ ...data, checksum: judge.hash(JSON.stringify(data)) });
   }
   function open(text) {
@@ -158,11 +163,14 @@ const InferStart = (() => {
     if (state?.type !== 'infermizer-first-decision' || ![1, 2].includes(state.v) || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !Array.isArray(state.earlier ?? []) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
     const { checksum, ...data } = state;
     if (state.v === 2 ? checksum !== judge.hash(JSON.stringify(data)) : checksum !== undefined) throw Error('The saved file changed or is incomplete. Open the original file');
-    const works = (state.works ?? []).map(work => unpack({ ...work, csv: work.csv ?? state.csv }));
+    const files = [state.csv, ...(state.files ?? [])], parsed = new Map();
+    const works = (state.works ?? []).map(work => unpack({ ...work, csv: files[work.csv] }, parsed));
     return { ...unpack(state), works };
   }
-  function unpack(state) {
-    const rows = usage.parse(state.csv), item = tasks(rows).find(found => same(state, found));
+  function unpack(state, parsed = new Map()) {
+    if (typeof state.csv !== 'string') throw Error('The saved file misses a usage file');
+    if (!parsed.has(state.csv)) parsed.set(state.csv, usage.parse(state.csv));
+    const rows = parsed.get(state.csv), item = tasks(rows).find(found => same(state, found));
     if (!item) throw Error('The saved task is not in its usage data');
     const lines = list => list.map(value => JSON.stringify(value)).join('\n');
     const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(ungraded) : [];
@@ -183,6 +191,10 @@ const InferStart = (() => {
   const order = pairs => pairs.map(pair => ({ pair, hash: judge.answerHash(pair) }))
     .sort((a, b) => (a.pair.batch ?? 1) - (b.pair.batch ?? 1) || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : a.pair.id < b.pair.id ? -1 : 1))
     .map(one => one.pair);
+  /** How many different questions a table asks. Rows that differ only in numbers, spaces or capitals ask the same one. */
+  const questions = pairs => new Set(pairs.map(pair => pair.messages?.length ? compare.family(pair.messages) : pair.id)).size;
+  // "large" and "Large " are the same name. Otherwise a new spelling would start with a clean slate.
+  const fold = name => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
   // An equal answer passes and a failed call fails without a reader.
   const settled = pair => compare.decide(pair).outcome !== 'unscored';
@@ -365,6 +377,6 @@ Remove names, bank details and other private data first, and ask before you give
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
   }
 
-  return { say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, prepare, swapped, progress, decide, limit };
+  return { say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, fold, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

@@ -12,3 +12,4 @@ local-data/
 .vercel
 !local/tasks/*.jsonl
 !test/checks/*.jsonl
+!local/results/*.csv
