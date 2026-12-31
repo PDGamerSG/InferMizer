@@ -1,6 +1,6 @@
 'use strict';
 
-// Codes for the names in a usage CSV, made in the browser. They must be the codes that the server makes. All data is invented.
+// Codes for the names in a usage CSV, made in the browser. For a name in folded form they are the codes that the server makes. All data is invented.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
@@ -15,8 +15,8 @@ const expected = (label, of = key) => 'p-' + createHmac('sha256', of.key).update
 const line = (day, person, more = 'Support,Refund replies,Large,Small,100,10,1,0,0,0') => `\n2026-12-${String(day).padStart(2, '0')},${person},${more}`;
 const file = change => JSON.stringify({ type: 'infermizer-team-key', v: 1, ...key, ...change });
 
-test('a code is the one that the server makes for the same key, team and label', async () => {
-  const labels = ['Asha Rao', 'Åsa Öberg', '山田 太郎', 'Rao, "Ash"', '😀', 'openai:user-1', 'p-123', 'P-0123456789ABCDEF', 'p-0123456789abcdef0'];
+test('for a name in folded form, a code is the one that the server makes for the same key and team', async () => {
+  const labels = ['asha rao', 'åsa öberg', '山田 太郎', 'rao, "ash"', '😀', 'openai:user-1', 'p-123', 'p-0123456789abcdef0'];
   for (const of of [key, { team: '5b0c7f0e-8f4e-4f43-9d3c-0d9f1f1b2a77', key: 'ü !'.repeat(12) }]) {
     const code = await codes.coder(of);
     for (const label of labels) assert.equal(await code(label), expected(label, of), label);
@@ -24,7 +24,24 @@ test('a code is the one that the server makes for the same key, team and label',
   assert.equal(await (await codes.coder(key))('p-0123456789abcdef'), 'p-0123456789abcdef', 'a code stays');
 });
 
-test('the server itself stores the same codes for the original file, and keeps the codes of the new one', async () => {
+test('capitals, spaces and wide letters give the same code', async () => {
+  const code = await codes.coder(key);
+  for (const label of ['Asha Rao', 'ASHA RAO', ' asha   rao ', 'Ａｓｈａ　Ｒａｏ', 'asha\u00a0rao']) assert.equal(await code(label), expected('asha rao'), label);
+  assert.equal(await code('A\u030asa'), expected('åsa'), 'a letter and its mark as two characters');
+  assert.equal(await code('P-0123456789ABCDEF'), expected('p-0123456789abcdef'), 'capitals are not a code');
+  assert.notEqual(await code('Asha R.'), await code('Asha Rao'));
+});
+
+test('files that spell a person in different ways first give the same code', async () => {
+  const seen = [];
+  for (const first of ['Asha Rao', 'asha  rao', '" ASHA RAO "', 'Ａｓｈａ Ｒａｏ']) {
+    const result = await codes.replace(usage.header + line(1, first) + line(2, 'Asha Rao'), key);
+    seen.push(...usage.parse(result.file).map(row => row.employee));
+  }
+  assert.deepEqual(seen, Array(8).fill(expected('asha rao')));
+});
+
+test('the server stores the same codes only for folded names, and keeps the codes of the new file', async () => {
   // A stand-in for the database that stops at the people of the file.
   const imported = async text => {
     let people;
@@ -35,9 +52,12 @@ test('the server itself stores the same codes for the original file, and keeps t
     await assert.rejects(store({ withTenant: (_, work) => work(client) }, { tenant: team, actor: 'a', key: secret }).importCSV(text), /seen enough/);
     return people;
   };
-  const text = usage.header + line(1, 'Asha Rao') + line(2, 'ASHA RAO') + line(3, '"Lee, Ben"'), before = await imported(text);
-  assert.deepEqual(before, [expected('Asha Rao'), expected('Lee, Ben')]);
-  assert.deepEqual(await imported((await codes.replace(text, key)).file), before);
+  const folded = usage.header + line(1, 'asha rao') + line(2, 'ASHA RAO') + line(3, '"lee, ben"'), same = [expected('asha rao'), expected('lee, ben')];
+  assert.deepEqual(await imported(folded), same);
+  assert.deepEqual(await imported((await codes.replace(folded, key)).file), same);
+  const other = usage.header + line(1, 'Asha Rao'), file = (await codes.replace(other, key)).file;
+  assert.deepEqual(await imported(other), [expected('Asha Rao')]);
+  assert.deepEqual(await imported(file), [expected('asha rao')]);
 });
 
 test('only the column with people changes, in random files with quotes and commas', async () => {
@@ -54,7 +74,7 @@ test('only the column with people changes, in random files with quotes and comma
       const base = pick(people), name = spelled(base), id = base.toLowerCase();
       if (!first.has(id)) first.set(id, name.trim());
       const row = [new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), name, pick(words), pick(words), 'Large, new', 'Small', pick(['100', '0100']), pick(['10', '10.50', '0.000001']), '1.0', '40', '39', '1', '2', pick(['', 'v 1, "b"'])].slice(0, width);
-      const raw = row.map(cell), label = first.get(id), code = /^p-[0-9a-f]{16}$/.test(label) ? label : expected(label);
+      const raw = row.map(cell), label = first.get(id), code = /^p-[0-9a-f]{16}$/.test(label) ? label : expected(id);
       given.add(code);
       lines.push(raw.join(','));
       wanted.push(raw.with(1, code).join(','));
@@ -74,28 +94,55 @@ test('a file that already has codes stays as it is, and a mixed file keeps its c
   assert.deepEqual([same.file, same.people, same.already, same.list.length], [all, 1, 1, 0]);
   const mixed = await codes.replace(usage.header + line(1, done) + line(2, 'Asha') + line(3, 'Asha'), key);
   assert.deepEqual([mixed.people, mixed.already], [2, 1]);
-  assert.deepEqual(mixed.list, [['Asha', expected('Asha')]]);
-  assert.deepEqual(usage.parse(mixed.file).map(row => row.employee), [done, expected('Asha'), expected('Asha')]);
+  assert.deepEqual(mixed.list, [['Asha', expected('asha')]]);
+  assert.deepEqual(usage.parse(mixed.file).map(row => row.employee), [done, expected('asha'), expected('asha')]);
 });
 
 test('capitals and spaces do not make two people, and the first spelling gives the code', async () => {
   const result = await codes.replace(usage.header + line(1, 'Asha Rao') + line(2, 'asha  rao') + line(3, '" ASHA RAO "') + line(4, 'Asha R.'), key);
-  assert.deepEqual(usage.parse(result.file).map(row => row.employee), [...Array(3).fill(expected('Asha Rao')), expected('Asha R.')]);
+  assert.deepEqual(usage.parse(result.file).map(row => row.employee), [...Array(3).fill(expected('asha rao')), expected('asha r.')]);
   assert.equal(result.people, 2);
 });
 
 test('one person by name and by code counts once, and rows that collide are refused without a name', async () => {
-  const code = expected('Asha'), fine = await codes.replace(usage.header + line(1, 'Asha') + line(2, code), key);
+  const code = expected('asha'), fine = await codes.replace(usage.header + line(1, 'Asha') + line(2, code), key);
   assert.deepEqual([fine.people, fine.already], [1, 1]);
   await assert.rejects(codes.replace(usage.header + line(1, 'Asha') + line(1, code), key), error => /by name and by code.*Row 3/.test(error.message) && !error.message.includes('Asha'));
 });
 
 test('a wrong usage file gives the known message', async () => {
-  for (const text of ['a,b\n1,2', usage.header, usage.header + line(1, ''), usage.header + line(1, '=1+1'), usage.header + line(1, '"Asha'), usage.header + line(1, 'Asha') + line(1, 'asha'), 'x'.repeat(usage.limit + 1)]) {
+  for (const text of ['a,b\n1,2', usage.header, usage.header + line(1, ''), usage.header + line(1, '=1+1'), usage.header + line(1, '"Asha'), usage.header + line(1, 'Asha') + line(1, 'Asha'), 'x'.repeat(usage.limit + 1)]) {
     let known;
     try { usage.parse(text); } catch (error) { known = error.message; }
     assert.ok(known);
     await assert.rejects(codes.replace(text, key), { message: known });
+  }
+});
+
+// The reader of the usage file quotes the two spellings. This page must not.
+const day = (person, task = 'Refund replies', model = 'Large') => line(1, person, `Support,${task},${model},Small,100,10,1,0,0,0`);
+const twice = [
+  [day('Asha Rao') + day('ASHA RAO'), 3],
+  [day('Ben', 'Mail for Asha') + day('Ben', 'mail for asha'), 3],
+  [day('Ben', 'Replies', 'Asha model') + day('Ben', 'Replies', 'asha model'), 3],
+  [day('Asha\u2028Rao') + day('asha\u2028rao'), 3],
+  [day('Asha', 'Mail for Asha') + day(expected('asha'), 'mail for asha'), 3],
+];
+
+test('two spellings of one row are refused without repeating a name', async () => {
+  for (const [rows, row] of twice) {
+    await assert.rejects(codes.replace(usage.header + rows, key), error => new RegExp(`Row ${row} — .*written in two ways\\. Add these two rows together$`).test(error.message)
+      && !/asha|\bben\b|“/i.test(error.message), rows);
+  }
+});
+
+test('no message of the page repeats a name', async () => {
+  const { get, open } = page();
+  await open('key', file());
+  for (const [rows] of twice) {
+    await open('usage', usage.header + rows);
+    assert.match(get('usageProblem').textContent, /written in two ways/);
+    assert.doesNotMatch(get('usageProblem').textContent, /asha|\bben\b/i);
   }
 });
 
@@ -122,7 +169,7 @@ test('a wrong or cut key file is refused, and the message never repeats what is 
 
 test('the private list opens as a table, also with quotes and commas in names', async () => {
   const { list } = await codes.replace(usage.header + line(1, '"Rao, ""Ash"""') + line(2, 'Ben'), key);
-  assert.equal(codes.listFile(list), `name,code\r\n"Rao, ""Ash""",${expected('Rao, "Ash"')}\r\nBen,${expected('Ben')}\r\n`);
+  assert.equal(codes.listFile(list), `name,code\r\n"Rao, ""Ash""",${expected('rao, "ash"')}\r\nBen,${expected('ben')}\r\n`);
 });
 
 // The page codes.html without a browser: its scripts run in order on simple elements.
@@ -159,6 +206,13 @@ test('the policy of the page forbids every connection, and it stands before ever
     'script-src': "'self'", 'style-src': "'self'", 'font-src': "'self'", 'img-src': "'self'" });
 });
 
+test('the page says what it can and cannot do, and how names are matched', () => {
+  const text = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  for (const part of ['forbids every connection and every form', 'own scripts, styles, fonts and images load from its own site', 'Nothing is stored in the browser',
+    'Capitals and extra spaces do not make two people, also between files', '“Asha R.” and “Asha Rao” are always two people', 'codes that a team server made with its own key']) assert.ok(text.includes(part), part);
+  assert.doesNotMatch(text, /same spelling|is sent anywhere|stay on this computer|impossible/i);
+});
+
 test('no script of the page can send, open an address or store anything, and no link carries data', async () => {
   assert.ok(scripts.includes('src/codes.js') && scripts.includes('src/codes-ui.js'));
   const calls = /\bfetch\b|XMLHttpRequest|WebSocket|WebTransport|EventSource|sendBeacon|\bRTC|\bImage\b|\bAudio\b|Worker|importScripts|\bimport\b|\blocation\b|\bhistory\b|\bopen\s*\(|\bsrc\b|\baction\b|\bsubmit\b|postMessage|BroadcastChannel|localStorage|sessionStorage|indexedDB|\bcookie|\bcaches\b|\beval\b|\bFunction\b|innerHTML|insertAdjacent|document\.write/;
@@ -193,16 +247,16 @@ test('from a new key to a file with codes, and no name stays on the page', async
   assert.deepEqual([get('usageProblem').hidden, get('result').hidden, focused()], [true, false, 'resultTitle']);
   assert.match(get('counts').textContent, /^3 people\. 1 already had a code/);
   assert.doesNotMatch(all(), /asha|\bben\b/i);
-  const of = JSON.parse(content), code = expected('Asha Rao', of);
+  const of = JSON.parse(content), code = expected('asha rao', of), ben = expected('lee, ben', of);
   assert.equal(get('rows').children.length, 4);
   assert.match(get('rows').text, new RegExp(code));
   click('save');
   assert.equal(saved[1][0], 'usage-with-codes.csv');
-  assert.equal(saved[1][1], '\uFEFF' + names.replace(/asha rao/gi, code).replace('"Lee, Ben"', expected('Lee, Ben', of)));
-  assert.deepEqual(usage.parse(saved[1][1]).map(row => row.employee), [code, code, expected('Lee, Ben', of), 'p-0123456789abcdef']);
+  assert.equal(saved[1][1], '\uFEFF' + names.replace(/asha rao/gi, code).replace('"Lee, Ben"', ben));
+  assert.deepEqual(usage.parse(saved[1][1]).map(row => row.employee), [code, code, ben, 'p-0123456789abcdef']);
   click('list');
   assert.match(saved[2][0], /private/);
-  assert.equal(saved[2][1], `name,code\r\nAsha Rao,${code}\r\n"Lee, Ben",${expected('Lee, Ben', of)}\r\n`);
+  assert.equal(saved[2][1], `name,code\r\nAsha Rao,${code}\r\n"Lee, Ben",${ben}\r\n`);
 });
 
 test('a file that fails takes the old result away, so nobody downloads the wrong file', async () => {
@@ -238,7 +292,7 @@ test('the file that was chosen last wins, also when an earlier one is read later
   await slow;
   assert.match(get('counts').textContent, /^1 person\b/);
   click('save');
-  assert.equal(saved[0][1], usage.header + line(1, expected('Ben')));
+  assert.equal(saved[0][1], usage.header + line(1, expected('ben')));
 });
 
 test('a file with only codes needs no private list', async () => {

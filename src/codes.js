@@ -1,6 +1,7 @@
 // Replaces the names of people in a usage CSV by codes. Everything happens in the browser, and nothing is sent or stored.
 const InferCodes = (() => {
   const usage = () => typeof InferUsage !== 'undefined' ? InferUsage : require('./usage');
+  const engine = () => typeof InferEngine !== 'undefined' ? InferEngine : require('./engine');
   const type = 'infermizer-team-key', done = /^p-[0-9a-f]{16}$/, bytes = text => new TextEncoder().encode(text);
 
   // The team ID is part of every code, so a stray space or line break would change all of them.
@@ -26,14 +27,27 @@ const InferCodes = (() => {
     return { team: content.team, key: content.key };
   }
 
-  /** Gives a function from a label to its code. The same key, team and label give the same code as server/store.js. */
+  // The reader quotes both spellings when two rows are the same after folding. A quoted text can be or hold the name of a
+  // person, so this page says it without them.
+  function parse(text) {
+    try { return usage().parse(text); } catch (error) {
+      throw Error(error.message.replace(/^(Row \d+ — )“[\s\S]*/, '$1Two rows of one day are for the same person, task and current model, written in two ways. Add these two rows together'));
+    }
+  }
+
+  /**
+   * Gives a function from a label to its code. The code is made from the folded name, so capitals, spaces and wide letters
+   * do not matter, also between files. server/store.js uses the name as one file spells it. With the same key and team,
+   * this page and the server therefore give the same code only for a name that is already folded, and different codes for
+   * other spellings. That is accepted, because the upload on the web is meant to take only codes, which the server keeps.
+   */
   async function coder({ team, key }) {
     if (!globalThis.crypto?.subtle) throw Error('This browser cannot make codes at this address. Open the page with https');
     // The key is used as text, as the server does. It is not decoded first.
     const secret = await crypto.subtle.importKey('raw', bytes(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     return async label => {
       if (done.test(label)) return label;
-      const hash = new Uint8Array(await crypto.subtle.sign('HMAC', secret, bytes(team + '\n' + label)));
+      const hash = new Uint8Array(await crypto.subtle.sign('HMAC', secret, bytes(team + '\n' + engine().fold(label))));
       return 'p-' + Array.from(hash.subarray(0, 8), byte => byte.toString(16).padStart(2, '0')).join('');
     };
   }
@@ -50,14 +64,14 @@ const InferCodes = (() => {
 
   /** The file with codes, the number of people, how many had a code before, and the private list of names and codes. */
   async function replace(text, key) {
-    // The reader checks the file first. It also gives each person one spelling: the first one in the file.
-    const rows = usage().parse(text), labels = [...new Set(rows.map(row => row.employee))], code = await coder(key);
+    // The reader checks the file first. It also gives each person one spelling: the first one in the file, for the private list.
+    const rows = parse(text), labels = [...new Set(rows.map(row => row.employee))], code = await coder(key);
     const found = new Map(await Promise.all(labels.map(async label => [label, await code(label)])));
     const parts = text.split(/(\r?\n)/); // Lines and line ends take turns. The first line names the columns.
     rows.forEach((row, i) => { parts[2 * i + 2] = swap(parts[2 * i + 2], found.get(row.employee)); });
     const file = parts.join('');
     let coded;
-    try { coded = usage().parse(file); } catch (error) {
+    try { coded = parse(file); } catch (error) {
       if (/8 MiB/.test(error.message)) throw Error('With codes this file would be larger than 8 MiB. Split it into two files');
       throw Error('This file holds one person by name and by code, and two of the rows do not fit together. ' + error.message);
     }
