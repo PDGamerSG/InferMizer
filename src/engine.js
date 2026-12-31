@@ -132,10 +132,14 @@ const InferEngine = (() => {
       return { ...answer, tied: answers.length };
     }
     const answer = assess(row, limits);
-    if (row.dailyTotals && !['Critical failure', 'Below quality target', 'Model ending'].includes(answer.status)
-        && one(row.dailyTotals, limits).status === 'Below quality target') {
-      return { ...answer, status: 'Totals disagree', reason: 'disagree', savings: 0 };
-    }
+    const totals = row.dailyTotals;
+    if (!totals || ['Critical failure', 'Below quality target', 'Model ending'].includes(answer.status)) return answer;
+    const disagree = why => ({ ...answer, newer: undefined, fall: undefined, ...why, status: 'Totals disagree', reason: 'disagree', savings: 0 });
+    const other = one(totals, limits);
+    if (other.status === 'Below quality target') return disagree();
+    // Good single checks do not answer a newer version or a recent fall that only the totals show.
+    if (totals.newer) return disagree({ newer: totals.newer });
+    if (answer.status === 'Recommend' && other.hold) return disagree({ fall: other.hold });
     return answer;
   }
 
@@ -225,10 +229,11 @@ const InferEngine = (() => {
         latest.set(name(row), { date: row.date, id });
       }
     }
-    return row => {
+    const state = row => {
       const id = latest.get(name(row))?.id;
       return !id || version(row) === id ? 'current' : version(row) ? 'older' : 'unknown';
     };
+    return Object.assign(state, { latest: candidate => latest.get(candidate) });
   }
 
   /**
@@ -265,6 +270,18 @@ const InferEngine = (() => {
    * spend to show. Quality always comes from all days: a shorter period could hide a critical failure,
    * and every new period would be another chance to approve a bad model by luck.
    */
+  // Trials from the usage file join the trials of the single checks. A total without a version is the same trial.
+  // The own trial keeps the date of its checks, because a later place needs more of them.
+  function tried({ candidate, tested, planned }, { stated, trials }) {
+    const all = [...tested];
+    for (const trial of trials.values()) {
+      const known = all.findIndex(t => t.candidate === trial.candidate && (!trial.version || t.version === trial.version));
+      if (known < 0) all.push(trial);
+      else if (trial.candidate !== candidate && trial.since < all[known].since) all[known] = { ...all[known], since: trial.since };
+    }
+    return { tested: all, planned: Math.max(planned, stated) };
+  }
+
   function analyze(rows, { days = 0, employee = '', limits = policy, today } = {}) {
     if (!rows.length) throw new Error('No usage records');
     const end = rows.reduce((d, row) => row.date > d ? row.date : d, '');
@@ -275,7 +292,7 @@ const InferEngine = (() => {
     const models = new Map();
     const daily = [];
     // A period or person filter must never select an old version or hide a comparison.
-    const tested = new Map(), quality = new Map();
+    const tested = new Map(), quality = new Map(), tries = new Map();
     const place = row => JSON.stringify([row.employee, row.task, row.current]);
     const reader = rows.records && (typeof InferChecks !== 'undefined' ? InferChecks : require('./checks'));
     const singles = reader && reader.workspace(rows, limits);
@@ -292,8 +309,15 @@ const InferEngine = (() => {
       const key = JSON.stringify([name, team, task, current, candidate]);
       const evidence = quality.get(identity(row)) ?? { checked: 0, passed: 0, critical: 0, checkDays: [], excluded: 0, unknown: 0 };
       quality.set(identity(row), evidence);
+      // The usage file can say how many models were compared, or name others. Single checks must count them too.
+      const seen = tries.get(place(row)) ?? { stated: 1, trials: new Map() };
+      tries.set(place(row), seen);
+      seen.stated = Math.max(seen.stated, row.compared ?? 1);
       for (const day of row.checkDays ?? [row]) {
         if (!day.checked && !day.version) continue;
+        seen.stated = Math.max(seen.stated, day.compared ?? 1);
+        const trial = JSON.stringify([candidate, day.version]), first = seen.trials.get(trial);
+        if (day.checked && !(first?.since <= day.date)) seen.trials.set(trial, { candidate, version: day.version, since: day.date });
         const state = version(day);
         if (state === 'current' && day.version) evidence.version = day.version;
         if (state === 'older') evidence.excluded += day.checked - day.critical;
@@ -333,7 +357,9 @@ const InferEngine = (() => {
       if (single) {
         // Keep the original counts and price for a fresh decision at each goal.
         const dailyTotals = total.checked && { ...item, ...total, tested: trials, totalsOnly: true };
-        const forBill = view => ({ ...view, cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
+        const last = version.latest(item.candidate), active = (single.views ?? [single]).map(view => view.version);
+        if (dailyTotals && last && !active.includes(last.id) && (!single.version || last.date >= single.newest)) dailyTotals.newer = last.id;
+        const forBill = view => ({ ...view, ...tried(view, tries.get(place(item))), cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
           critical: Math.max(total.critical, view.critical), totalsCritical: total.critical, dailyTotals });
         const priced = forBill(single);
         if (single.views) priced.views = single.views.map(forBill);

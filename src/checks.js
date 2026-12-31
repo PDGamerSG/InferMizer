@@ -189,7 +189,8 @@ const InferChecks = (() => {
         row.pending++;
         if (!known || r.version) family.pending++;
       }
-      row.hashes.push(r.id);
+      // An answer that a person read is other evidence than the same answer with only a grade.
+      row.hashes.push(r.id + (r.basis === 'person' ? ' read' : ''));
     }
     // Each question contributes at most one pass, even across files and days.
     // Carry rounding error so a whole sum of fractions displays as a whole count.

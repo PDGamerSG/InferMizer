@@ -167,7 +167,7 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 Optional fields for supplied evidence are as follows.
 
 - `newest` gives the UTC date of the newest check in YYYY-MM-DD form. The gateway counts from the start of that day. Without it, the first receipt sets the clock.
-- `digest` is SHA-256 in hex over the sorted answer hashes. A repeated digest or pair of checked and passed counts cannot extend the lifetime of a report. Equal counts can count again with a new digest and a date. A refused report can be corrected and sent again.
+- `digest` is SHA-256 in hex over the sorted answer hashes. The judge also marks which answers a person read, so more labels can end its hold. A repeated digest or pair of checked and passed counts cannot extend the lifetime of a report. Equal counts can count again with a new digest and a date. A refused report can be corrected and sent again.
 - `version` must match the candidate version the provider names once known.
 - `hold` gives a reason in 1 to 200 characters. The status shows this text. A held report can reject a model, block it or end a switch. It can never approve a switch. Removing the text and sending the same checks again cannot lift the hold.
 

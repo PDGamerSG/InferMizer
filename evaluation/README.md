@@ -36,6 +36,8 @@ node evaluation/score.js --report < local-data/pairs.jsonl
 
 `--report` outputs a JSON summary for each daily workload. Neither output includes raw examples, outputs or request IDs. Results are compared to the independent answer key, so two identical mistakes count as a shared failure.
 
+One file can hold several candidates if each has its own days. With one file for each candidate, open all of their checks files in the workspace. A candidate that you leave out is not counted, and the rule is then too easy on the others.
+
 | Current answer | Candidate answer | Count |
 | --- | --- | --- |
 | Correct | Correct | `bothPass` |

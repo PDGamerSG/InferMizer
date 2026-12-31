@@ -147,7 +147,11 @@ function store(database, { tenant, actor, key }) {
     const { rows: tested } = await client.query(`SELECT o.id AS candidate, min(u.day)::text AS since FROM workloads w
       JOIN workloads o ON o.employee_id = w.employee_id AND o.task_id = w.task_id AND o.current_model = w.current_model
       JOIN usage_daily u ON u.workload_id = o.id AND u.checked > 0 WHERE w.id = $1 GROUP BY o.id`, [workload]);
-    const { compared, bound, status } = assess({ ...total, totalsOnly: true, tested, candidate: workload, checkDays: rows,
+    // A critical failure of anyone with this task and pair of models blocks it for everyone, as in the list.
+    const { rows: [others] } = await client.query(`SELECT coalesce(sum(u.critical), 0)::int AS critical FROM workloads w
+      JOIN workloads o ON o.task_id = w.task_id AND o.current_model = w.current_model AND o.candidate_model = w.candidate_model AND o.id <> w.id
+      JOIN usage_daily u ON u.workload_id = o.id WHERE w.id = $1`, [workload]);
+    const { compared, bound, status } = assess({ ...total, totalsOnly: true, otherCritical: others.critical, tested, candidate: workload, checkDays: rows,
       ending: notices(rows[0].current, rows[0].candidate) }, limits);
     const evidence = { ...total, ...(compared > 1 && { compared }), from: rows[0].date, to: rows.at(-1).date, bound, status,
       policy: { minimum: limits.minimum, threshold: limits.threshold } };

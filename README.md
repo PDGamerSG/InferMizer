@@ -43,7 +43,7 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 - It cannot tell if your checks represent real use. Take requests at random, from different people and days.
 - Near copies are found only if they differ in numbers, spaces or capitals. The same question in other words counts again. So does an answer whose request text is missing from the file.
 - A daily total cannot show the order inside a day. A fall inside one day shows at the end of that day.
-- The 5% limit for wrong approvals holds for one task. With many tasks, expect a wrong approval somewhere more often.
+- The 5% limit for wrong approvals holds for one task of one person. In a simulated team of ten people with one task and a model just under the goal, someone got a wrong approval in about 20% of runs (`node evaluation/repeats.js`). More tasks add to this.
 - A judge that agrees with 30 of your labels can still be wrong on rare cases.
 - A good model waits sometimes. With 20 checks a day, one that is right 95% of the time was on hold in about 1% of looks. A second candidate or a new version needs more checks than the first.
 

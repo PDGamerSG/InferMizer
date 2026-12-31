@@ -38,6 +38,12 @@ const InferExplain = (() => {
       changes: 'Review these failures and open the complete usage file.', more: null };
     if (critical) return { tone: 'stop', decision: keep, reason: candidate + ' made ' + plural(critical, 'serious mistake') + ' in ' + plural(checked, 'checked answer') + '.',
       changes: 'Find the cause first. No number of good answers makes up for a serious mistake.', more: null };
+    if (proof.reason === 'disagree' && proof.newer) return { tone: 'stop', decision: 'Totals disagree',
+      reason: 'The usage file shows version ' + proof.newer + ' of ' + candidate + '. The single checks ' + (item.version ? 'are for version ' + item.version : 'name no version') + '.',
+      changes: 'Check answers of version ' + proof.newer + ' and add them.', more: null };
+    if (proof.reason === 'disagree' && proof.fall) return { tone: 'stop', decision: 'Totals disagree',
+      reason: 'In the usage totals, ' + count(proof.fall.bad) + ' of the newest ' + count(proof.fall.checked) + ' answers failed, more than your goal allows. The single checks do not show this.',
+      changes: 'Check the failed answers and correct any errors in the usage file.', more: null };
     if (proof.reason === 'disagree') return { tone: 'stop', decision: 'Totals disagree',
       reason: 'The usage totals show ' + count(item.dailyTotals.passed) + ' of ' + count(item.dailyTotals.checked) + ' passed, below your goal. The single checks show ' + engine.showCount(passed) + ' of ' + count(checked) + '.',
       changes: 'Check the failed answers and correct any errors in the usage file.', more: null };

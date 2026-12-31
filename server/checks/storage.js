@@ -200,6 +200,14 @@ test('team storage', { skip: missing, timeout: 240000 }, async t => {
       assert.equal((await team.retain(30)).critical, 3);
     });
 
+    await t.test('a decision sees the critical failure of another person, as the list does', async () => {
+      const team = await tenant('shared-failure');
+      await team.importCSV(csv([row({ employee: 'Asha' }), row({ employee: 'Ben', passed: 99, critical: 1 })]));
+      const { workloads } = await team.recommendations(), item = workloads.find(work => work.critical === 0);
+      assert.equal(item.status, 'Critical failure');
+      assert.equal((await team.decide(item.id, 'keep')).evidence.status, 'Critical failure');
+    });
+
     await t.test('an import does not remove checks or critical failures by accident', async () => {
       const team = await tenant('checks kept'), first = async () => (await team.recommendations()).workloads.find(item => item.candidate === 'Small');
       await team.importCSV(csv([row({ passed: 90, critical: 2 }), row({ date: '2026-12-02' })]));

@@ -166,7 +166,7 @@ function failingResult(total, weak, reason) {
 }
 
 // The gateway answers with a status, or says why the result does not count.
-const answers = /^(Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+const answers = /^(On hold|Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
 
 async function sendEvidence(url, token, items, transport = fetch) {
   const errors = [];
@@ -181,7 +181,7 @@ async function sendEvidence(url, token, items, transport = fetch) {
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
       } else if (reply.saved === false) errors.push('The gateway could not save the result for ' + name + '. Free its disk and send it again');
-      else console.log('Gateway, ' + item.task + ': ' + reply.status);
+      else console.log('Gateway, ' + item.task + ': ' + reply.status + (reply.status === 'On hold' && item.hold ? '. ' + item.hold : ''));
     } catch { errors.push('Could not reach the gateway for ' + name); }
   }
   if (errors.length) throw new Error(errors.join('\n'));

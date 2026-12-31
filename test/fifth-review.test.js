@@ -104,3 +104,51 @@ test('the quick test for a miss agrees with the search for the range', () => {
   for (const goal of [0.8, 0.9, 0.95]) for (let total = 1; total < 100; total += 3) for (let passed = 0; passed <= total; passed++)
     assert.equal(quick(passed, total, goal), engine.sequence(passed, total).high < goal, [passed, total, goal].join());
 });
+
+// ---- Found by a reader who had not seen the code before ----
+
+const csv = (...rows) => usage.parse(usage.header + ',compared,version\n' + rows.map(([date, candidate, checked, passed, more = '1,']) => `${date},P,T,Triage,large,${candidate},5000,5,0.5,${checked},${passed},0,${more}`).join('\n'));
+
+test('F1. candidates in the usage file still count when single checks are added', () => {
+  const earlier = Array.from({ length: 5 }, (_, i) => ['2026-11-0' + (i + 1), 'model' + i, 50, 40]), last = ['2026-11-20', 'small', 0, 0];
+  const alone = small(page(csv(last), judge.checksFile(many(60)))), after = small(page(csv(...earlier, last), judge.checksFile(many(60))));
+  assert.deepEqual([alone.status, alone.penalty], ['Recommend', 1]);
+  assert.equal(after.status, 'More samples needed');
+  assert.ok(after.penalty > 100, after.penalty);
+  const stated = small(page(csv(['2026-11-20', 'small', 50, 50, '100,']), judge.checksFile(many(60))));
+  assert.ok(stated.penalty >= 100, 'the stated number of compared models');
+});
+
+test('F2. a recent fall or a newer version in the totals is not hidden by single checks', () => {
+  const fall = small(page(csv(['2026-11-01', 'small', 2000, 2000], ['2026-11-20', 'small', 100, 80]), judge.checksFile(many(100))));
+  assert.equal(fall.status, 'Totals disagree');
+  const file = version => judge.checksFile(many(100, i => ({ q: 'V ' + word(i) })).map(item => ({ ...item, candidate: { ...item.candidate, version } })));
+  const newer = csv(['2026-12-05', 'small', 10, 5, '1,v2']);
+  assert.equal(small(page(newer, file('v1'))).status, 'Totals disagree');
+  assert.equal(small(page(csv(['2026-12-01', 'small', 40, 40, '1,v1']), file('v1'))).status, 'Recommend', 'the same version agrees');
+  const { explain } = require('../src/explain');
+  assert.match(explain(small(page(newer, file('v1'))), engine.policy).reason, /v2.*v1/);
+  assert.match(explain(fall, engine.policy).reason, /20 of the newest 100/);
+});
+
+test('the same answers with more labels are other evidence for the gateway', () => {
+  const { evidence } = require('../judge/run'), items = many(60).map(item => graded(item));
+  const [few, more] = [5, 40].map(n => evidence(judge.assess(items, items.slice(0, n).map(item => label(item))).decisions)[0]);
+  assert.deepEqual([few.hold, more.hold], ['Judge not checked', undefined]);
+  assert.deepEqual([few.checked, few.passed], [more.checked, more.passed]);
+  assert.notEqual(few.digest, more.digest);
+});
+
+test('another candidate keeps its first date from either file', () => {
+  const list = [...many(10, i => ({ q: 'M ' + word(i), date: '2026-12-25', candidateModel: 'mid' })), ...many(60)];
+  const rows = date => csv([date, 'mid', 50, 40], ['2026-12-20', 'small', 0, 0]);
+  const result = small(page(rows('2026-11-01'), judge.checksFile(list)));
+  assert.ok(result.penalty > 2, result.penalty);
+});
+
+test('a warning from the totals ends when a lower goal allows the answers', () => {
+  const { explain } = require('../src/explain'), rows = page(csv(['2026-11-01', 'small', 2000, 2000], ['2026-11-20', 'small', 100, 80]), judge.checksFile(many(100)));
+  const item = small(rows), limits = { ...engine.policy, threshold: 0.7 }, again = engine.reconsider([item], limits).workloads[0];
+  assert.equal(again.status, 'Recommend');
+  assert.doesNotMatch(explain(again, limits).reason, /totals/);
+});

@@ -68,17 +68,11 @@ test('a written task goes from copied traffic to a promotion', async t => {
   const save = (n, rejected = []) => fs.writeFileSync(file('labels'), readPairs().slice(0, n)
     .map(pair => JSON.stringify({ id:pair.id, hash:answerHash(pair), choice:rejected.includes(pair.id) ? 'current' : 'same' })).join('\n'));
   save(5);
-  let blocked;
-  const receiver = await serve(async (request, response) => {
-    let text = '';
-    for await (const chunk of request) text += chunk;
-    blocked = JSON.parse(text);
-    response.end(JSON.stringify({ status: blocked.hold }));
-  });
-  const early = await cli('--labels', file('labels'), '--gateway', receiver);
+  const decision = async () => (await (await fetch(base + '/api/status', { headers:{ authorization:'Bearer ' + secrets.admin } })).json()).decisions[0];
+  const early = await cli('--labels', file('labels'), '--gateway', base);
   assert.equal(early.code, 0, early.text);
-  assert.equal(blocked.hold, 'Judge not checked');
-  assert.deepEqual([blocked.checked, blocked.passed], [60, 60]);
+  assert.match(early.text, /Gateway, Replies: On hold\. Judge not checked/);
+  assert.deepEqual([(await decision()).status, (await decision()).hold], ['On hold', 'Judge not checked']);
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 409);
   save(40);
   const sent = await cli('--labels', file('labels'), '--gateway', base);

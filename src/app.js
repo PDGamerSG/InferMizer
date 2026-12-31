@@ -6,7 +6,7 @@
   // The details panel sits beside the table only when both fit.
   const wide = matchMedia('(min-width: 75rem)');
 
-  let rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
+  let joined = false, rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
   let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
   let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;
 
@@ -239,6 +239,7 @@
   // Replace the data in one step. Filters reset because people and dates can differ.
   function load(next, label, sample, note = 'The file stays on this device.', sameWorkloads = false) {
     rows = next;
+    joined = false;
     drift = InferDrift.detectAll(rows);
     analyzed = swept = detailed = '';
     shownPeople = page;
@@ -264,7 +265,8 @@
     if (!file) return;
     try {
       if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
-      load(InferUsage.parse(await file.text()), file.name, false);
+      const next = InferUsage.parse(await file.text()), lost = joined;
+      load(next, file.name, false, lost ? 'The checks you added before are gone, with any critical failure in them. Add them again.' : undefined);
     } catch (error) {
       $('problem').textContent = 'Could not open ' + file.name + '. ' + error.message + '. The previous data is still shown.';
       $('problem').hidden = false;
@@ -282,6 +284,7 @@
       const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
       if (!added.history && !added.workloads && !added.unmatched && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
       load(added.rows, $('source').firstChild.textContent, sample, text, true);
+      joined = true;
       if (sample) $('source').lastChild.textContent = text;
     } catch (error) {
       $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message.replace(/\.$/, '') + '.';
