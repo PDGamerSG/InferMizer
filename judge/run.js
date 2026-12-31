@@ -143,7 +143,7 @@ function evidence(decisions) {
     // The gateway needs whole counts. If there are critical copies, send
     // the actual answer counts so every critical failure fits in the total.
     const total = { task, current, candidate, checked, passed: Math.floor(passed), critical, cost, candidateCost,
-      ...(compared > 1 && { compared }), ...(newest && { newest }), ...(version && { version }),
+      ...(compared > 1 && { compared }), ...(newest && { newest }), ...(newest && item.checkDays?.length && { oldest: item.checkDays.reduce((day, one) => one.date < day ? one.date : day, newest) }), ...(version && { version }),
       ...(hashes.length && { digest: digest(hashes) }) };
     if (critical && item.checkDays) {
       total.checked = item.checkDays.reduce((sum, day) => sum + day.checked, 0);
@@ -168,11 +168,12 @@ function failingResult(total, weak, reason) {
 }
 
 // The gateway answers with a status, or says why the result does not count.
-const answers = /^(On hold|Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+const answers = /^(On hold|Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|Checks predate the last reset|(Model changed|Answers got worse)\. Send new checks)/;
 
-async function sendEvidence(url, token, items, transport = fetch) {
-  const errors = [];
-  for (const item of items) {
+// After an automatic way back only newer checks count. `newer(item, day)` gives the same result from checks after that day.
+async function sendEvidence(url, token, items, transport = fetch, newer) {
+  const errors = [], queue = items.map(item => ({ item }));
+  for (const { item, again } of queue) {
     const name = item.task + ' (' + item.current + ' to ' + item.candidate + ')';
     try {
       const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -182,6 +183,10 @@ async function sendEvidence(url, token, items, transport = fetch) {
       else if (item.hold && reply?.status === 'Recommend') errors.push('The gateway ignored the hold for ' + name + '. Do not switch. Update the gateway.');
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
+      } else if (reply.after && !again && newer) {
+        const fresh = newer(item, reply.after);
+        console.log('Gateway, ' + item.task + ': only checks from after ' + reply.after + ' count, because the switch was taken back. ' + (fresh ? 'Sending those' : 'There are none yet'));
+        if (fresh) queue.push({ item: fresh, again: true });
       } else if (reply.saved === false) errors.push('The gateway could not save the result for ' + name + '. Free its disk and send it again');
       else console.log('Gateway, ' + item.task + ': ' + reply.status + (reply.status === 'On hold' && item.hold ? '. ' + item.hold : ''));
     } catch { errors.push('Could not reach the gateway for ' + name); }
@@ -355,16 +360,21 @@ async function main(args) {
     console.log('Wrote ' + options.csv + '. Daily totals show spend. Use --checks for approval.');
   }
   if (options.gateway) {
-    const items = evidence(decisions).filter(item => item.checked);
-    if (!items.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
-    for (const item of items) {
+    const prepare = (decisions, scripts) => evidence(decisions).filter(item => item.checked).map(item => {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
         other.task === item.task && other.current === item.current && other.candidate === item.candidate);
-      if (!weak) continue;
       // The gateway keeps one result per task, so a script that fails must stand for the whole task.
-      Object.assign(item, failingResult(item, weak, weak.script + ' script'));
-    }
-    await sendEvidence(options.gateway, token, items);
+      return weak ? failingResult(item, weak, weak.script + ' script') : item;
+    });
+    const items = prepare(decisions, scripts);
+    if (!items.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    await sendEvidence(options.gateway, token, items, fetch, (item, day) => {
+      // An answer that could do harm counts whatever its day.
+      const critical = new Set(outcomes.filter(one => one.critical).map(one => one.id)), part = results.filter(pair => pair.date > day || critical.has(pair.id));
+      const kept = judge.matchingLabels(part, labels, false, () => {});
+      return prepare(judge.assess(part, kept, { copies }).decisions, byScript(judge.applyLabels(part, kept)))
+        .find(one => one.task === item.task && one.current === item.current && one.candidate === item.candidate);
+    });
   }
 }
 
