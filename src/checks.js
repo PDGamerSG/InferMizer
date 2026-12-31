@@ -209,6 +209,9 @@ const InferChecks = (() => {
     });
   }
 
+  /** Give checks without a version the one that a person named for them. */
+  const assume = (records, version) => records.map(r => r.type === 'check' && !r.version ? { ...r, version } : r);
+
   function inputs(records, limits = engine.policy, byPerson = false) {
     const result = [];
     for (const { models, tested, planned } of collect(respell(records)).values()) {
@@ -317,7 +320,7 @@ const InferChecks = (() => {
     return results.get(id);
   }
 
-  return { parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price };
+  return { parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
 
 })();
 if (typeof module !== 'undefined') module.exports = InferChecks;

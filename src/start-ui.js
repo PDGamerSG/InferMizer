@@ -157,7 +157,8 @@
     if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Step 5 says what to do now.'));
     else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
-      make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
+      make('li', {}, 'Download the checks file below. It carries this result to the gateway.'),
+      make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when calls fail or answers get worse. Without the gateway, use the checklist below.'),
       make('li', {}, 'After the switch, enter its day below. Step 5 then tells you what to read each week. A model can change without notice.'));
     else if (words.tone === 'wait' && item.status === 'Recommend') steps.push(make('li', {}, 'Read on. ' + plural(left, 'answer') + ' left in this file.'));
     else if (item.reason === 'recent' || item.status === 'More samples needed') steps.push(
@@ -169,10 +170,12 @@
       make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
+      ...(words.tone === 'go' && !state.switched ? [make('details', {}, make('summary', {}, 'Switch without the gateway: a checklist'), make('ol', {}, ...InferStart.checklist(item).map(text => make('li', {}, text))),
+        make('p', {}, 'InferMizer cannot see this switch. It only knows the answers that you open here, and it cannot go back for you.'))] : []),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, assumed: state.assumed || undefined, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.file, 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),

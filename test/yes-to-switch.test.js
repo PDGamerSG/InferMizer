@@ -70,6 +70,10 @@ test('a yes on the page becomes a switch without typing a name or a number again
   assert.match(at.raw('watchText').text, /Go back to Large.*version small-id.*approval was for answers without a version/);
   at.raw('sameVersion').events.click();
   assert.equal(at.raw('version').hidden, true);
+  // The answer goes into the checks file, so the gateway does not count the older answers as unknown.
+  find(at.raw('next'), 'Download the checks file').events.click();
+  const versions = at.saved.at(-1).trim().split('\n').map(line => JSON.parse(line)).filter(line => line.type === 'check').map(line => line.version);
+  assert.deepEqual([...new Set(versions)], ['small-id']);
   assert.match(at.raw('watchText').text, /0 of the \d+ answers since the switch were bad/);
 
   good = false;

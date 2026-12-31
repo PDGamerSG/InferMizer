@@ -25,7 +25,7 @@ const InferDecisionPage = (() => {
    * the rejected answers with their text, serious ones first, `shortest` the fewest further good answers for a yes, and
    * `switched` the switch if there was one. `usd` formats micro-dollars.
    */
-  function page({ item, words, answers, bad, switched, shortest = null, kept = 0, earlier = [], today, example = false }, usd, limits = engine.policy) {
+  function page({ item, words, answers, bad, switched, assumed, shortest = null, kept = 0, earlier = [], today, example = false }, usd, limits = engine.policy) {
     const { current, candidate, task } = item, dates = answers.map(one => one.date), first = dates.reduce((a, b) => a < b ? a : b), last = dates.reduce((a, b) => a > b ? a : b);
     const of = kind => answers.filter(one => one.kind === kind).length, [equal, good, rejected, failed] = ['equal', 'good', 'rejected', 'failed'].map(of), questions = new Set(answers.map(one => one.question)).size;
     const stands = switched && (switched.back ? 'back' : watch().stands(item, answers, switched, limits));
@@ -65,6 +65,7 @@ ${row('Not good', `${count(worse)}: ${count(rejected)} rejected${failed ? `, ${c
 ${row('Fairness', 'The reader did not see which model wrote which answer')}
 ${row('Serious mistakes', `${count(serious)}. Serious means that harm could follow if somebody used the answer`)}
 ${row('Cost', saving > 0 ? `${safe(usd(item.cost))} now, ${safe(usd(item.candidateCost))} with the smaller model, for ${plural(item.requests, 'request')}. These numbers were typed in or come from a usage file` : 'The smaller model would not be cheaper')}
+${assumed ? row('Version', safe(assumed) + '. The person who read the answers said that the earlier ones, which named no version, came from it too') : ''}
 ${kept ? row('Replaced later', `${plural(kept, 'answer')} ${kept === 1 ? 'is' : 'are'} no longer in the newest table and still ${kept === 1 ? 'counts' : 'count'}`) : ''}
 ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).join(', ')) + '. A further test needs stronger evidence') : ''}
 </table>
