@@ -6,7 +6,7 @@ const InferTeamData = { async open(load, sample) {
     if (response.status === 401) return sample();
     if (!response.ok) throw new Error((await response.json()).error);
     const rows = await response.json();
-    foot.textContent = rows.length ? 'This page shows your team\'s stored data. A file that you open here stays on this device.' : 'Your team has no data yet, so this is a sample. An admin can import a usage CSV on the Team page.';
+    foot.textContent = rows.length ? 'This page shows your team\'s stored data. It comes from the server. A file that you open here stays on this device.' : 'Your team has no data yet, so this is a sample. A file that you open here stays on this device. To store usage for the team, an admin imports it on the Team page.';
     if (rows.length) load(rows, 'Team data', false, 'People are shown as codes.');
     else sample();
   } catch (error) { sample(); $('problem').textContent = 'The team data could not be loaded, so this is a sample. ' + error.message + '.'; $('problem').hidden = false; }

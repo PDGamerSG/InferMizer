@@ -271,6 +271,18 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       assert.equal(workspace.text, (await read('/app.html')).text, 'visitors start in the workspace');
       assert.match(workspace.text, /href="team\.html">Team<[^]*workspace-data\.js[^]*src\/app\.js/);
       assert.match(workspace.headers['content-security-policy'], /connect-src 'self'/);
+      // Each page says what it sends. A page that calls the server may not promise that everything stays on the device.
+      const calls = { '/app.html': ["fetch('api/usage', { cache: 'no-store' })"] };
+      for (const name of ['app', 'start', 'judge', 'compare', 'pairs', 'setup']) {
+        const { text } = await read('/' + name + '.html'), found = [];
+        assert.doesNotMatch(text, /No data is sent anywhere/, name);
+        assert.match(text, /What you open or type on this page stays on this device\. The server only sees/, name);
+        for (const [, script] of text.matchAll(/<script src="([^"]+)"/g)) found.push(...(await read('/' + script)).text.match(/(?:fetch|sendBeacon|XMLHttpRequest|WebSocket|EventSource)\b[^\n;]*?\)/g) ?? []);
+        assert.deepEqual(found, calls['/' + name + '.html'] ?? [], name + ' sends something that it does not name');
+      }
+      const teamPage = (await read('/team.html')).text;
+      assert.match(teamPage, /whole file goes to the server, with the names in it/);
+      assert.match(teamPage, /stored in the database of this server/);
       assert.doesNotMatch((await read('/team.html')).text + (await read('/join.html')).text, /<script>|style=|onclick=/);
       const safe = createServer(database, { origin: 'https://team.example.com', key }), safePort = await safe.listen();
       try {
