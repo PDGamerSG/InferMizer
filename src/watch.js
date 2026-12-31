@@ -33,13 +33,19 @@ const InferWatch = (() => {
 
   /**
    * `item` is the decision over all checks. `answers` are the counted ones, each with its date, table (`batch`), `kind`
-   * and `question`. `switched` holds the day, the number of the last table before it and the approved version.
-   * Returns { state, title, text, stands }: the state is `back`, `cost`, `closer`, `read` or `done`.
+   * and `question`, and the day its table was `opened` if the page knows it. `switched` holds the day, the number of the
+   * last table before it and the approved version. `left` counts the opened answers that nobody has read yet.
+   * Returns { state, title, text, stands }: the state is `back`, `cost`, `closer`, `read` or `done`. `parts` are the same
+   * words in short paragraphs. `late` is true, and `since` the day of the newest answer, if nobody followed up a doubt for a week.
    */
   function watch(data, limits = engine.policy) {
     return { ...message(data, limits), stands: stands(data.item, data.answers, data.switched, limits) };
   }
-  function message({ item, answers, switched, today }, limits) {
+  // `parts` are the same words in short paragraphs.
+  const say = (state, title, ...parts) => { const list = parts.map(part => part.trim()).filter(Boolean); return { state, title, parts: list, text: list.join(' ') }; };
+  // Measured with clusters of 0.3 in evaluation/watch-unseen.js.
+  const groups = 'Mistakes that come in groups, for example after one change in the products, ', often = ' more often, in about one of three half years.';
+  function message({ item, answers, switched, today, left: unread = 0 }, limits) {
     const { current, candidate } = item, state = stands(item, answers, switched, limits), fresh = since(answers, switched), fall = falling(answers, switched, limits);
     const { checked, bad } = tables(answers, switched).reduce((all, table) => ({ checked: all.checked + table.good + table.bad, bad: all.bad + table.bad }), { checked: 0, bad: 0 });
     const seen = checked ? bad + ' of the ' + plural(checked, 'answer') + ' since the switch ' + (bad === 1 ? 'was' : 'were') + ' bad. ' : '';
@@ -53,7 +59,7 @@ const InferWatch = (() => {
       const clear = !item.critical && item.status !== 'Critical failure' && fall.sum >= engine.watching.clear;
       return { state: 'back', title: 'Go back to ' + current, text: (clear ? recent + ' That is too many for a model that is right in 95 of 100.' : explain(item, limits).reason)
         + ' The approval from before does not hold any more. Move the requests back first, and look for the cause then.'
-        + (clear ? ' In rare cases it is chance: a model that stays right in 95 of 100 gets this message in about 3 of 100 half years. Read a new sample and decide again.' : '') };
+        + (clear ? ' In rare cases it is chance: a model that stays right in 95 of 100 gets this message in about 3 of 100 half years. Read a new sample and decide again. ' + groups + 'make this message wrong' + often : '') };
     }
     if (state === 'cost') return { state: 'cost', title: 'Go back to ' + current + ', or correct the costs', text: explain(item, limits).reason + ' So the switch saves nothing now. Check the numbers in step 1. If they are right, move the requests back.' };
     // Weeks count from the switch. A copy of an older question tells nothing new, so it does not fill a week.
@@ -63,17 +69,26 @@ const InferWatch = (() => {
       if (at >= 0 && at <= number && !old.has(one.question)) weeks[at].add(one.question);
     }
     const until = add(switched.date, (number + 1) * week), left = perWeek - weeks[number].size, missed = weeks.slice(0, -1).filter(questions => questions.size < perWeek).length;
+    const waiting = plural(unread, 'opened answer') + (unread === 1 ? ' is' : ' are') + ' still unread', begin = unread ? waiting + '. Start with ' + (unread === 1 ? 'it. ' : 'them. ') : '';
     if (state === 'closer') {
-      const { more, most } = engine.watching, enough = weeks[number].size >= perWeek + most;
-      return { state: 'closer', title: enough ? 'Do not move more requests. Read on next week' : 'Read ' + Math.max(left, more) + ' more answers now', text: recent + ' That can be chance or a fall, and more answers tell which. Do not move more requests now. '
-        + (enough ? 'You have read enough for this week. ' : 'Take new requests at random and read them this week, not next week. ') + plural(fall.end, 'good answer') + ' in a row ' + (fall.end === 1 ? 'ends' : 'end') + ' the doubt. If a bad answer is expensive, go back to ' + current + ' now.' };
+      const { more, most } = engine.watching, enough = weeks[number].size >= perWeek + most, count = Math.max(left, more), chance = recent + ' That can be chance or a fall, and more answers tell which. ';
+      const end = plural(fall.end, 'good answer') + ' in a row ' + (fall.end === 1 ? 'ends' : 'end') + ' the doubt. ', wrongly = groups + 'cause a wrong “go back”' + often;
+      // The request is as old as the newest answer, or as its table if that was opened later.
+      const newest = fresh.reduce((day, one) => [day, one.date, one.opened ?? ''].reduce((a, b) => b > a && b <= today ? b : a), switched.date);
+      if (Date.parse(today) - Date.parse(newest) >= week * 86400000) {
+        return { ...say('closer', 'Since ' + newest + ' nobody has read the ' + count + ' answers asked for', chance + 'So nobody knows if the switch is still right.',
+          'Read ' + count + ' new answers today. If nobody can read now, go back to ' + current + '. Until then no more requests may move. ' + begin + end, wrongly), late: true, since: newest };
+      }
+      return say('closer', enough ? 'Do not move more requests. Read on next week' : 'Read ' + count + ' more answers now', chance + 'Do not move more requests now.',
+        (enough ? 'You have read enough for this week. ' : 'Take new requests at random. Read them this week, not next week. If it is a fall, people get more bad answers each day. ') + begin + end,
+        'If nobody reads them, the doubt stays, and no more requests may move. If nobody can read within a week, go back to ' + current + '. If a bad answer is expensive, go back now.', wrongly);
     }
     const gaps = missed ? (number === 1 ? 'The week before' : missed + ' of the ' + number + ' weeks before') + ' had fewer than ' + perWeek + ' new questions, so a fall can stay hidden for longer. ' : '';
     const quiet = 'The approval still holds. ' + (item.status === 'Recommend' ? '' : 'The gateway is stricter: with the same checks it goes back. ');
-    // `parts` are the same words in short paragraphs.
-    const say = (state, title, ...parts) => { const list = parts.map(part => part.trim()).filter(Boolean); return { state, title, parts: list, text: list.join(' ') }; };
-    if (left <= 0) return say('done', 'Read for this week', seen + quiet, gaps, 'The next ' + perWeek + ' are due after ' + until + '.');
-    return say('read', 'Read ' + plural(left, 'more answer') + ' by ' + until, seen + (checked ? quiet : ''), 'Take requests of this week at random and get both answers. ' + gaps,
+    const due = 'The next ' + perWeek + ' are due after ' + until + '.';
+    if (left <= 0 && unread) return say('read', waiting, seen + quiet, 'You have the ' + perWeek + ' answers of this week. Read ' + (unread === 1 ? 'it' : 'them') + ' too. If you stop early, a fall shows later. ' + gaps, due);
+    if (left <= 0) return say('done', 'Read for this week', seen + quiet, gaps, due);
+    return say('read', 'Read ' + plural(left, 'more answer') + ' by ' + until, seen + (checked ? quiet : ''), begin + 'Take requests of this week at random and get both answers. ' + gaps,
       'With ' + perWeek + ' a week, a fall to 85% good answers typically shows in the second week.');
   }
   /** The words of the decision after a switch. “Keep the current model” would speak as if nothing had moved. */

@@ -309,7 +309,7 @@ const InferStart = (() => {
   const tally = (taken, given, late, assumed) => taken.map(pair => {
     const label = given.get(pair.id), serious = Boolean(pair.review?.critical || label?.critical);
     const kind = serious || label?.choice === 'current' ? 'rejected' : label ? 'good' : compare.decide(pair).outcome === 'fail' ? 'failed' : 'equal';
-    return { date: pair.date, batch: pair.batch ?? 1, version: pair.candidate.version || assumed, ...(late.has(pair.id) && { late: true }), kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
+    return { date: pair.date, batch: pair.batch ?? 1, version: pair.candidate.version || assumed, ...(late.has(pair.id) && { late: true }), ...(pair.opened && { opened: pair.opened }), kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
   });
 
   // Answers opened after a switch are news, also with an old date beside them. Without this, an old date would hide them

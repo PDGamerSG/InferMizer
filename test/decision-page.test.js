@@ -67,8 +67,10 @@ test('after a switch the page speaks about the running switch', () => {
   const on = text(make({ switched }));
   assert.match(on, /The switch may go on.*has done this task since 10 December 2026.*You allow it to go on/);
   const later = kinds({ good: 60 }).concat(kinds({ good: 20, rejected: 5 }, { batch: 2 }).map((one, i) => ({ ...one, question: 'later ' + i })));
-  const closer = text(make({ checked: 85, bad: wrong(5), switched, answers: later }));
+  const at = today => text(make({ checked: 85, bad: wrong(5), switched, answers: later, today })), closer = at('2026-12-12'), late = at('2026-12-31');
   assert.match(closer, /More answers must be read now.*no further requests/);
+  assert.match(late, /Nobody has read the answers that were asked for since 10 December 2026\. Go back if nobody can read now .*no further requests to move.*If nobody can do that, the requests go back/);
+  assert.doesNotMatch(late, /may go on/);
   const less = text(make({ checked: 95, bad: wrong(4), switched, answers: kinds({ good: 66, rejected: 4 }).concat(kinds({ good: 25 }, { batch: 2 })) }));
   assert.match(less, /The switch may go on [^]*You allow it to go on/);
   assert.doesNotMatch(closer, /You do not allow a switch now|The current model stays/);

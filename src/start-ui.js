@@ -212,7 +212,7 @@
       // Until somebody says if the version is the same, look at the answers as if it was. Bad ones count either way.
       const asked = $('version').hidden || !switched.version ? undefined : InferStart.mixedVersion(state.pairs);
       const seen = asked ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, undefined, asked, switched) : result;
-      let found = InferWatch.watch({ item: seen.item, answers: seen.answers, switched, today: local() }, limits);
+      let found = InferWatch.watch({ item: seen.item, answers: seen.answers, switched, today: local(), left: seen.left }, limits);
       if (asked && found.state !== 'back') found = { state: 'closer', asked: true, title: 'Is it still the same version?', text: 'Some answers name no version, and the approval was for version ' + switched.version + '. Answer the question in step 3 first.' };
       if (found.state === 'back') { switched.back = { title: found.title, text: found.text, date: local(), ...(found.version && { version: true }) }; unsaved ||= !state.example; }
       else switched.now = found;

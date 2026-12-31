@@ -557,7 +557,7 @@ Step 5 works in two steps. **At a first doubt it asks for 25 more answers in the
 
 - **What it costs:** about two extra answers a week for a steady 95% model, and about 24 a week during a real fall.
 - **What it does not solve:** mistakes that come in clusters still send a good model back in one of three half years. A model at 93% is above the goal and goes back in one of three as well. A slow fall is noticed as late as before.
-- **It needs a person who reads on in the same week.** If nobody does, a doubt stays a doubt.
+- **It needs a person who reads on in the same week.** If nobody does, a doubt stays a doubt. After seven days without a new answer, the page says that nobody has read the answers it asked for, and advises to go back if nobody can read now. Unread answers in an open table also keep the week open.
 - One more bad answer never gives a milder message. A simulation with 3,000 random sequences of tables checks this. Copies of a question do not count as good answers.
 - **Costs too much:** the smaller model costs as much as today's model or more. The page then says to go back or to correct the costs.
 

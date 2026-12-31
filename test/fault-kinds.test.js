@@ -101,7 +101,7 @@ each('a text that decides for itself: the weekly check never says done without a
   else assert.equal(found.state === 'closer', sum >= engine.watching.doubt, sum + ' ' + found.state);
   if (['back', 'closer'].includes(found.state)) assert.doesNotMatch(found.text, /still holds/);
   if (fresh.length && !['back', 'closer'].includes(found.state)) assert.ok(found.text.startsWith(wrong + ' of the '), found.text);
-  if (['closer', 'back'].includes(found.state)) assert.match(found.title, /more answers now|Read on next week|Go back/);
+  if (['closer', 'back'].includes(found.state)) assert.match(found.title, /more answers now|Read on next week|nobody has read the 25 answers|Go back/);
 });
 
 // A person on the page First decision. Now and then the work is saved and opened on a new page, with the same result.
