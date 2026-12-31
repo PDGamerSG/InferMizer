@@ -117,17 +117,27 @@ const InferStart = (() => {
   }
 
   // One file holds the whole state, so that a person can go on another day.
-  const save = ({ csv, item, pairs, labels, earlier = [] }) => JSON.stringify({ type: 'infermizer-first-decision', v: 1, csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels });
+  function save({ csv, item, pairs, labels, earlier = [], kept = 0, example = false }) {
+    const data = { type: 'infermizer-first-decision', v: 2, csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+    return JSON.stringify({ ...data, checksum: judge.hash(JSON.stringify(data)) });
+  }
   function open(text) {
     let state;
     try { state = JSON.parse(text); } catch { /* The next line explains it. */ }
-    if (state?.type !== 'infermizer-first-decision' || state.v !== 1 || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
+    if (state?.type !== 'infermizer-first-decision' || ![1, 2].includes(state.v) || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !Array.isArray(state.earlier ?? []) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
+    const { checksum, ...data } = state;
+    if (state.v === 2 ? checksum !== judge.hash(JSON.stringify(data)) : checksum !== undefined) throw Error('The saved file changed or is incomplete. Open the original file');
     const rows = usage.parse(state.csv), item = tasks(rows).find(found => same(state, found));
     if (!item) throw Error('The saved task is not in its usage data');
     const lines = list => list.map(value => JSON.stringify(value)).join('\n');
     const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(({ judge: _, review, ...pair }) => pair) : [];
     if (!pairs.every(pair => same(pair, item))) throw Error('The saved answers belong to another task');
-    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels: judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels))) };
+    if (pairs.some(pair => pair.batch !== undefined && (!Number.isSafeInteger(pair.batch) || pair.batch < 1))) throw Error('Invalid reading order');
+    const labels = judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels)));
+    if (labels.length !== state.labels.length || state.labels.some(one => typeof one.critical !== 'boolean' || !one.hash)) throw Error('A saved label does not match its answer');
+    if (progress(pairs, labels).read !== labels.length) throw Error('Saved labels skip an answer in the reading order');
+    const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example };
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.

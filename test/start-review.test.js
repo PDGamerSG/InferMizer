@@ -27,3 +27,39 @@ test('a click with 2000 open answers takes under 100 ms', t => {
   assert.equal(result.left, 1999);
   assert.ok(ms < 100, ms + ' ms');
 });
+
+test('edited saves cannot discard a warning, move the reading order or erase a try', () => {
+  const list = start.order(pairs(50)), labels = list.map(label);
+  labels[45].critical = true;
+  const saved = start.save({ csv, item, pairs: list, labels, kept: 3, earlier: [{ candidate: 'Other', since: date }] });
+  for (const change of [
+    s => { s.pairs[45].candidate.text = 'Fixed'; },
+    s => { s.labels[45].critical = 'true'; },
+    s => { s.pairs[45].batch = 2; },
+    s => { s.earlier = []; },
+    s => { s.labels.splice(45, 1); },
+    s => { s.labels.length = 40; },
+    s => { s.pairs.pop(); s.labels.pop(); }
+  ]) {
+    const state = JSON.parse(saved);
+    change(state);
+    assert.throws(() => start.open(JSON.stringify(state)), /changed|label|incomplete/i);
+  }
+  assert.equal(start.open(saved).kept, 3);
+});
+
+test('older saves must have matching labels in reading order', () => {
+  const list = start.order(pairs(50)), labels = list.map(label);
+  const legacy = { type: 'infermizer-first-decision', v: 1, csv, ...fields, pairs: list, labels };
+  assert.equal(start.open(JSON.stringify(legacy)).labels.length, 50);
+  labels[45].critical = true;
+  labels.splice(40, 1);
+  assert.throws(() => start.open(JSON.stringify(legacy)), /order|label/i);
+  list[45].candidate.text = 'Fixed';
+  assert.throws(() => start.open(JSON.stringify(legacy)), /label/i);
+});
+
+test('an invented example stays marked after saving', () => {
+  const list = pairs(1);
+  assert.equal(start.open(start.save({ csv, item, pairs: list, labels: [], example: true })).example, true);
+});
