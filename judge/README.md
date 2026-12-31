@@ -97,7 +97,7 @@ Until the rate reaches the goal and the judge passes its checks, your labels and
 
 ## Send the result to the gateway
 
-The [gateway](../gateway/README.md) needs evidence for written answers. Turn on `shadow.storeAnswers`. Grade its `pairs.jsonl`, label at least 30 pairs per rubric and download the labels. Run the same command again with `--labels` and `--gateway`. Keep the same rubric file.
+The [gateway](../gateway/README.md) needs evidence for written answers. Turn on `shadow.storeAnswers`. Grade its `pairs.jsonl`, label about 40 pairs or more per rubric and download the labels. Run the same command again with `--labels` and `--gateway`. Keep the same rubric file.
 
 ```sh
 node judge/run.js --pairs local-data/gateway/pairs.jsonl --out local-data/graded.jsonl --model MODEL --url http://127.0.0.1:11434/v1 --rubrics local-data/rubrics.json --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:8788

@@ -376,7 +376,7 @@
       ...(next.candidate ? [
         step('Grade written answers', ...(next.stored
           ? [p('The gateway checks answers with a fixed form by itself. For free text, a third model grades the stored answers. Replace ', code('JUDGE'), ' with its name. This example uses a model on this computer:'), command(next.grade, 'the command that grades answers'),
-            p('Then open ', make('a', { href: 'judge.html' }, 'Check the judge'), ', label at least 30 pairs, save the labels in ', code('local-data'), ' and send the result to the gateway:'), command(next.send, 'the command that sends the result')]
+            p('Then open ', make('a', { href: 'judge.html' }, 'Check the judge'), ', label about 40 pairs or more, save the labels in ', code('local-data'), ' and send the result to the gateway:'), command(next.send, 'the command that sends the result')]
           : [p('The gateway checks answers with a fixed form by itself. To switch a task with free text, turn on “Store prompts and answers for review” above. This step then shows the commands.')])),
         step('Switch the task', p('Run this when the evidence is complete. The gateway refuses if it is not. It then moves the task in steps, and takes all requests back if the smaller model fails:'), command(next.promote, 'the command that starts the switch'))] : []));
   }
