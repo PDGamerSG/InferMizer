@@ -17,7 +17,7 @@ function oneName(items) {
 }
 const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
 const recent = 500; // Compared answers per workload that can be read again after a kill.
-const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear', 'statement'].includes(entry.action);
+const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
@@ -28,7 +28,8 @@ function state() {
 // A report adds just its own fingerprints. Rewriting every earlier one would make the log grow quadratically.
 function apply(s, entry) {
   const { action, id, item, route } = entry;
-  if (visible(entry)) {
+  // The team storage knows only the visible ones. A statement is shown here and stays here.
+  if (visible(entry) || action === 'statement') {
     const { route, item, remember, n, before, ...publicEntry } = entry;
     s.history.push(publicEntry);
     if (s.history.length > 200) s.history.shift();

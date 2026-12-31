@@ -356,7 +356,7 @@ async function main(args) {
   for (const item of decisions) console.log(item.task + ', ' + item.candidate + ': ' + item.status +
     (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.' + (item.reason === 'recent' ? ' ' + engine.wait(item) : ''));
   if (options.checks) {
-    const text = judge.checksFile(results, labels, { copies });
+    const text = judge.checksFile(results, labels, { copies, by: { writer: 'judge', made: new Date().toISOString() } });
     require('../src/checks').parse(text);
     fs.writeFileSync(options.checks, text, { flag: 'wx', mode: 0o600 });
     console.log('Open ' + options.checks + ' with Add checks. Keep it private like the usage file.');

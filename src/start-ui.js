@@ -176,7 +176,7 @@
       make('div', { class: 'files' },
         make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
-        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words), 'application/x-ndjson') }, 'Download the checks file'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words, new Date().toISOString()), 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
         make('a', { href: 'app.html', target: '_blank', rel: 'noopener' }, 'Open the workspace in a new tab')),
       make('p', { class: 'note small' }, 'The page is for the person who is responsible. It holds up to five rejected answers, and the full report up to fifty. Keep both private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
