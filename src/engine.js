@@ -122,6 +122,15 @@ const InferEngine = (() => {
       const answer = answers.find(a => a.status !== 'Recommend') ?? answers.reduce((a, b) => a.savings < b.savings ? a : b);
       return { ...answer, tied: answers.length };
     }
+    const answer = assess(row, limits);
+    if (row.dailyTotals && !['Critical failure', 'Below quality target', 'Model ending'].includes(answer.status)
+        && one(row.dailyTotals, limits).status === 'Below quality target') {
+      return { ...answer, status: 'Totals disagree', reason: 'disagree', savings: 0 };
+    }
+    return answer;
+  }
+
+  function assess(row, limits) {
     const all = one(row, limits);
     if (!row.sureView || row.critical || row.unmatched || all.reason === 'ending') return all;
     if (row.judgeProof?.usable && supports(row.judgeProof.low, limits.threshold)) return all;
@@ -301,15 +310,18 @@ const InferEngine = (() => {
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
       const total = quality.get(identity(item)), single = singles?.get(identity(item));
+      const trials = [...(tested.get(place(item))?.values() ?? [])];
       if (single) {
+        // Keep the original counts and price for a fresh decision at each goal.
+        const dailyTotals = total.checked && { ...item, ...total, tested: trials, totalsOnly: true };
         const forBill = view => ({ ...view, cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
-          critical: Math.max(total.critical, view.critical), totalsCritical: total.critical });
+          critical: Math.max(total.critical, view.critical), totalsCritical: total.critical, dailyTotals });
         const priced = forBill(single);
         if (single.views) priced.views = single.views.map(forBill);
         Object.assign(item, priced);
       } else {
         Object.assign(item, total, { totalsOnly: true });
-        item.tested = [...(tested.get(place(item))?.values() ?? [])];
+        item.tested = trials;
       }
       item.unmatched = unmatched.reduce((count, row) => count + (row.task === item.task && row.current === item.current && row.candidate === item.candidate ? row.critical : 0), 0);
       item.ending = notices(item.current, item.candidate, today);

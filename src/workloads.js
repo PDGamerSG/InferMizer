@@ -45,6 +45,7 @@ const InferWorkloads = (() => {
 
   function verdict({ item, proof, falling, ending }) {
     if (ending.candidate?.urgent) return 'Choose another candidate.';
+    if (proof.reason === 'disagree') return 'Totals disagree. Review the usage file.';
     if (proof.reason === 'recent') return 'Wait. Recent failures exceed your goal.';
     if (proof.stage === 'Ready') return 'Ready to move to ' + item.candidate + '.';
     if (proof.stage === 'Promising') return 'Keep checking. The evidence is still thin.';

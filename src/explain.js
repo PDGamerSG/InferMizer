@@ -35,6 +35,9 @@ const InferExplain = (() => {
       changes: 'Review these failures and open the complete usage file.', more: null };
     if (critical) return { tone: 'stop', decision: keep, reason: candidate + ' made ' + plural(critical, 'serious mistake') + ' in ' + plural(checked, 'checked answer') + '.',
       changes: 'Find the cause first. No number of good answers makes up for a serious mistake.', more: null };
+    if (proof.reason === 'disagree') return { tone: 'stop', decision: 'Totals disagree',
+      reason: 'The usage totals show ' + count(item.dailyTotals.passed) + ' of ' + count(item.dailyTotals.checked) + ' passed, below your goal. The single checks show ' + engine.showCount(passed) + ' of ' + count(checked) + '.',
+      changes: 'Check the failed answers and correct any errors in the usage file.', more: null };
     if (proof.reason === 'totals') return { tone: 'wait', decision: 'Totals only', reason: 'These are daily totals. To approve a switch, open the checks file from the judge.',
       changes: 'Choose Add checks and select the JSONL file.', single: true, more: null };
     if (proof.reason === 'judge') return { tone: 'wait', decision: keep, reason: 'The judge is not proven. Both the full set and the trusted checks must support a switch.',
