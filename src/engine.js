@@ -356,9 +356,10 @@ const InferEngine = (() => {
       const trials = [...(tested.get(place(item))?.values() ?? [])];
       if (single) {
         // Keep the original counts and price for a fresh decision at each goal.
-        const dailyTotals = total.checked && { ...item, ...total, tested: trials, totalsOnly: true };
         const last = version.latest(item.candidate), active = (single.views ?? [single]).map(view => view.version);
-        if (dailyTotals && last && !active.includes(last.id) && (!single.version || last.date >= single.newest)) dailyTotals.newer = last.id;
+        // A usage row can name a newer version before anyone checked it.
+        const newer = last && !active.includes(last.id) && (!single.version || last.date >= single.newest) ? last.id : undefined;
+        const dailyTotals = (total.checked || newer) && { ...item, ...total, tested: trials, totalsOnly: true, ...(newer && { newer }) };
         const forBill = view => ({ ...view, ...tried(view, tries.get(place(item))), cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
           critical: Math.max(total.critical, view.critical), totalsCritical: total.critical, dailyTotals });
         const priced = forBill(single);

@@ -152,3 +152,17 @@ test('a warning from the totals ends when a lower goal allows the answers', () =
   assert.equal(again.status, 'Recommend');
   assert.doesNotMatch(explain(again, limits).reason, /totals/);
 });
+
+test('a newer version in the usage file counts even without checked answers', () => {
+  const { explain } = require('../src/explain');
+  const file = judge.checksFile(many(100, () => ({ q: 'N ' + word(++number) })).map(item => ({ ...item, candidate: { ...item.candidate, version: 'v1' } })));
+  const newer = ['2026-12-05', 'small', 0, 0, '1,v2'];
+  for (const [name, earlier] of [['v1 totals', ['2026-12-01', 'small', 100, 100, '1,v1']], ['only cost rows', ['2026-12-01', 'small', 0, 0, '1,v1']]]) {
+    assert.equal(small(page(csv(earlier), file)).status, 'Recommend', name);
+    const found = small(page(csv(earlier, newer), file));
+    assert.equal(found.status, 'Totals disagree', name);
+    assert.match(explain(found, engine.policy).reason, /version v2.*version v1/, name);
+  }
+  assert.equal(small(page(csv(newer), file)).status, 'Totals disagree', 'the newer version alone');
+  assert.equal(small(page(csv(['2026-11-20', 'small', 0, 0, '1,v0']), file)).status, 'Recommend', 'an older version in the usage');
+});

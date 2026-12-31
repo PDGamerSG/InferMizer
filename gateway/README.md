@@ -226,6 +226,8 @@ Known limits:
 
 - **The log grows.** A request that a candidate answers adds about three lines and 570 bytes. A log of 100,000 lines was read in 0.1 seconds at the start. Nothing shortens it yet.
 - **A cut at the end is not noticed.** If the last lines are gone, the log looks like one that ended earlier.
+- **Some checks must be made again.** A paused switch that ends drops the copies it had counted. A judge result with fewer labels, sent again after an approval, ends the evidence, and only new answers restore it.
+- **Logs from before December 31, 2026.** If the lines without numbers were already followed by numbered ones, a cut of that old part goes unnoticed, and a block in it is lost.
 - **No way back to an older version.** An older gateway writes lines without a number, and then this one refuses the log. Keep a copy of the folder before you upgrade.
 - **A power loss was not tested.** The gateway writes each line at once, but does not force it to the disk. The last lines can be lost.
 - **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.

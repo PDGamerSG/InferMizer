@@ -49,6 +49,7 @@ Run `npm test` with Node.js 22 or newer. No dependency installation is required.
 
 **Files**
 - A checks file that was cut or changed by accident is refused. Nothing stops a person who changes it on purpose.
+- Added checks stay in the page only. Opening another usage file or the sample data removes them. The page says so for a file, but not for the sample data.
 - The gateway cannot notice that the end of its log was cut. A power loss was not tested. [More limits of the gateway](gateway/README.md#files).
 - A program with the admin token can send totals to the gateway, and good ones can still approve a switch there.
 - The team storage keeps daily totals only, so it never approves.
