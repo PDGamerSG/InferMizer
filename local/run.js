@@ -200,7 +200,7 @@ async function main(args) {
   }
   settings.watts = fixed ?? power.watts;
   const rows = usageRows(result, settings), { text } = toCSV(rows);
-  const file = checks.file(records(result, settings)), decisions = checks.decide(checks.parse(file));
+  const file = checks.file(records(result, settings), [], { writer: 'scorer', made: new Date().toISOString() }), decisions = checks.decide(checks.parse(file));
 
   console.log('Model: ' + settings.model + ' on ' + runtimes[kind].name + ', loaded in ' + result.loading.toFixed(1) + ' s');
   console.log('Response time: median ' + Math.round(result.p50) + ' ms, 95th percentile ' + Math.round(result.p95) + ' ms'

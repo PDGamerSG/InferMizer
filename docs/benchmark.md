@@ -511,6 +511,21 @@ A model with 100 good checks behind it takes over a task. Then somebody reads a 
 
 **Not covered:** a slow fall over months, answers that are not taken at random, and a reader who gets used to bad answers. To compare, somebody must still ask the larger model the same 25 requests.
 
+### Why the gateway goes back sooner than the page
+
+If new checks are weaker but not bad, step 5 says that the switch may go on with less certainty. The gateway ends the switch when it gets the same checks. We measured a softer rule: keep the share, pause the next step, and go back only on a proven fall. `node evaluation/weaker.js`, 3,000 runs for each line, 25 answers a week.
+
+| Rate before and after | Back within 4 weeks, today | Median week, today | Back within 4 weeks, softer | Median week, softer |
+|---|---|---|---|---|
+| 95%, no change | 54% | 3 | 1% | |
+| 97%, no change | 25% | | 0% | |
+| 98%, no change | 14% | | 0% | |
+| 95% to 88% | 99% | 1 | 67% | 4 |
+| 95% to 85% | 100% | 1 | 91% | 4 |
+| 95% to 70% | 100% | 1 | 100% | 2 |
+
+**We kept today's rule.** The softer one notices a real fall about three weeks later, and a gateway acts without a person looking. The price is high for a model that passes only just: at a steady 95%, about half of such switches go back within a month without a reason. Page and gateway therefore answer differently, and the page says so.
+
 ### What the page says after a yes
 
 The same command, 4,000 runs for each line. A model gets its yes at the first rate. Then somebody reads 25 answers a week for four weeks at the second rate. The numbers are the shares of runs that saw the message at least once.

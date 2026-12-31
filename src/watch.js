@@ -83,9 +83,9 @@ const InferWatch = (() => {
       return { state: 'closer', title: 'Look closer', text: group.bad + ' of the newest ' + group.checked + ' answers were bad. That is more than your goal allows, but it can be chance. Do not move more requests now. Read '
         + Math.max(left, perWeek) + ' new answers in the next days. This warning ends after ' + plural(group.more, 'more good answer') + ' in a row. If a bad answer is expensive, go back to ' + current + ' now.' };
     }
-    const gaps = missed ? missed + ' of the ' + plural(number, 'week') + ' before had fewer than ' + perWeek + ' new questions, so a fall can stay hidden for longer. ' : '';
+    const gaps = missed ? (number === 1 ? 'The week before' : missed + ' of the ' + number + ' weeks before') + ' had fewer than ' + perWeek + ' new questions, so a fall can stay hidden for longer. ' : '';
     const needed = state === 'less' ? engine.fewest(item, limits) : null;
-    const quiet = state === 'less' ? 'Your goal allows ' + Math.round((1 - limits.threshold) * 100) + ' of 100, so the switch may go on. It is less certain than at the start, because there are few answers. ' + (needed ? plural(needed, 'more good answer') + ' in a row would make it as certain again. ' : '') : '';
+    const quiet = state === 'less' ? 'Your goal allows ' + Math.round((1 - limits.threshold) * 100) + ' of 100, so the switch may go on. It is less certain than at the start, because there are few answers. ' + (needed ? plural(needed, 'more good answer') + ' in a row would make it as certain again. ' : '') + 'The gateway is stricter: with the same checks it goes back. ' : '';
     // `parts` are the same words in short paragraphs.
     const say = (state, title, ...parts) => { const list = parts.map(part => part.trim()).filter(Boolean); return { state, title, parts: list, text: list.join(' ') }; };
     if (left <= 0) return say(state === 'less' ? 'less' : 'done', 'Read for this week', seen + (quiet || 'The approval still holds. '), gaps, 'The next ' + perWeek + ' are due after ' + until + '.');

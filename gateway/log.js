@@ -16,19 +16,21 @@ function oneName(items) {
   }
 }
 const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
+const mark = ({ made, reason, serious }) => [made, reason, Boolean(serious)].join('\n'); // Tells one no from another.
 const recent = 500; // Compared answers per workload that can be read again after a kill.
 const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse', 'clear'].includes(entry.action);
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
-    versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
+    statements: new Map(), versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
 }
 
 // The same changes run on receipt and on restart. Keep only the latest state of each workload.
 // A report adds just its own fingerprints. Rewriting every earlier one would make the log grow quadratically.
 function apply(s, entry) {
   const { action, id, item, route } = entry;
-  if (visible(entry)) {
+  // The team storage knows only the visible ones. A statement is shown here and stays here.
+  if (visible(entry) || action === 'statement' || action === 'lift') {
     const { route, item, remember, n, before, ...publicEntry } = entry;
     s.history.push(publicEntry);
     if (s.history.length > 200) s.history.shift();
@@ -60,11 +62,15 @@ function apply(s, entry) {
     s.sequence = Math.max(s.sequence, item.sequence ?? 0);
   }
   if (route) {
+    // A new start takes the place of a switch that a statement had stopped.
+    if (action === 'promote') for (const [key, old] of s.active) if (old.halted && old.task === route.task && old.current === route.current) s.active.delete(key);
     s.active.set(id, { ...route });
     s.sequence = Math.max(s.sequence, route.override ?? 0);
     if (action === 'advance') s.windows.delete(id);
   }
-  if (action === 'roll back') {
+  // A switch that a statement stops keeps its place without traffic. So every rule for a running switch still holds for its
+  // evidence, and only a person can start it again.
+  if (action === 'roll back' && !route?.halted) {
     s.active.delete(id);
     s.checks.delete(id);
     s.windows.delete(id);
@@ -87,6 +93,17 @@ function apply(s, entry) {
       for (const [key, row] of s.costs) if (row.current === entry.name || row.candidate === entry.name) s.costs.delete(key);
     }
     s.versions.set(entry.name, entry);
+  }
+  // One statement for each kind of writer. The gateway decided before writing whether it counts. `heard` holds the serious
+  // ones that block, and `cleared` those that a person lifted.
+  if (action === 'statement' || action === 'lift' || action === 'critical' && entry.statement) {
+    const key = workload(entry), all = s.statements.get(key) ?? new Map(), writer = entry.writer ?? entry.statement.writer;
+    const old = all.get(writer) ?? { task: entry.task, current: entry.current, candidate: entry.candidate, writer, says: 'none', made: '', cleared: [], heard: [] };
+    if (action === 'critical') all.set(writer, { ...old, heard: [...old.heard, mark({ ...entry.statement, serious: true })] });
+    else if (action === 'lift') all.set(writer, { ...old, ...(old.says === 'no' && entry.marks.includes(mark(old)) && { says: 'lifted' }), heard: old.heard.filter(one => !entry.marks.includes(one)), cleared: [...old.cleared, ...entry.marks] });
+    else { const { says, reason, serious, made, sequence } = entry; all.set(writer, { ...old, says, reason, serious, made, sequence }); }
+    s.statements.set(key, all);
+    s.sequence = Math.max(s.sequence, entry.sequence ?? 0);
   }
   if (action === 'budget') s.budget = entry.value;
   if (action === 'cost') {
@@ -124,6 +141,20 @@ function imported(s, saved = {}) {
   });
 }
 
+// The same check before a line is written and when it is read. So nothing can be written that stops the next start.
+const quiet = ['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy', 'version', 'budget', 'cost', 'check', 'result', 'request', 'resume', 'statement', 'lift'];
+const text = value => typeof value === 'string' && Boolean(value);
+function check(entry) {
+  const { action } = entry;
+  if (entry.format !== undefined && entry.format !== 1) throw new Error('Unknown format of a log entry');
+  if (!visible(entry) && !quiet.includes(action)) throw new Error('Unknown log entry: ' + action);
+  if ((visible(entry) || ['critical', 'statement', 'lift'].includes(action)) && ![entry.task, entry.current, entry.candidate].every(text)) throw new Error('A log entry misses its place');
+  if (entry.format && ['critical', 'clear', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy'].includes(action) && !entry.item) throw new Error('A log entry misses its evidence');
+  if (['statement', 'lift'].includes(action) && !text(entry.writer)) throw new Error('A statement misses its writer');
+  if (action === 'lift' && !Array.isArray(entry.marks)) throw new Error('A lifted statement misses its marks');
+  if (action === 'statement' && !(['yes', 'no'].includes(entry.says) && text(entry.made) && (entry.says === 'yes' || text(entry.reason)))) throw new Error('A statement is not complete');
+}
+
 // Read one block at a time. Only an unfinished last line can be lost in a crash.
 function readLog(file) {
   const s = state();
@@ -141,11 +172,7 @@ function readLog(file) {
       s.sealed = true;
     }
     if (entry.n) s.lines = entry.n; else s.unnumbered++;
-    if (entry.format !== undefined && entry.format !== 1) throw new Error();
-    if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',
-      'version', 'budget', 'cost', 'check', 'result', 'request', 'resume'].includes(entry.action)) throw new Error();
-    if ((visible(entry) || entry.action === 'critical') && ![entry.task, entry.current, entry.candidate].every(value => typeof value === 'string' && value)) throw new Error();
-    if (entry.format && ['critical', 'clear', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy'].includes(entry.action) && !entry.item) throw new Error();
+    check(entry);
     apply(s, entry);
   }
   try {
@@ -181,4 +208,4 @@ function readLog(file) {
   return s;
 }
 
-module.exports = { state, workload, visible, apply, imported, readLog, fold, oneName };
+module.exports = { mark, check, state, workload, visible, apply, imported, readLog, fold, oneName };
