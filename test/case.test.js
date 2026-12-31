@@ -26,6 +26,9 @@ test('every mistake is a ticket of the test file, with its right answer', () => 
 test('the page states the same numbers and both critical mistakes', () => {
   const html = text('index.html'), cheaper = Math.round((1 - real.candidateCost / real.cost) * 100);
   assert.ok(html.includes(cheaper + '% cheaper, and rejected'));
+  const hero = html.slice(html.indexOf('hero-result'), html.indexOf('hero-note'));
+  assert.ok(hero.includes(real.run.tickets + ' support tickets for ' + cheaper + '% less') && hero.includes(real.run.passed + ' of ' + real.run.tickets + ' right'));
+  assert.equal(real.mistakes.filter(item => item.critical).length, 2, 'the first screen says two');
   assert.ok(html.includes(real.run.passed + ' of ' + real.run.tickets));
   for (const { ticket, right, given } of real.mistakes.filter(item => item.critical)) {
     assert.ok(html.includes(ticket));
