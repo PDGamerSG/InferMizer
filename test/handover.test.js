@@ -24,13 +24,14 @@ const many = (n, more) => Array.from({ length: n }, () => check(more));
 const secrets = { client: 'c'.repeat(32), admin: 'a'.repeat(32) };
 
 async function gateway(t, more = {}) {
+  let time = Date.parse(day(20));
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'hand-')), file = path.join(folder, 'checks.jsonl'), model = (name, input) => ({ provider: 'p', model: name, price: { input, output: input } });
   const g = createGateway(configure({ port: 0, dataDir: path.join(folder, 'data'), providers: { p: { url: 'http://127.0.0.1:9/v1' } }, models: { Large: model('l', 3), Small: model('s', 0.1), Tiny: model('t', 0.05) },
-    shadow: { sample: 0, candidates: { Large: ['Small', 'Tiny'] } }, ...more }, {}), secrets, { now: () => Date.parse(day(20)) });
+    shadow: { sample: 0, candidates: { Large: ['Small', 'Tiny'] } }, ...more }, {}), secrets, { now: () => time });
   const port = String(await g.listen());
   t.after(async () => { await g.close(); fs.rmSync(folder, { recursive: true, force: true }); });
   const call = async (url, body) => (await fetch('http://127.0.0.1:' + port + url, { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + secrets.admin, 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) })).json();
-  return { call, status: async (task = 'Refund') => (await call('/api/status')).decisions.find(item => item.task === task),
+  return { call, later: days => { time += days * 86400000; }, status: async (task = 'Refund') => (await call('/api/status')).decisions.find(item => item.task === task),
     async send(text, ...args) {
       const said = [];
       fs.writeFileSync(file, text);
@@ -136,4 +137,26 @@ test('for any file, the gateway says yes only if the page and the checks both do
     else { assert.equal(at, 'Recommend', 'run ' + run); seen.yes++; }
   }
   assert.ok(seen.yes > 8 && seen.no > 20, JSON.stringify(seen));
+});
+
+test('after a proven failure only the newer part goes out, and earlier candidates still count', async t => {
+  const g = await gateway(t), early = [...many(60, { date: day(1) }), ...many(40, { date: day(1), outcome: 'fail' })];
+  await g.send(checks.file(early));
+  assert.match((await g.status()).status, /Below quality target|More samples needed/);
+  assert.equal((await g.status()).after, day(20));
+  // The gateway's day is the 20th, so newer checks have a later one.
+  g.later(1);
+  const fresh = many(200, { date: day(21) }), said = await g.send(checks.file([...early, ...fresh]));
+  assert.match(said.text, /only checks from after .* count/);
+  assert.match(said.text, /200 of 200 good\. Recommend/);
+  assert.equal((await g.status()).after, day(20), 'old bad answers do not renew the reset');
+  // Forty earlier candidates make every new yes harder, also when their checks are older.
+  const tested = { type: 'candidates', v: 1, task: 'Refund', current: 'Large', tested: Array.from({ length: 40 }, (_, i) => ({ candidate: 'Old ' + i, since: day(0) })) };
+  const { evidence } = require('../judge/run'), whole = evidence(checks.decide([tested, ...early, ...fresh]))[0].compared;
+  assert.ok(whole > 10);
+  const h = await gateway(t);
+  await h.send(checks.file([tested, ...early]));
+  h.later(1);
+  await h.send(checks.file([tested, ...early, ...many(60, { date: day(21) })]));
+  assert.notEqual((await h.status()).status, 'Recommend');
 });

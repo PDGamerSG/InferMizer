@@ -597,3 +597,19 @@ test('old good checks with one new one approve nothing after an automatic rollba
   assert.throws(() => back().gate.supply(report(101, 101, { ...mixed, oldest: '2026-12-03' })), /oldest/);
   assert.throws(() => back().gate.supply(report(101, 101, { ...mixed, oldest: 'yesterday' })), /oldest/);
 });
+
+test('an older log with a proven failure asks for newer checks too', () => {
+  const m = machine();
+  m.gate.supply(report(100, 20, { newest: '2026-12-01', digest: 'a1'.repeat(32) }));
+  for (const entry of m.log) if (entry.item) delete entry.item.ended;
+  m.restart();
+  m.apply('day');
+  for (const more of [{ newest: '2026-12-02', digest: 'b2'.repeat(32) }, { newest: '2026-12-02', oldest: '2026-12-01', digest: 'c3'.repeat(32) }, {}]) assert.match(m.gate.supply(report(301, 301, more)).status, /predate/, JSON.stringify(more));
+  assert.equal(m.gate.supply(report(301, 301, { newest: '2026-12-02', oldest: '2026-12-02', digest: 'd4'.repeat(32) })).status, 'Recommend');
+});
+test('the status names the day after which checks count, so that a sender need not send old ones', () => {
+  const m = machine();
+  assert.equal(m.gate.supply(report(100, 20, { newest: '2026-12-01', digest: 'a1'.repeat(32) })).status, 'Below quality target');
+  m.apply('day');
+  assert.equal(m.gate.decisions()[0].after, '2026-12-01');
+});

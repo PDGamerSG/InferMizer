@@ -26,13 +26,15 @@ function fromChecks(text, { task, current, candidate }, after) {
   const checks = require('../src/checks'), { fold } = require('../src/engine'), { evidence } = require('../judge/run');
   const all = checks.parse(text), records = after ? all.filter(r => r.type !== 'check' || r.critical || r.date > after) : all, id = item => JSON.stringify([item.task, item.current, item.candidate]);
   const said = new Map(checks.decisions(all).map(item => [id(item), item])), wanted = item => task === undefined || fold(item.task) === fold(task), decided = checks.decide(records).filter(wanted);
+  const alone = new Map(after ? checks.decide(all).map(item => [id(item), item.status]) : []);
   if (!decided.length && !after) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
   if ((current ?? candidate) !== undefined && decided.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
   const items = evidence(decided).map((item, i) => {
     const own = said.get(id(item)), row = decided[i], name = { ...item, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) };
     // Unread answers are neither good nor bad. Sent as bad ones they would end a good switch.
     if (own && row.pending && !item.critical && row.status === 'More samples needed' && own.status !== 'Critical failure') return { item: name, wait: row.pending };
-    const no = !own ? 'The checks file names no decision' : ['Recommend', 'Cost unknown'].includes(own.status) ? '' : own.status + (own.reason ? '. ' + own.reason : '');
+    // For the newer part, the checks decide again. What the checks cannot show stays.
+    const no = !own ? 'The checks file names no decision' : ['Recommend', 'Cost unknown'].includes(own.status) || after && !own.veto && own.status === alone.get(id(item)) ? '' : own.status + (own.reason ? '. ' + own.reason : '');
     if (no) name.hold = no.slice(0, 200).trim();
     // A serious mistake that only the usage file shows blocks here too.
     if (own?.status === 'Critical failure' && !name.critical) Object.assign(name, { critical: 1, passed: Math.min(name.passed, name.checked - 1) });
@@ -42,16 +44,26 @@ function fromChecks(text, { task, current, candidate }, after) {
   return items.sort((a, b) => Number(Boolean(b.item.critical)) - Number(Boolean(a.item.critical)) || Number(Boolean(b.no)) - Number(Boolean(a.no)));
 }
 async function sendChecks(text, fields, port, env, print) {
-  const errors = [], queue = fromChecks(text, fields).map(one => ({ ...one }));
-  for (const { item, no, old, wait, again } of queue) {
-    const name = item.task + ', ' + item.current + ' to ' + item.candidate + ': ';
+  const { fold } = require('../src/engine'), same = (a, b) => ['task', 'current', 'candidate'].every(name => fold(a[name]) === fold(b[name]));
+  const errors = [], queue = fromChecks(text, fields).map(one => ({ ...one })), { decisions = [] } = await send(port, 'status', env);
+  // Candidates that were tested before still count, also when their checks are older.
+  const renew = ({ item }, name, day) => {
+    const fresh = fromChecks(text, { ...fields, task: item.task }, day).find(one => same(one.item, item)), compared = Math.max(item.compared ?? 1, fresh?.item.compared ?? 1);
+    print(name + 'only checks from after ' + day + ' count, because the gateway ended the earlier ones.' + (fresh ? '' : ' There are none yet.'));
+    return fresh && { ...fresh, item: { ...fresh.item, ...(compared > 1 && { compared }) }, again: true };
+  };
+  for (let one of queue) {
+    const name = one.item.task + ', ' + one.item.current + ' to ' + one.item.candidate + ': ', day = decisions.find(other => same(other, one.item))?.after;
+    // Old bad answers led to the reset. Sent again they would only renew it.
+    if (!one.again && day && !(one.item.oldest > day)) one = renew(one, name, day);
+    if (!one) continue;
+    const { item, no, old, wait, again } = one;
     if (wait) { print(name + wait + (wait === 1 ? ' answer has' : ' answers have') + ' no result yet. Nothing was sent. Read them first.'); continue; }
     try {
       const { status, hold, saved, after } = await send(port, 'evidence', env, item);
       if (after && !again) {
-        const [fresh] = fromChecks(text, { ...fields, task: item.task }, after).filter(one => one.item.candidate === item.candidate && one.item.current === item.current);
-        print(name + 'only checks from after ' + after + ' count, because the switch was taken back.' + (fresh ? '' : ' There are none yet.'));
-        if (fresh) queue.push({ ...fresh, again: true });
+        const fresh = renew(one, name, after);
+        if (fresh) queue.push(fresh);
         continue;
       }
       if (saved === false) errors.push(name + 'the gateway could not save the result. Free its disk and send it again');

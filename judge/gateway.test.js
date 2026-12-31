@@ -120,6 +120,7 @@ test('after an automatic way back the judge sends only newer answers', async t =
   const route = { task:'Replies', current:'large', candidate:'small' };
   add(60, '2026-12-01');
   assert.match(await cli(), /Gateway, Replies: Recommend/);
+  const seen = async () => (await (await fetch(base + '/api/status', { headers:{ authorization:'Bearer ' + secrets.admin } })).json()).decisions[0];
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 200);
   for (let i = 0; i < 30; i++) await (await call('/v1/chat/completions', secrets.client, { model:'large', messages:[{ role:'user', content:'x' }] }, { 'x-infermizer-employee':'E', 'x-infermizer-team':'S', 'x-infermizer-task':'Replies' })).text();
   const log = await (await fetch(base + '/api/rollouts', { headers:{ authorization:'Bearer ' + secrets.admin } })).json();

@@ -91,7 +91,7 @@ test('a yes on the page becomes a switch without typing a name or a number again
 
 test('other model names in the gateway are named once, and a file with a serious mistake stops the switch', async t => {
   const { main: ctl } = require('../gateway/ctl'), http = require('node:http'), got = [], folder = fs.mkdtempSync(path.join(os.tmpdir(), 'names-'));
-  const server = http.createServer(async (request, response) => { let text = ''; for await (const part of request) text += part; got.push(JSON.parse(text)); response.end(JSON.stringify({ status: JSON.parse(text).critical ? 'Critical failure' : 'Recommend' })); });
+  const server = http.createServer(async (request, response) => { let text = ''; for await (const part of request) text += part; if (request.method === 'GET') return response.end('{}'); got.push(JSON.parse(text)); response.end(JSON.stringify({ status: JSON.parse(text).critical ? 'Critical failure' : 'Recommend' })); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.close(); fs.rmSync(folder, { recursive: true }); });
   const port = String(server.address().port), said = [], run = (...args) => ctl(['evidence', '--port', port, ...args], { env, print: text => said.push(text) });
