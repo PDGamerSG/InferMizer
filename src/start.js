@@ -50,7 +50,10 @@ const InferStart = (() => {
       .sort((a, b) => (b.cost - b.candidateCost) - (a.cost - a.candidateCost) || (a.task < b.task ? -1 : 1));
   }
 
-  /** One task that somebody types, as the text of a usage file. The money is for all requests together. */
+  /**
+   * One task that somebody types, as the text of a usage file. The numbers are for one month, so they are spread
+   * evenly over the 30 days that end at `date`.
+   */
   function typed({ task, current, candidate, requests, cost, candidateCost }, date) {
     const cell = value => '"' + String(value).trim().replaceAll('"', '""') + '"';
     const number = (value, name, field) => {
@@ -63,8 +66,10 @@ const InferStart = (() => {
       if (/^[=+@-]/.test(String(value).trim())) throw Object.assign(Error('Start ' + name + ' with a letter or a number'), { field });
     }
     if (String(current).trim() === String(candidate).trim()) throw Object.assign(Error('Enter two different models'), { field: 'candidate' });
-    const line = [date, 'Team', 'Team', cell(task), cell(current), cell(candidate), number(requests, 'the requests'), number(cost, 'the cost today', 'cost'), number(candidateCost, 'the cost with the smaller model', 'candidateCost'), 0, 0, 0];
-    return usage.header + '\n' + line.join(',');
+    const total = Number(number(requests, 'the requests')), money = [[cost, 'the cost today', 'cost'], [candidateCost, 'the cost with the smaller model', 'candidateCost']].map(values => Math.round(Number(number(...values)) * 1e6));
+    const days = Math.min(30, total), share = (amount, i) => Math.floor(amount * (i + 1) / days) - Math.floor(amount * i / days), usd = micros => Math.floor(micros / 1e6) + '.' + String(micros % 1e6).padStart(6, '0');
+    return usage.header + Array.from({ length: days }, (_, i) => '\n' + [new Date(Date.parse(date) - (days - 1 - i) * 86400000).toISOString().slice(0, 10), 'All people', 'One team',
+      cell(task), cell(current), cell(candidate), share(total, i), ...money.map(amount => usd(share(amount, i))), 0, 0, 0].join(',')).join('');
   }
 
   const people = item => item.people.length > 4 ? item.people.slice(0, 4).join(', ') + ' and ' + (item.people.length - 4) + ' more' : item.people.join(', ');
@@ -101,28 +106,32 @@ const InferStart = (() => {
     });
   }
 
-  /** Pairs of a newer file. An answer that was open before keeps the date on which it was first added. */
-  function renew(old, next) {
-    const known = new Map(old.map(pair => [pair.id, pair]));
-    return next.map(pair => known.get(pair.id) ?? pair);
+  /**
+   * Pairs of a newer table. What a person read stays, also when the new table no longer has it. Otherwise somebody
+   * could replace the bad answers and turn a no into a yes. New answers come after the old ones in the reading order.
+   */
+  function renew(old, labels, next) {
+    const known = new Map(old.map(pair => [pair.id, pair])), here = new Set(next.map(pair => pair.id)), read = new Set(judge.matchingLabels(old, labels).map(label => label.id));
+    const kept = old.filter(pair => !here.has(pair.id) && (read.has(pair.id) || settled(pair))), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
+    return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
   }
 
   // One file holds the whole state, so that a person can go on another day.
-  const save = ({ csv, item, pairs, labels }) => JSON.stringify({ type: 'infermizer-first-decision', v: 1, csv, task: item.task, current: item.current, candidate: item.candidate, pairs, labels });
+  const save = ({ csv, item, pairs, labels, earlier = [] }) => JSON.stringify({ type: 'infermizer-first-decision', v: 1, csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels });
   function open(text) {
     let state;
     try { state = JSON.parse(text); } catch { /* The next line explains it. */ }
-    if (state?.type !== 'infermizer-first-decision' || state.v !== 1 || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels)) throw Error('This is not a file that this page saved');
+    if (state?.type !== 'infermizer-first-decision' || state.v !== 1 || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
     const rows = usage.parse(state.csv), item = tasks(rows).find(found => same(state, found));
     if (!item) throw Error('The saved task is not in its usage data');
     const lines = list => list.map(value => JSON.stringify(value)).join('\n');
     const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(({ judge: _, review, ...pair }) => pair) : [];
     if (!pairs.every(pair => same(pair, item))) throw Error('The saved answers belong to another task');
-    return { csv: state.csv, rows, item, pairs, labels: judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels))) };
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels: judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels))) };
   }
 
-  // A fixed but arbitrary order. The answers read so far are then a fair sample of the file.
-  const order = pairs => [...pairs].sort((a, b) => judge.answerHash(a) < judge.answerHash(b) ? -1 : judge.answerHash(a) > judge.answerHash(b) ? 1 : a.id < b.id ? -1 : 1);
+  // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
+  const order = pairs => [...pairs].sort((a, b) => (a.batch ?? 1) - (b.batch ?? 1) || (judge.answerHash(a) < judge.answerHash(b) ? -1 : judge.answerHash(a) > judge.answerHash(b) ? 1 : a.id < b.id ? -1 : 1));
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
   // An equal answer passes and a failed call fails without a reader.
   const settled = pair => compare.decide(pair).outcome !== 'unscored';
@@ -139,8 +148,10 @@ const InferStart = (() => {
    * The decision for the task over all people. It uses the rule of the judge page and the gateway. What the
    * usage file already knows still counts: compared candidates, critical failures, falls and newer versions.
    */
-  function decide(rows, item, pairs, labels, limits = engine.policy) {
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = []) {
     const { taken, next, ...counts } = progress(pairs, labels);
+    // Another candidate for the same task had a chance before, so this one needs stronger evidence.
+    if (taken.length && earlier.length) taken[0] = { ...taken[0], tested: [...earlier, { candidate: item.candidate, version: taken[0].candidate.version || undefined, since: taken.reduce((first, pair) => pair.date < first ? pair.date : first, taken[0].date) }] };
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const file = taken.length ? judge.checksFile(taken, labels) : undefined;
@@ -157,6 +168,33 @@ const InferStart = (() => {
     return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? engine.fewest(result, limits) : null };
   }
 
-  return { template, table, tasks, typed, answers, renew, save, open, order, swapped, progress, decide, limit };
+  const words = answer => [answer.text, ...(answer.tools || []).map(call => 'Tool call: ' + call.name + ' ' + (typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments)))]
+    .filter(Boolean).join('\n') || '(empty answer)';
+  const request = pair => (pair.messages || []).map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content)).join('\n\n') || '(not stored)';
+
+  /** The answers of the smaller model that a person rejected, serious mistakes first. */
+  function rejected(pairs, labels) {
+    const known = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label]));
+    return order(pairs).filter(pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current'))
+      .map(pair => ({ serious: known.get(pair.id).critical === true, request: request(pair), current: words(pair.current), candidate: words(pair.candidate) }))
+      .sort((a, b) => b.serious - a.serious);
+  }
+
+  /** One page for the person who is responsible for the task. `text` is the decision in words from src/explain.js. */
+  function report({ item, read, settled }, text, { pairs, labels, earlier = [], kept = 0 }, usd) {
+    const bad = rejected(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
+    const quote = value => value.split('\n').map(line => '> ' + safe(line)).join('\n'), dates = pairs.map(pair => pair.date).sort();
+    return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
+      '- What would change it: ' + safe(text.changes), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
+      '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal or one was broken: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
+      ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They still count, because a person had read them.'] : []),
+      ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate)).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
+      'The person did not see which model wrote which answer. “Good enough” means at least as good as the answer of ' + safe(item.current) + '. InferMizer is a prototype. A person must decide.', '',
+      '## Rejected answers of ' + safe(item.candidate) + ' (' + bad.length + ')', '', ...(bad.length ? [] : ['None.', '']),
+      ...bad.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + (one.serious ? 'Serious mistake' : 'Worse than today'), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']),
+      ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
+  }
+
+  return { words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

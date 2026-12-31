@@ -3,12 +3,10 @@
   const { make, usd, plural } = InferUI;
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
-  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], example: false });
-  let state = empty(), shown;
+  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false });
+  let state = empty(), works = new Map(), shown;
 
-  const text = answer => [answer.text, ...(answer.tools || []).map(call => 'Tool call: ' + call.name + ' ' + (typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments)))]
-    .filter(Boolean).join('\n') || '(empty answer)';
-  const request = pair => (pair.messages || []).map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content)).join('\n\n') || '(not stored)';
+  const { words: text, request } = InferStart;
 
   function problem(id, message = '') {
     $(id).textContent = message;
@@ -21,15 +19,31 @@
   }
   const reading = file => { if (file.size > InferStart.limit) throw Error('The file is larger than 16 MB'); return file.text(); };
 
-  // Another cost or task makes old answers meaningless. The same task keeps them.
+  // Each task and model pair keeps its own answers. A candidate that somebody read before counts as a try.
+  const place = item => JSON.stringify([item.task, item.current, item.candidate]);
+  const start = pairs => pairs.reduce((first, pair) => pair.date < first ? pair.date : first, pairs[0].date);
   function choose(item) {
-    const keep = state.item && ['task', 'current', 'candidate'].every(field => item[field] === state.item[field]);
-    Object.assign(state, { item, ...(!keep && { pairs: [], labels: [], example: false }) });
+    const old = state.item, change = old && place(old) !== place(item);
+    if (change && !state.example) works.set(place(old), { pairs: state.pairs, labels: state.labels, kept: state.kept });
+    if (change) {
+      const related = old.task === item.task && old.current === item.current && !state.example, tries = related ? [...state.earlier] : [];
+      if (related && state.labels.length && !tries.some(one => one.candidate === old.candidate)) tries.push({ candidate: old.candidate, since: start(state.pairs) });
+      Object.assign(state, { pairs: [], labels: [], kept: 0, example: false, ...works.get(place(item)), earlier: tries.filter(one => one.candidate !== item.candidate) });
+    }
+    state.item = item;
   }
   function costs(csv) {
     const rows = InferUsage.parse(csv), [first] = InferStart.tasks(rows);
     Object.assign(state, { csv, rows });
     choose(first);
+  }
+
+  // Saved numbers and the example show in the form too, so that somebody can correct them.
+  function fill() {
+    const { item } = state;
+    if (InferStart.tasks(state.rows).length > 1) return;
+    for (const field of ['task', 'current', 'candidate', 'requests']) $(field).value = String(item[field]);
+    for (const field of ['cost', 'candidateCost']) $(field).value = String(item[field] / 1e6);
   }
 
   function showCosts() {
@@ -56,11 +70,13 @@
     shown = result?.next;
     $('read').hidden = !shown;
     $('readFiles').hidden = !pairs.length;
+    $('kept').hidden = !state.kept;
+    $('kept').textContent = plural(state.kept, 'answer') + ' that you read before ' + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
     $('undo').disabled = !labels.length;
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
     $('bar').hidden = !pairs.length;
-    $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? ', ' + result.settled + ' settled without you' : '') : '';
+    $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? '. ' + result.settled + ' needed no reading, because both answers are equal or one is broken' : '') : '';
     $('bar').max = Math.max(1, result ? result.read + result.left : 1);
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
@@ -76,8 +92,8 @@
   }
 
   // What to do with each result. One main action, then the files for later.
-  function showNext({ item, file, shortest, left }, words) {
-    const steps = [], link = (href, name) => make('a', { href }, name);
+  function showNext({ item, file, shortest, left, read, settled }, words) {
+    const bad = InferStart.rejected(state.pairs, state.labels), steps = [], link = (href, name) => make('a', { href }, name);
     if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
@@ -87,14 +103,18 @@
       ...(shortest ? [make('li', {}, 'If the next ' + (shortest === 1 ? 'answer is' : shortest + ' answers are all') + ' good, that is enough. Each bad one adds more.')] : []));
     else steps.push(
       make('li', {}, 'Stay with ' + item.current + ' for this task.'),
-      make('li', {}, 'Look at the answers you rejected. A clearer instruction or another model may solve it. New answers need a new table.'));
+      make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),
+      make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The old result stays in the report.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
+      ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
+        make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('checks.jsonl', file, 'application/x-ndjson') }, 'Download the checks file'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the report'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', file, 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
         link('app.html', 'Open the workspace')),
-      make('p', { class: 'note small' }, 'In the workspace, open the usage CSV and then choose Add checks. There you see all tasks together. '
+      make('p', { class: 'note small' }, 'The report holds the rejected answers in full, so keep it private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
         + (item.employee.includes(', ') ? 'It decides for each person, so each needs enough checks. This page decides for the whole task.' : 'Several people can add their checks files to the same usage.')));
   }
 
@@ -114,7 +134,7 @@
 
   function render() {
     showCosts();
-    const result = state.pairs.length ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits) : undefined;
+    const result = state.pairs.length ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier) : undefined;
     showReading(result);
     showDecision(result);
   }
@@ -145,10 +165,10 @@
     if (file) await attempt(where, async () => work(await reading(file)));
   });
   picked('usage', 'costProblem', costs);
-  picked('saved', 'costProblem', content => { state = { ...empty(), ...InferStart.open(content) }; $('exampleNote').textContent = ''; });
+  picked('saved', 'costProblem', content => { state = { ...empty(), ...InferStart.open(content) }; works = new Map(); fill(); $('exampleNote').textContent = ''; });
   picked('answers', 'readProblem', content => {
-    const pairs = InferStart.renew(state.example ? [] : state.pairs, InferStart.answers(content, state.item, local()));
-    Object.assign(state, { pairs, labels: InferJudge.matchingLabels(pairs, state.labels), example: false });
+    const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()));
+    Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false });
   });
   $('tasks').addEventListener('change', event => { choose(InferStart.tasks(state.rows)[event.target.value]); problem('readProblem'); render(); });
 
@@ -167,12 +187,14 @@
   // Invented answers. Thirty are read already, so that a visitor soon sees how a decision changes.
   $('example').addEventListener('click', async () => {
     await attempt('costProblem', () => {
+      if (state.item && !state.example) works.set(place(state.item), { pairs: state.pairs, labels: state.labels, kept: state.kept });
       state = empty();
       costs(InferStart.typed({ task: 'Short team texts', current: 'Large', candidate: 'Small', requests: 2000, cost: 18, candidateCost: 1.8 }, local()));
       const sample = InferJudgeSample.pairs(), bad = new Set(sample.filter(pair => !InferJudge.passes(pair.review)).map(pair => pair.id));
       state.pairs = sample.map(({ judge, review, ...pair }) => ({ ...pair, date: local(), task: state.item.task, employee: 'Team', team: 'Team' }));
       state.labels = InferStart.order(state.pairs).slice(0, 30).map(pair => ({ id: pair.id, hash: InferJudge.answerHash(pair), choice: bad.has(pair.id) ? 'current' : 'same', critical: false }));
       state.example = true;
+      fill();
     });
     problem('readProblem');
     $('exampleNote').textContent = 'You see invented requests and prices. 30 answers are already read. Go on in step 3.';

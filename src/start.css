@@ -32,3 +32,5 @@ progress { width: 8rem; }
   .choices .button { flex: 1 1 100%; }
 }
 .prototype { padding: .7rem 1rem; border: 1px solid var(--line); border-radius: .6rem; }
+#next details { display: grid; gap: .5rem; }
+#next details h3 { margin-top: 1rem; }

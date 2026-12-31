@@ -17,7 +17,7 @@ const read = (pairs, n, bad = () => false) => start.order(pairs).slice(0, n).map
 
 test('a typed task and a spreadsheet are enough for a decision', () => {
   const rows = typed(), [item] = start.tasks(rows), pairs = start.answers(sheet(80), item, today);
-  assert.deepEqual([item.cost, item.candidateCost, item.requests, item.people], [40e6, 5e6, 2000, ['Team']]);
+  assert.deepEqual([item.cost, item.candidateCost, item.requests, item.people], [40e6, 5e6, 2000, ['All people']]);
   assert.equal(pairs[0].candidate.text, 'Done:\n' + word(0));
   const nothing = start.decide(rows, item, pairs, []);
   assert.deepEqual([nothing.item.checked, nothing.read, nothing.left, nothing.item.status, nothing.file], [0, 0, 80, 'More samples needed', undefined]);
@@ -105,9 +105,41 @@ test('saved work opens on another day with the same result, and more answers joi
   const csv = start.typed(fields, today), rows = usage.parse(csv), [item] = start.tasks(rows), pairs = start.answers(sheet(50), item, today), labels = read(pairs, 40);
   const back = start.open(start.save({ csv, item, pairs, labels }));
   assert.deepEqual(start.decide(back.rows, back.item, back.pairs, back.labels).item, start.decide(rows, item, pairs, labels).item);
-  const more = start.renew(back.pairs, start.answers(sheet(70), item, '2026-12-28'));
+  const more = start.renew(back.pairs, back.labels, start.answers(sheet(70), item, '2026-12-28')).pairs;
   assert.deepEqual([more.length, more.filter(pair => pair.date === today).length], [70, 50]);
   assert.equal(judge.matchingLabels(more, back.labels).length, 40, 'every label still fits');
   assert.throws(() => start.open('{"a":1}'), /not a file that this page saved/);
   assert.throws(() => start.open('hello'), /not a file that this page saved/);
+});
+
+test('replacing bad answers in the table cannot turn a no into a yes', () => {
+  const rows = typed(), [item] = start.tasks(rows), pairs = start.answers(sheet(60), item, today), labels = read(pairs, 60);
+  for (const i of [3, 20, 41]) Object.assign(labels[i], { choice: 'current', critical: true });
+  assert.equal(start.decide(rows, item, pairs, labels).item.status, 'Critical failure');
+  const bad = new Set(labels.filter(one => one.critical).map(one => one.id)), text = change => 'request,current_answer,smaller_answer\n' + pairs.map(pair => [pair.messages[0].content, pair.current.text, bad.has(pair.id) ? change(pair) : pair.candidate.text].map(cell => '"' + cell.replaceAll('"', '""') + '"').join(',')).join('\n');
+  for (const change of [pair => pair.current.text, pair => pair.current.text + ' Thank you.']) {
+    const next = start.renew(pairs, labels, start.answers(text(change), item, today)), all = labels.concat(next.pairs.filter(pair => !labels.some(one => one.id === pair.id)).map(pair => label(pair)));
+    assert.deepEqual([next.kept, next.pairs.length], [3, 63]);
+    assert.equal(start.decide(rows, item, next.pairs, all).item.status, 'Critical failure');
+  }
+});
+
+test('more answers never make the count of read answers jump', () => {
+  const rows = typed(), [item] = start.tasks(rows), pairs = start.answers(sheet(50), item, today), labels = read(pairs, 50);
+  const { pairs: more } = start.renew(pairs, labels, start.answers(sheet(80), item, today));
+  assert.deepEqual([start.progress(more, labels).read, start.progress(more, labels).left], [50, 30]);
+});
+
+test('a second candidate for the same task needs more good answers than the first', () => {
+  const rows = typed(), [item] = start.tasks(rows), pairs = start.answers(sheet(80), item, today), labels = read(pairs, 45);
+  const first = start.decide(rows, item, pairs, labels), later = start.decide(rows, item, pairs, labels, undefined, [{ candidate: 'Small, old instruction', since: '2026-12-01' }]);
+  assert.deepEqual([first.item.status, later.item.status], ['Recommend', 'More samples needed']);
+  assert.ok(later.shortest > 10, later.shortest);
+});
+
+test('a typed month covers thirty days and keeps its totals', () => {
+  const rows = typed(), [item] = start.tasks(rows);
+  assert.deepEqual([rows.length, rows[0].date, rows.at(-1).date], [30, '2026-11-21', today]);
+  assert.deepEqual([item.requests, item.cost, item.candidateCost], [2000, 40e6, 5e6]);
+  assert.equal(usage.parse(start.typed({ ...fields, requests: 7 }, today)).length, 7);
 });

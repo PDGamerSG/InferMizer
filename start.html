@@ -49,6 +49,7 @@
           <div class="field third"><label for="requests">Requests in a month</label><input id="requests" name="requests" inputmode="numeric" autocomplete="off"></div>
           <div class="field third"><label for="cost">Their cost today (USD)</label><input id="cost" name="cost" inputmode="decimal" autocomplete="off"></div>
           <div class="field third"><label for="candidateCost">Cost with the smaller model (USD)</label><input id="candidateCost" name="candidateCost" inputmode="decimal" autocomplete="off"></div>
+          <p class="hint wide">You do not know the last number? Estimate it from the price list. The saving is then an estimate too.</p>
           <div class="wide files"><button class="button" type="submit">Use these numbers</button>
             <label class="button plain">Or open a usage CSV<input type="file" id="usage" accept=".csv,text/csv"></label></div>
         </form>
@@ -94,6 +95,7 @@
           <p class="note small">You do not see which model wrote which answer. “Better” means that you would send one and correct the other. A serious mistake could cause harm if someone used the answer, such as a wrong amount or a wrong person.</p>
         </div>
         <p id="finished" hidden></p>
+        <p class="note" id="kept" role="status" hidden></p>
         <div class="files" id="readFiles" hidden><button class="button plain" type="button" id="undo">Undo last</button><button class="button plain" type="button" id="save">Save my work</button>
           <p class="note small">This page forgets everything when you close it. To go on later, save your work in one file. The file holds the requests and answers, so keep it private.</p></div>
       </div>
