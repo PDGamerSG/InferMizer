@@ -4,6 +4,8 @@
 
 `decide` in [engine.js](engine.js) makes every decision: status, reason and the savings that count now. The page, the chart, the downloaded list, the report, the judge and the replay only show its answer. If you add a place that shows a result, call `decide` there. Do not compare a rate or a cost with a limit anywhere else.
 
+[worth.js](worth.js) compares the price difference with the cost of extra bad answers at the measured rate and the highest rate the checks still allow. The estimate never changes a decision or the savings that count. The panel keeps the price per task in memory and includes it in the report only when entered.
+
 ## Recent failures
 
 A switch waits if any group of newest whole days has too many failures: more than the goal
