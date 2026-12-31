@@ -108,3 +108,87 @@ test('the report names the rejected answers and cannot be broken by their text',
   assert.match(saved.at(-1), /> \\# Hi &lt;b&gt;you&lt;\/b&gt;/);
   assert.match(saved.at(-1), /No \\\| \\\*never\\\*/);
 });
+
+test('the numbers that differ between two answers are named, and accepted ones come up again before anybody signs', async () => {
+  const at = page();
+  await at.enter({ task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' });
+  const word = i => String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26));
+  await at.open('answers', 'request,current_answer,smaller_answer\n' + Array.from({ length: 70 }, (_, i) => `Question ${word(i)},We sent $446 for ${word(i)}.,You get ${i < 3 ? '$4460' : '$446'} for ${word(i)}.`).join('\n'));
+  let warned = 0;
+  for (let n = 0; !at.raw('read').hidden && n < 90; n++) {
+    const both = at.raw('a').textContent + at.raw('b').textContent, differ = /4460/.test(both);
+    assert.equal(at.raw('numbers').hidden, !differ);
+    // The note names both sides and no model.
+    if (differ) { warned++; assert.match(at.raw('numbers').textContent, /Only in A: .*Only in B: /); assert.doesNotMatch(at.raw('numbers').textContent, /Large|Small/); }
+    at.choose('same');
+  }
+  assert.equal(warned, 3);
+  at.raw('stop').events.click();
+  assert.match(at.raw('next').text, /In 3 answers that you accepted, the numbers are not the same as in today’s answer, or may differ\. Look at them again before anybody signs/);
+  assert.match(at.raw('next').text, /\$4460/);
+  // The person who signs sees them too, and so does the full report.
+  const press = name => { const find = node => node?.children?.reduce((found, child) => found ?? (child?.text === name ? child : find(child)), undefined); find(at.raw('next')).events.click(); return at.saved.at(-1); };
+  assert.match(press('Download one page to sign'), /Accepted answers with other numbers<\/h2>[^]*\$4460/);
+  assert.match(press('Download the full report'), /## Accepted answers with other numbers \(3\)[^]*4460/);
+});
+test('the example asks before it takes the place of own work', async () => {
+  const at = page(), fields = { task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' };
+  await at.enter(fields);
+  await at.open('answers', 'request,current_answer,smaller_answer\n' + Array.from({ length: 45 }, (_, i) => `Question ${String.fromCharCode(97 + i % 26)}${i > 25 ? 'x' : ''},Yes,No`).join('\n'));
+  // Nothing is read yet, so nothing is lost. After one answer the page asks.
+  at.choose('same');
+  const asked = [];
+  at.confirm(text => { asked.push(text); return false; });
+  await at.raw('example').events.click();
+  assert.match(asked[0], /takes the place of your answers.*Cancel to save them first/);
+  assert.match(at.raw('columns').textContent + at.raw('count').textContent, /1 read, 44 left/);
+  at.confirm(() => true);
+  await at.raw('example').events.click();
+  assert.match(at.raw('exampleNote').textContent, /invented/);
+});
+test('two prices give the cost of the smaller model, and a prompt helps to get its answers', async () => {
+  const at = page();
+  at.raw('cost').value = '120';
+  for (const [now, small, cost] of [['3', '0.25', '10'], ['2,50', '0.5', ''], ['15', '15', '120'], ['', '1', ''], ['1,200', '12', '1.2'], ['3', '0', '0']]) {
+    at.raw('candidateCost').value = '';
+    at.raw('priceNow').value = now;
+    at.raw('priceSmall').value = small;
+    at.raw('useprices').events.click();
+    assert.equal(at.raw('candidateCost').value, cost, now + ' ' + small);
+  }
+  Object.assign(at.raw('cost'), { value: '0.09' });
+  Object.assign(at.raw('priceNow'), { value: '10' });
+  Object.assign(at.raw('priceSmall'), { value: '0.5' });
+  let kept = false;
+  at.raw('priceSmall').events.keydown({ key: 'Enter', preventDefault() { kept = true; } });
+  assert.deepEqual([at.raw('candidateCost').value, kept], ['0.0045', true]);
+  assert.match(at.raw('prompt').textContent, /request, smaller_answer/);
+  assert.match(at.raw('prompt').textContent, /as if it was the only one/);
+});
+
+test('on a small screen one button lists every page and closes again', () => {
+  const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path'), events = {};
+  const el = extra => ({ children: [], attributes: {}, events: {}, textContent: '', setAttribute(name, value) { this.attributes[name] = value; }, addEventListener(name, fn) { this.events[name] = fn; }, append(...items) { this.children.push(...items); }, focus() { this.focused = true; }, ...extra });
+  const classes = new Set(), link = { firstChild: { textContent: 'Workloads ' } }, nav = el({ querySelector: () => link, before(node) { nav.button = node; } });
+  const side = el({ querySelector: name => name === 'nav' ? nav : null, contains: () => false, classList: { add: name => classes.add(name), contains: name => classes.has(name), toggle: (name, on) => { on ? classes.add(name) : classes.delete(name); } } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src/ui.js'), 'utf8'), { document: { querySelector: name => name === '.side' ? side : null, createElement: () => el() }, addEventListener(name, fn) { events[name] = fn; }, setTimeout: fn => fn() });
+  events.DOMContentLoaded();
+  const { button } = nav;
+  assert.equal(button.children[0].textContent, 'Workloads');
+  button.events.click();
+  assert.ok(classes.has('is-open') && button.attributes['aria-expanded'] === 'true');
+  events.keydown({ key: 'Escape' });
+  assert.ok(!classes.has('is-open') && button.focused);
+  button.events.click();
+  nav.events.click();
+  assert.equal(button.attributes['aria-expanded'], 'false');
+});
+test('in the example the note names the three answers with a wrong or missing amount and no other', () => {
+  const { compare, words } = require('../src/numbers'), start = require('../src/start'), list = require('../src/judge-sample').pairs();
+  const named = list.filter(pair => words(compare(start.words(pair.current), start.words(pair.candidate)), 'A', 'B'));
+  assert.equal(named.length, 3);
+  assert.ok(named.some(pair => /\$4460/.test(pair.candidate.text)));
+  // The side that is drawn as A changes from answer to answer, so the note gives no pattern to learn.
+  const first = list.filter(pair => start.swapped(pair)).length;
+  assert.ok(first > list.length * 0.3 && first < list.length * 0.7, first);
+});

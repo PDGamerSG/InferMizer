@@ -199,3 +199,8 @@ test('the softer rule for weaker counts notices a fall weeks later, so the gatew
   assert.ok(fall.today.middle <= 2 && fall.pause.middle >= 3, JSON.stringify(fall));
   assert.ok(steady.today.four > 0.4 && steady.pause.four < 0.05, JSON.stringify(steady));
 });
+test('the softer rule for weaker counts notices a fall weeks later, so the gateway keeps the strict one', () => {
+  const { compare } = require('./weaker'), fall = compare({ to: 0.88, weeks: 12, runs: 400 }), steady = compare({ to: 0.95, weeks: 4, runs: 400 });
+  assert.ok(fall.today.middle <= 2 && fall.pause.middle >= 3, JSON.stringify(fall));
+  assert.ok(steady.today.four > 0.4 && steady.pause.four < 0.05, JSON.stringify(steady));
+});

@@ -47,6 +47,7 @@ const InferWorkloads = (() => {
     if (proof.reason === 'other') return engine.otherFailure(item);
     if (ending.candidate?.urgent) return 'Choose another candidate.';
     if (proof.reason === 'disagree') return 'Totals disagree. Review the usage file.';
+    if (proof.reason === 'veto' && item.veto.status === 'On hold') return 'Wait. The checks file is not finished.';
     if (proof.reason === 'veto') return 'Keep ' + item.current + '. The checks file says no.';
     if (proof.reason === 'recent') return 'Wait. Recent failures exceed your goal.';
     if (proof.stage === 'Ready') return 'Ready to move to ' + item.candidate + '.';
@@ -62,6 +63,7 @@ const InferWorkloads = (() => {
     if (ending.candidate?.urgent) return 'Test ' + ending.candidate.to + ' or another model instead. The checks of ' + item.candidate + ' do not count for a different model.';
     if (proof.reason === 'other') return engine.otherFailure(item);
     if (item.critical) return 'Review the failed ' + (item.critical === 1 ? 'answer' : 'answers') + ' first, and keep the current model until you know the cause.';
+    if (proof.reason === 'veto' && item.veto.status === 'On hold') return (item.veto.reason ?? '') + ' Finish there, export the checks again and add the new file.';
     if (proof.reason === 'veto') return (item.veto.reason ?? item.veto.status) + ' Solve the cause and export the checks again.';
     if (!proof.cheaper) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
     if (proof.reason === 'retry') return 'The candidate costs less on average, but in these checks ' + percent((item.checked - item.passed) / item.checked, 1) + ' of its answers failed. Answering those again with ' + item.current + (proof.equal ? ' would use up the whole saving.' : ' costs more than the estimated saving.');

@@ -8,6 +8,7 @@ const InferStart = (() => {
   const compare = load(typeof InferCompare !== 'undefined' ? InferCompare : undefined, './compare');
   const { explain } = load(typeof InferExplain !== 'undefined' ? InferExplain : undefined, './explain');
   const checks = load(typeof InferChecks !== 'undefined' ? InferChecks : undefined, './checks');
+  const compared = load(typeof InferNumbers !== 'undefined' ? InferNumbers : undefined, './numbers');
   const limit = 16 * 1024 * 1024;
   const { fold } = engine;
   const template = 'request,current_answer,smaller_answer,person,date\n'
@@ -19,10 +20,11 @@ const InferStart = (() => {
 
   // A spreadsheet export. A quoted field can hold several lines, commas and doubled quotes.
   function table(text) {
-    const source = text.replace(/^\uFEFF/, '').replace(/^(?:[ \t]*[\r\n])+/, '').replace(/^sep=[,;\t]\r?\n/i, '');
+    const full = text.replace(/^\uFEFF/, ''), blank = full.match(/^(?:[ \t]*(?:\r\n|\r|\n))+/)?.[0] ?? '', source = full.slice(blank.length).replace(/^sep=[,;\t]\r?\n/i, '');
     const head = source.split(/[\r\n]/, 1)[0].replace(/"[^"]*"/g, '');
     const comma = [',', ';', '\t'].reduce((best, c) => head.split(c).length > head.split(best).length ? c : best);
-    const rows = [[]];
+    // Empty rows count too, because a spreadsheet numbers them.
+    const rows = [[]], above = (blank.match(/\r\n|\r|\n/g) ?? []).length;
     let value = '', quoted = false, closed = false;
     const next = () => { rows.at(-1).push(value.trim()); value = ''; closed = false; };
     for (let i = 0; i < source.length; i++) {
@@ -36,13 +38,13 @@ const InferStart = (() => {
         next();
         rows.push([]);
         if (c === '\r' && source[i + 1] === '\n') i++;
-      } else if (closed && c.trim() || c === '"' && value.trim()) throw Error('Check the quotes in row ' + rows.length);
+      } else if (closed && c.trim() || c === '"' && value.trim()) throw Error('Check the quotes in row ' + (rows.length + above));
       else if (c === '"') { value = ''; quoted = true; }
       else value += c;
     }
     if (quoted) throw Error('A quote in the file never ends');
     next();
-    return rows.filter(row => row.some(Boolean));
+    return rows.map((row, i) => ({ row, number: i + 1 + above })).filter(({ row }) => row.some(Boolean));
   }
 
   /** Tasks of a usage file, with the most to save first. One task can have several people. */
@@ -102,15 +104,15 @@ const InferStart = (() => {
       return pairs.map(ungraded);
     }
     if (text.startsWith('PK') || text.includes('\u0000')) throw Error('This looks like an Excel or Numbers file. Save the table as CSV and open that file');
-    const [head = [], ...lines] = table(text), columns = head.map(name => names[name.toLowerCase().trim().replace(/[ -]+/g, '_')]);
+    const [{ row: head } = { row: [] }, ...lines] = table(text), columns = head.map(name => names[name.toLowerCase().trim().replace(/[ -]+/g, '_')]);
     const known = columns.filter(name => typeof name === 'string');
     if (new Set(known).size !== known.length) throw Error('Use each answer table column only once');
     const missing = ['request', 'current', 'candidate'].filter(name => !columns.includes(name));
     if (missing.length) throw Error('The first line needs the columns request, current_answer and smaller_answer');
     if (!lines.length) throw Error('The file has no answers');
-    const seen = new Map(), cost = { current: Math.floor(item.cost / item.requests), candidate: Math.ceil(item.candidateCost / item.requests) };
-    return lines.map((line, i) => {
-      const cell = Object.fromEntries(columns.map((name, at) => [name, line[at] ?? ''])), fail = why => { throw Error('Row ' + (i + 2) + ': ' + why); };
+    const seen = new Map();
+    return price(lines.map(({ row: line, number }) => {
+      const cell = Object.fromEntries(columns.map((name, at) => [name, line[at] ?? ''])), fail = why => { throw Error('Row ' + number + ': ' + why); };
       if (line.length > head.length || line.length <= columns.indexOf('candidate')) fail('check the number of columns');
       if (!cell.request) fail('the request is empty');
       if (!cell.current) fail('the answer of ' + item.current + ' is empty');
@@ -121,12 +123,26 @@ const InferStart = (() => {
       if (!/^\d{4}-\d\d-\d\d$/.test(when) || !Number.isFinite(Date.parse(when)) || new Date(when).toISOString().slice(0, 10) !== when) fail('write the date as 2026-12-31');
       if (when > date) fail('the date ' + when + ' is in the future');
       const pair = { date: when, employee: person, team: item.rows.find(row => row.employee === person).team, task: item.task, currentModel: item.current, candidateModel: item.candidate,
-        messages: [{ role: 'user', content: cell.request }], current: { text: cell.current, costMicros: cost.current }, candidate: { text: cell.candidate, costMicros: cost.candidate, ...(!cell.candidate && { error: 'Empty answer' }) } };
+        messages: [{ role: 'user', content: cell.request }], current: { text: cell.current }, candidate: { text: cell.candidate, ...(!cell.candidate && { error: 'Empty answer' }) } };
       // The same line in two exports is one answer. The same line twice in one file is two.
       const mark = [judge.answerHash(pair), cell.date, person].join(' '), count = (seen.get(mark) ?? 0) + 1;
       seen.set(mark, count);
       return { id: 'read ' + mark + ' ' + count, ...pair };
-    });
+    }), item);
+  }
+
+  /**
+   * Answers from a spreadsheet have no measured cost, so each gets its share of the task. Costs can be corrected later, and
+   * then every answer changes with them. The shares follow the reading order, because one share of a small cost is less than
+   * a micro-dollar. A few answers together still show which model costs less.
+   */
+  function price(pairs, item) {
+    const read = order(pairs).filter(pair => pair.id.startsWith('read ')), shares = new Map(), all = Math.max(1, item.requests);
+    const share = (amount, i) => Math.floor(amount * (i + 1) / all) - Math.floor(amount * i / all);
+    read.forEach((pair, i) => shares.set(pair, [share(item.cost, i), share(item.candidateCost, i)]));
+    const right = pair => { const found = shares.get(pair); return !found || pair.current.costMicros === found[0] && pair.candidate.costMicros === found[1]; };
+    if (pairs.every(right)) return pairs;
+    return pairs.map(pair => right(pair) ? pair : { ...pair, current: { ...pair.current, costMicros: shares.get(pair)[0] }, candidate: { ...pair.candidate, costMicros: shares.get(pair)[1] } });
   }
 
   /**
@@ -348,11 +364,11 @@ const InferStart = (() => {
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
     // The file says what this page says, with a no from the usage file and with answers that must still be read.
-    const file = (words = say({ item: result, ...counts }, limits)) => data && checks.file(data, [
-      ...(words.tone === 'go' ? [] : [{ status: result.status === 'Recommend' ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
+    const file = (words = say({ item: result, ...counts }, limits), made) => data && checks.file(data, [
+      ...(words.tone === 'go' ? [] : [{ status: words.tone === 'stop' ? checks.noes.includes(result.status) ? result.status : 'Go back' : ['Recommend', 'Cost unknown'].includes(result.status) ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
       ...(dailyTotals ? [{ status: 'Totals disagree', veto: true, reason: 'The usage file and the single checks disagree.' }] : []),
       ...(critical ? [{ status: 'Critical failure', veto: true, reason: 'The usage file records ' + critical + ' serious mistake' + (critical === 1 ? '' : 's') + ' for this task.' }] : [])
-    ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })));
+    ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })), made && { writer: 'First decision', made });
     return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
@@ -363,12 +379,27 @@ const InferStart = (() => {
    */
   function say({ item, read, left, settled }, limits = engine.policy) {
     const text = explain(item, limits);
-    if (item.totalsCritical) text.reason = 'The usage file records ' + item.totalsCritical + ' serious mistake' + (item.totalsCritical === 1 ? '' : 's') + ' for this task.';
+    if (item.totalsCritical) text.reason = 'The usage file records ' + item.totalsCritical + ' serious mistake' + (item.totalsCritical === 1 ? '' : 's') + ' for this task.' + (item.critical > item.totalsCritical ? ' The reader marked ' + item.critical + ' here.' : '');
     const more = Math.min(first - read, left);
     if (text.tone !== 'go' || more <= 0) return text;
     return { ...text, tone: 'wait', decision: 'Read ' + (more === 1 ? 'one more answer' : more + ' more answers') + ' first', reason: settled + ' of the ' + item.checked + ' answers so far are good because both models said the same. '
       + left + ' that differ are still unread, and a mistake would be there.', changes: 'Read on in step 3.' };
   }
+
+  /** Answers that a person accepted although their numbers are not the ones of today's answer. */
+  function doubtful(pairs, labels, prepared) {
+    const known = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
+    return pairs.filter(pair => known.has(pair.id) && known.get(pair.id).choice !== 'current' && !known.get(pair.id).critical)
+      .map(pair => ({ request: request(pair), current: words(pair.current), candidate: words(pair.candidate), note: compared.words(compared.compare(words(pair.current), words(pair.candidate)), 'today’s answer', 'the new one') }))
+      .filter(one => one.note);
+  }
+
+  /** For a chat window. The table fits the one that this page opens. */
+  const prompt = `Below are requests, one per line. Answer each one as if it was the only one, in the way you would answer a real customer or colleague. Do not compare them and do not leave one out.
+
+Give me a table in CSV with the columns request, smaller_answer. Copy each request exactly. Put every field in double quotes, and write a double quote inside a field as two.
+
+Requests:`;
 
   /** What to ask a colleague for, when the cost or the answers are missing. */
   const wanted = `Can a smaller AI model do one of our tasks? Please send me:
@@ -376,7 +407,7 @@ const InferStart = (() => {
 1. The task, the model we use for it, and a smaller model to test.
 2. How many requests this task had last month, and what they cost. The usage page of our provider shows both for each model. If several tasks share a model, estimate the part of this task.
 3. What the same requests would cost with the smaller model. Multiply the tokens on the invoice by its price list.
-4. A table with at least 60 real requests, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
+4. A table with about 60 real requests, and never fewer than 40, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
 
 Remove names, bank details and other private data first, and ask before you give company text to another model.`;
 
@@ -401,14 +432,16 @@ Remove names, bank details and other private data first, and ask before you give
 
   /** One page for the person who is responsible for the task. `text` is the decision in words from src/explain.js. */
   function report({ item, read, settled }, text, { pairs, labels, earlier = [], kept = 0 }, usd) {
-    const bad = rejected(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
+    const bad = rejected(pairs, labels), doubt = doubtful(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
     const quote = value => value.split('\n').map(line => '> ' + safe(line)).join('\n'), dates = pairs.map(pair => pair.date).sort();
     return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
       ...(text.changes ? ['- What would change it: ' + safe(text.changes)] : []), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
-      '- Somebody typed these costs or took them from a usage file. The saving is only as right as they are.', '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal, or one was missing: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
+      '- Somebody typed these costs or took them from a usage file. The saving is only as right as they are.', '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal, or one was missing or had a wrong form: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
       ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They stay in the reading list.'] : []),
       ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate + (one.version ? ' (' + one.version + ')' : ''))).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
       'The person did not see which model wrote which answer. “Good enough” means at least as good as the answer of ' + safe(item.current) + '. InferMizer is a prototype. A person must decide.', '',
+      ...(doubt.length ? ['## Accepted answers with other numbers (' + doubt.length + ')', '', 'Look at these again before anybody signs.', '',
+        ...doubt.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + safe(one.note), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']), ...(doubt.length > 50 ? ['And ' + (doubt.length - 50) + ' more.', ''] : [])] : []),
       '## Rejected answers of ' + safe(item.candidate) + ' (' + bad.length + ')', '', ...(bad.length ? [] : ['None.', '']),
       ...bad.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + (one.serious ? 'Serious mistake' : 'Worse than today'), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']),
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
@@ -427,6 +460,6 @@ Remove names, bank details and other private data first, and ask before you give
     'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
     'Go to half and then to all requests only after a full week in which step 5 asked for no extra answers and did not say “Go back”.'];
 
-  return { checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
+  return { price, doubtful, prompt, checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

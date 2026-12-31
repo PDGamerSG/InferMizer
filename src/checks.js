@@ -4,6 +4,7 @@ const InferChecks = (() => {
   const limit = 32 * 1024 * 1024;
   const label = (s, max = 80) => typeof s === 'string' && s.length && s.length <= max && s === s.trim() && !/[\x00-\x1f\x7f]/.test(s);
   const date = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
+  const instant = s => typeof s === 'string' && Number.isFinite(Date.parse(s)) && new Date(s).toISOString() === s;
   const hex = s => typeof s === 'string' && /^[a-f0-9]{16}$/.test(s);
   const cost = n => n === null || Number.isSafeInteger(n) && n >= 0;
   const place = r => JSON.stringify([r.task, r.current]);
@@ -16,8 +17,9 @@ const InferChecks = (() => {
     if (r.type === 'candidates') return fields(r, ['type','v','task','current','tested','planned']) && Array.isArray(r.tested) && r.tested.length &&
       r.tested.every(t => fields(t, ['candidate','version','since']) && validModel(t, r.current) && date(t.since)) &&
       (r.planned === undefined || Number.isSafeInteger(r.planned) && r.planned > 0);
-    if (r.type === 'decision') return fields(r, ['type','v','task','current','candidate','status','reason','veto']) && validModel(r, r.current) && label(r.status) &&
-      (r.reason === undefined || label(r.reason, 1000)) && (r.veto === undefined || r.veto === true && r.status !== 'Recommend');
+    if (r.type === 'decision') return fields(r, ['type','v','task','current','candidate','status','reason','veto','writer','made']) && validModel(r, r.current) && label(r.status) &&
+      (r.reason === undefined || label(r.reason, 1000)) && (r.veto === undefined || r.veto === true && r.status !== 'Recommend') &&
+      (r.writer === undefined ? r.made === undefined : label(r.writer, 40) && instant(r.made));
     return r.type === 'check' && fields(r, ['type','v','id','family','date','employee','team','task','current','candidate','version',
       'outcome','basis','sure','critical','costMicros','candidateCostMicros','grade','grader']) && hex(r.id) && hex(r.family) && date(r.date) && label(r.employee) && label(r.team) && validModel(r, r.current)
       && typeof r.critical === 'boolean' && typeof r.sure === 'boolean' && cost(r.costMicros) && cost(r.candidateCostMicros)
@@ -145,9 +147,10 @@ const InferChecks = (() => {
   /**
    * The checks as text, with the decision about each candidate. `stricter` holds decisions of the writer, as { task, current,
    * candidate, status, reason, veto }. `veto` marks what the checks cannot show, such as a mistake in the usage file or a
-   * language that fails. Every reader applies a veto. `bare` writes no decision.
+   * language that fails. Every reader applies a veto. `by` is { writer, made }: the kind of writer and the time of the export,
+   * so that a gateway knows which of two files is newer. With `false` the file holds no decision.
    */
-  function file(records, stricter = [], bare = false) {
+  function file(records, stricter = [], by = {}) {
     const lines = [];
     for (const [id, { models, tested, planned }] of collect(records)) {
       const [task, current] = JSON.parse(id);
@@ -166,9 +169,9 @@ const InferChecks = (() => {
       }
     }
     const checks = lines.filter(r => r.type === 'check').length, candidates = lines.length - checks, known = new Map();
-    if (!bare) {
+    if (by) {
       const spell = engine.names(), found = decide(lines), given = respell([...found, ...records.filter(r => r.veto), ...stricter], spell).slice(found.length);
-      for (const { task, current, candidate, status } of found) known.set(pairKey({ task, current, candidate }), { type: 'decision', v: 1, task, current, candidate, status });
+      for (const { task, current, candidate, status } of found) known.set(pairKey({ task, current, candidate }), { type: 'decision', v: 1, task, current, candidate, status, ...by });
       for (const one of given) {
         const line = known.get(pairKey(one)), { status, reason, veto } = one;
         if (!line || status === 'Recommend' || strictness(line) > strictness(one)) continue;
@@ -240,6 +243,10 @@ const InferChecks = (() => {
     const result = [], spelled = respell(records), vetoes = new Map();
     // A no that the checks cannot show. The order of files does not matter, so a serious one wins.
     for (const r of spelled) if (r.veto && vetoes.get(pairKey(r))?.status !== 'Critical failure') vetoes.set(pairKey(r), { status: r.status, reason: r.reason });
+    // The writer still waits for something, such as unread answers. A newer file of the same kind of writer ends this.
+    const last = new Map();
+    for (const r of spelled) if (r.type === 'decision') { const id = JSON.stringify([pairKey(r), r.writer]); if (!last.has(id) || (r.made ?? '') >= (last.get(id).made ?? '')) last.set(id, r); }
+    for (const r of last.values()) if (r.status === 'On hold' && !vetoes.has(pairKey(r))) vetoes.set(pairKey(r), { status: r.status, reason: r.reason });
     for (const { models, tested, planned } of collect(spelled).values()) {
       const trials = comparison({ models, tested, planned });
       for (const list of models.values()) {
@@ -354,7 +361,32 @@ const InferChecks = (() => {
     return [...known.values()];
   }
 
-  return { decisions, parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
+  // What stops a switch. Every other status that is not a yes means “not yet”.
+  const noes = ['Critical failure', 'Below quality target', 'Recent failures', 'Totals disagree', 'No savings', 'Model ending', 'Go back'];
+  /**
+   * One statement for each task, pair of models and kind of writer: { says, reason, serious, writer, made }. `says` is yes, no
+   * or not yet. Only a plain yes of the writer that the checks confirm is a yes. A no of either is a no. Files of several
+   * writers can be joined, so each one keeps its own time.
+   */
+  function statements(records) {
+    const lines = respell(records).filter(r => r.type === 'decision');
+    // The decision of one writer may not speak for another. So the checks answer without any of these lines.
+    const priced = row => ({ ...row, unknownCost: false, cost: 1e6, candidateCost: 0, ...(row.views && { views: row.views.map(priced) }) });
+    return decide(records.filter(r => r.type !== 'decision')).flatMap(row => {
+      const { task, current, candidate } = row, own = lines.filter(r => pairKey(r) === pairKey(row)), writers = [...new Set(own.map(r => r.writer))];
+      // A missing price can hide a fall. Then the checks answer as if the switch paid.
+      const alone = row.status === 'Cost unknown' ? engine.decide(priced(row)) : row;
+      return (writers.length ? writers : [undefined]).map(writer => {
+        const made = own.filter(r => r.writer === writer).map(r => r.made ?? '').sort().at(-1) || undefined;
+        const all = [...own.filter(r => r.writer === writer && (r.made ?? undefined) === made), { status: alone.status, checks: true }].sort((a, b) => strictness(b) - strictness(a));
+        const no = all.find(r => noes.includes(r.status)), wait = all.find(r => r.status !== 'Recommend'), found = no ?? wait;
+        return { task, current, candidate, writer, made, serious: row.critical > 0 || all.some(r => r.status === 'Critical failure'), says: no ? 'no' : wait ? 'not yet' : 'yes',
+          ...(found && { reason: (found.reason ?? (found.checks ? 'The checks say: ' : '') + found.status + '.').slice(0, 500).trim() }) };
+      });
+    });
+  }
+
+  return { noes, statements, decisions, parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
 
 })();
 if (typeof module !== 'undefined') module.exports = InferChecks;
