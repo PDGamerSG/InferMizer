@@ -101,3 +101,23 @@ test('continuing an output file keeps every earlier version as a try', async t =
   assert.equal(found.tested.length, 3);
   assert.ok(found.penalty > 40, found.penalty);
 });
+
+test('the gateway hears a hold when the number of tries does not fit into its report', async () => {
+  const { evidence, sendEvidence } = require('../judge/run'), engine = require('../src/engine');
+  // Eight candidates, one a week. The last one has 95 good labels.
+  const day = week => new Date(Date.parse('2026-10-01') + week * 7 * 86400000).toISOString().slice(0, 10);
+  const all = Array.from({ length: 8 }, (_, week) => pairs.slice(0, 120).map((_, i) => pair(i, { candidateModel: 'model' + week, date: day(week) }))).flat();
+  const labels = all.filter(item => item.candidateModel === 'model7').slice(0, 95).map(item => label(item));
+  for (const list of [all, judge.select(all, 'model7')]) {
+    const { decisions } = judge.assess(list, labels), own = decisions.find(item => item.candidate === 'model7'), sent = evidence(decisions).find(item => item.candidate === 'model7');
+    assert.equal(own.status, 'Judge not checked');
+    assert.equal(engine.decide(sent).status, 'Recommend', 'the counts alone would pass');
+    assert.equal(sent.hold, 'Judge not checked');
+    const replies = [];
+    const log = console.log;
+    console.log = text => replies.push(text);
+    try { await sendEvidence('http://127.0.0.1:1', 'token', [sent], async () => ({ ok: true, status: 200, json: async () => ({ status: 'On hold', hold: sent.hold }) })); }
+    finally { console.log = log; }
+    assert.match(replies.join(), /On hold\. Judge not checked/);
+  }
+});
