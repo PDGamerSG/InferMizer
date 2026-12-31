@@ -50,7 +50,7 @@ function study({ from = 0.95, to = from, weeks = 26, runs = 2000, seed = 5, perW
  * same week, 25 at a time, and only a clear sum sends the model back. `rate(week)` is the share of good answers. With
  * `cluster`, an answer repeats the fate of the one before with this chance. The page's rule of today runs beside it.
  */
-function twoSteps({ rate, fall = 1, weeks = 26, runs = 2000, perWeek = 25, cluster = 0, before = 100, doubt = 1, height = 5, extra = 100, seed = 7 }) {
+function twoSteps({ rate, fall = 1, weeks = 26, runs = 2000, perWeek = 25, cluster = 0, before = 100, doubt = 1.1, height = 5, extra = 100, seed = 7 }) {
   const next = random(seed), ends = { two: [], page: [] };
   let more = 0, seen = 0;
   for (let run = 0; run < runs; run++) {
