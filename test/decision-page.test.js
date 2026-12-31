@@ -66,9 +66,12 @@ test('after a switch the page speaks about the running switch', () => {
   const switched = { date: '2026-12-10', batch: 1, version: undefined };
   const on = text(make({ switched }));
   assert.match(on, /The switch may go on.*has done this task since 10 December 2026.*You allow it to go on/);
-  const doubt = text(make({ checked: 85, bad: wrong(9), switched }));
-  assert.match(doubt, /The switch is in doubt.*no further requests/);
-  assert.doesNotMatch(doubt, /You do not allow a switch now|The current model stays/);
+  const later = kinds({ good: 60 }).concat(kinds({ good: 16, rejected: 9 }, { batch: 2 }));
+  const closer = text(make({ checked: 85, bad: wrong(9), switched, answers: later }));
+  assert.match(closer, /The switch needs a closer look.*no further requests/);
+  const less = text(make({ checked: 95, bad: wrong(4), switched, answers: kinds({ good: 66, rejected: 4 }).concat(kinds({ good: 25 }, { batch: 2 })) }));
+  assert.match(less, /The switch may go on, with less certainty.*You allow it to go on/);
+  assert.doesNotMatch(closer, /You do not allow a switch now|The current model stays/);
   const back = text(make({ checked: 85, bad: wrong(1, true), critical: 1, switched: { ...switched, back: { title: 'Go back to Large', text: 'Small made a serious mistake.', date: '2026-12-20' } } }));
   assert.match(back, /Go back to the current model Small made a serious mistake\..*You order the way back/);
 });

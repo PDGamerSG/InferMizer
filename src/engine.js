@@ -271,14 +271,16 @@ const InferEngine = (() => {
   }
 
   /**
-   * Does a yes from before a switch still hold? `item` is a decided row, `version` the one that got the yes.
-   * back: something speaks against it. version: the answers now come from another one. doubt: nothing speaks against it,
-   * but all checks together no longer prove the goal.
+   * Does a yes from before a switch still hold? `item` is a decided row, `version` the one that got the yes, and `newest`
+   * the newest answers since the switch as { checked, bad }.
+   * back: something speaks against it. version: the answers now come from another one. closer: the newest answers are
+   * under the goal, which can be chance. less: they are not, but all checks together no longer prove the goal.
    */
-  function afterSwitch(item, version) {
+  function afterSwitch(item, version, newest, { threshold } = policy) {
     if (item.hold || ['Critical failure', 'Below quality target', 'Recent failures', 'Totals disagree', 'Model ending'].includes(item.status)) return 'back';
     if ((item.version ?? null) !== (version ?? null)) return 'version';
-    return item.status === 'Recommend' ? 'holds' : 'doubt';
+    if (newest?.checked && newest.bad > (1 - threshold) * newest.checked + 1e-9) return 'closer';
+    return item.status === 'Recommend' ? 'holds' : 'less';
   }
 
   const verdict = (row, limits) => decide(row, limits).status;

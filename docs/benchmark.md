@@ -505,8 +505,26 @@ A model with 100 good checks behind it takes over a task. Then somebody reads a 
 - **Read 25 a week.** The jump between 20 and 25 has a simple reason: four weeks then hold 100 new answers. With fewer, good answers from before the switch still count in the group and hide the fall.
 - A large fall shows early even with ten a week.
 - A model that is right 95% of the time gives a false alarm in about one of six half years. Going back costs money, not quality.
-- **"In doubt" comes more often than "go back".** The page says it when all checks together no longer prove the goal, although nothing speaks clearly against the model. With 25 answers a week for four weeks this happens to a model that is right 95% of the time in 56% of runs, 97% in 27%, 98% in 14% and 99% in 4%. More answers settle it. In the same runs "go back" came in 1% or less.
+- The page says three things after a switch. See the next table.
 - A running sum (CUSUM) notices a fall with fewer answers: with 15 a week in 76% of runs, but it also needs one more number to set, and its false alarms are not fewer. We kept the rule that people already see.
 - An outside guide gives a similar amount: [at least 100 fresh cases every two to four weeks](https://hamelhusain.substack.com/p/evals-faq) (July 2025).
 
 **Not covered:** a slow fall over months, answers that are not taken at random, and a reader who gets used to bad answers. To compare, somebody must still ask the larger model the same 25 requests.
+
+### What the page says after a yes
+
+The same command, 4,000 runs for each line. A model gets its yes at the first rate. Then somebody reads 25 answers a week for four weeks at the second rate. The numbers are the shares of runs that saw the message at least once.
+
+| Rate before and after | Holds, less certain | Look closer | Go back | "Look closer" not later than "Go back" |
+|---|---|---|---|---|
+| 95%, no change | 53% | 19% | 1% | 100% |
+| 97%, no change | 26% | 5% | 0% | 100% |
+| 98%, no change | 14% | 1% | 0% | |
+| 99%, no change | 4% | 0% | 0% | |
+| 95% to 88% | 63% | 90% | 67% | 100% |
+| 95% to 85% | 41% | 98% | 91% | 100% |
+| 95% to 70% | 1% | 100% | 100% | 100% |
+
+- **Look closer:** more than 10% of the newest answers are bad. The newest tables with 50 answers or more count, or all since the switch if there are fewer.
+- **Holds, less certain:** the newest answers are above the goal, but all checks together prove it less clearly than at the yes. This is one quiet line, because it is common for a model that passes only just.
+- One table alone (25 answers) would have said "look closer" in 15% of runs for a model that is right 97% of the time. All answers since the switch would have missed one in five falls to 88%.

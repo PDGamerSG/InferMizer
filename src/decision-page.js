@@ -2,6 +2,7 @@
 // It is a complete HTML file without scripts or links, so it opens and prints without InferMizer.
 const InferDecisionPage = (() => {
   const engine = typeof InferEngine !== 'undefined' ? InferEngine : require('./engine');
+  const watch = () => typeof InferWatch !== 'undefined' ? InferWatch : require('./watch');
   const safe = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const count = n => n.toLocaleString('en-US'), plural = (n, word) => count(n) + ' ' + word + (n === 1 ? '' : 's');
   const day = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -27,13 +28,13 @@ const InferDecisionPage = (() => {
   function page({ item, words, answers, bad, switched, shortest = null, kept = 0, earlier = [], today, example = false }, usd, limits = engine.policy) {
     const { current, candidate, task } = item, dates = answers.map(one => one.date), first = dates.reduce((a, b) => a < b ? a : b), last = dates.reduce((a, b) => a > b ? a : b);
     const of = kind => answers.filter(one => one.kind === kind).length, [equal, good, rejected, failed] = ['equal', 'good', 'rejected', 'failed'].map(of), questions = new Set(answers.map(one => one.question)).size;
-    const stands = switched && (switched.back ? 'back' : engine.afterSwitch(item, switched.version));
-    const yes = stands ? stands === 'holds' : words.tone === 'go', no = stands ? stands !== 'holds' && stands !== 'doubt' : words.tone === 'stop', serious = Math.max(item.critical, answers.filter(one => one.serious).length), most = Math.ceil((1 - item.bound) * 100 - 1e-9), allowed = Math.round((1 - limits.threshold) * 100);
-    const answer = stands ? { holds: 'The switch may go on', doubt: 'The switch is in doubt' }[stands] ?? 'Go back to the current model' : yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
+    const stands = switched && (switched.back ? 'back' : watch().stands(item, answers, switched, limits));
+    const yes = stands ? ['holds', 'less'].includes(stands) : words.tone === 'go', no = stands ? ['back', 'version'].includes(stands) : words.tone === 'stop', serious = Math.max(item.critical, answers.filter(one => one.serious).length), most = Math.ceil((1 - item.bound) * 100 - 1e-9), allowed = Math.round((1 - limits.threshold) * 100);
+    const answer = stands ? { holds: 'The switch may go on', less: 'The switch may go on, with less certainty', closer: 'The switch needs a closer look' }[stands] ?? 'Go back to the current model' : yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
     const row = (name, value) => `<tr><th scope="row">${safe(name)}</th><td>${value}</td></tr>`;
     const since = switched && 'The smaller model has done this task since ' + day(switched.date) + '. ';
-    const sign = stands === 'holds' ? since + `You allow it to go on. Everything goes back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad.`
-      : stands === 'doubt' ? since + 'You allow no further requests to move. New answers must be read soon. You can also order the way back now.'
+    const sign = stands === 'holds' || stands === 'less' ? since + `You allow it to go on. Everything goes back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad.`
+      : stands === 'closer' ? since + 'You allow no further requests to move. New answers must be read soon. You can also order the way back now.'
       : stands ? since + 'You order the way back. The current model takes over this task again.'
       : yes ? `You allow the smaller model to take over this task in small steps. Everything goes back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad.`
       : no ? `You keep the current model for this task. The smaller model may be tested again after a change, as a new test.`

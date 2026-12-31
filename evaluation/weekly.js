@@ -39,7 +39,38 @@ function study({ perWeek, start = 0.95, after = start, length, height = 3, runs 
   return found;
 }
 
-module.exports = { study };
+/**
+ * What the page First decision says after a yes, over four weeks with 25 answers each. `from` is the rate until the yes, `to`
+ * the rate after it. Returns the shares of runs that saw each state at least once, and `first`: how often "look closer"
+ * came before "go back" or together with it.
+ */
+function states({ from, to = from, runs = 4000, seed = 9 }) {
+  const { decide, policy, sequence } = require('../src/engine'), { stands, newest } = require('../src/watch'), next = random(seed);
+  const seen = { less: 0, closer: 0, back: 0 }, order = { early: 0 };
+  let approved = 0;
+  for (let run = 0; run < runs; run++) {
+    let checked = 0, passed = 0;
+    while (checked < 300) { checked++; passed += next() < from; if (checked >= 40 && sequence(passed, checked).low >= goal) break; }
+    if (checked >= 300) continue;
+    approved++;
+    const checkDays = [{ date: '2026-11-30', checked, passed }], answers = [], switched = { batch: 1 }, found = {};
+    for (let week = 1; week <= 4; week++) {
+      let good = 0;
+      for (let i = 0; i < 25; i++) { const ok = next() < to; good += ok; answers.push({ batch: week + 1, kind: ok ? 'good' : 'rejected' }); }
+      checkDays.push({ date: '2026-12-' + String(week * 7).padStart(2, '0'), checked: 25, passed: good });
+      checked += 25;
+      passed += good;
+      const row = { cost: 10, candidateCost: 1, checked, passed, critical: 0, checkDays: [...checkDays] }, state = stands({ ...row, ...decide(row, policy) }, answers, switched);
+      found[state] ??= week;
+      if (state === 'back') { const group = newest(answers, switched); if (group.bad > group.checked * (1 - goal) + 1e-9) found.closer ??= week; break; }
+    }
+    for (const name of Object.keys(seen)) if (found[name]) seen[name]++;
+    if (found.back && found.closer <= found.back) order.early++;
+  }
+  return { less: seen.less / approved, closer: seen.closer / approved, back: seen.back / approved, first: seen.back ? order.early / seen.back : null };
+}
+
+module.exports = { study, states };
 if (require.main === module) {
   const pct = value => (value * 100).toFixed(0).padStart(5) + '%';
   for (const height of [2, 3, 4]) {
@@ -48,5 +79,10 @@ if (require.main === module) {
       const cells = [{ after: 0.85, length: 4 }, { after: 0.7, length: 4 }, { length: 26 }, { start: 0.98, length: 26 }].map(options => study({ perWeek, height, runs: 1000, ...options }));
       console.log(String(perWeek).padStart(5) + cells.map(({ hold, sum }) => '  |' + pct(hold) + pct(sum)).join(''));
     }
+  }
+  console.log('Four weeks after a yes, 25 answers a week: holds with less certainty, look closer, go back, and look closer not later than go back');
+  for (const [from, to] of [[0.95, 0.95], [0.97, 0.97], [0.98, 0.98], [0.99, 0.99], [0.95, 0.88], [0.95, 0.85], [0.95, 0.7], [0.97, 0.88], [0.97, 0.85], [0.97, 0.7]]) {
+    const { less, closer, back, first } = states({ from, to });
+    console.log((from * 100 + '% to ' + to * 100 + '%').padEnd(14) + pct(less) + pct(closer) + pct(back) + (first === null ? '     -' : pct(first)));
   }
 }
