@@ -116,10 +116,10 @@
     $('results').replaceChildren(...decisions.map(item => {
       const count = counts.get(item.task) ?? 0;
       const estimate = support.find(row => row.task === item.task && row.current === item.current && row.candidate === item.candidate);
-      return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, item.passed + ' of ' + item.checked),
+      return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, InferEngine.showCount(item.passed) + ' of ' + item.checked + (item.repeated ? '. ' + InferEngine.repeats : '')),
         make('td', {}, item.critical), make('td', {}, percent(item.bound, 1)),
         make('td', {}, !estimate?.judged ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more label') : percent(estimate.low, 1)),
-        make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : '')));
+        make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : item.reason === 'recent' ? '. ' + InferEngine.wait(item) : '')));
     }));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
       ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for critical failures. Check each rubric above.' : '';

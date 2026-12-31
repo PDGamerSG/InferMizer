@@ -41,6 +41,14 @@ A record never holds text of a request, an answer or a reason. A hash of a short
 2. Records with the same `id` are one check. `critical` stays if any of them has it. A person outranks a rule and a judge. If two records of the same rank disagree, the worse outcome counts: fail, then ungraded, then pass.
 3. A record with an unknown `v` or `type`, a missing field or a wrong value stops the file. The message names the line and never repeats its content.
 
+## Reading the checks
+
+For support, each family counts once with its average over all days and files.
+A pass is worth one and a failure or missing grade is worth zero. For the sure
+checks, average only sure answers and skip families without one. For a fall
+in quality, count every answer on its own date, including repeats and missing
+grades. The check for one person still uses every graded answer.
+
 ## Who may write and read
 
 - **Written by:** `judge.js` for graded pairs, and the programs that know the right answers (`evaluation/score.js`, `local/run.js`). Nothing else.

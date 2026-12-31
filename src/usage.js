@@ -177,7 +177,7 @@ const InferUsage = (() => {
     return csv([['employee','team','task','current','candidate','requests','checked','passed',
       'critical','current_usd','candidate_usd','potential_savings_usd','decision'],
       ...workloads.map(x=>[x.employee,x.team,x.task,x.current,x.candidate,x.requests,x.checked,
-        x.passed,x.critical,usd(x.cost),usd(x.candidateCost),usd(x.savings),x.status])]);
+        Number.isInteger(x.passed) ? x.passed : 'about ' + Math.floor(x.passed),x.critical,usd(x.cost),usd(x.candidateCost),usd(x.savings),x.status])]);
   }
 
   function demoCSV() {

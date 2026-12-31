@@ -7,7 +7,7 @@ const engine = require('../src/engine');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
 const { createHash } = require('node:crypto');
-const { decide, tally } = require('../src/compare');
+const { decide } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -138,9 +138,15 @@ const digest = hashes => createHash('sha256').update([...hashes].sort().join('')
 function evidence(decisions) {
   return decisions.map(item => {
     const { task, current, candidate, checked, passed, critical, cost, candidateCost, compared, newest, version, hashes, weak } = item;
-    const total = { task, current, candidate, checked, passed, critical, cost, candidateCost,
+    // The gateway needs whole counts. If there are critical copies, send
+    // the actual answer counts so every critical failure fits in the total.
+    const total = { task, current, candidate, checked, passed: Math.floor(passed), critical, cost, candidateCost,
       ...(compared > 1 && { compared }), ...(newest && { newest }), ...(version && { version }),
       ...(hashes.length && { digest: digest(hashes) }) };
+    if (critical && item.checkDays) {
+      total.checked = item.checkDays.reduce((sum, day) => sum + day.checked, 0);
+      total.passed = item.checkDays.reduce((sum, day) => sum + day.passed, 0);
+    }
     if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status.slice(0, 200);
     if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
     return total;
@@ -287,15 +293,9 @@ async function main(args) {
   if (legacy) console.log(legacy + ' old labels have no answer hash. Only critical warnings count. Open the original grades and labels on judge.html to confirm them.');
   const report = judge.audit(results, labels, { copies }), decided = judge.applyLabels(results, labels);
   const scripts = byScript(decided);
-  const tasks = new Map();
-  // A skipped rubric can still have a diagnostic count even if its costs are missing.
-  for (const row of rubrics.size ? tally(decided, { copies }) : judge.usageRows(decided, { copies })) {
-    const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0 };
-    for (const field of Object.keys(total)) total[field] += row[field];
-    tasks.set(row.task, total);
-  }
-  for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', ' + t.critical + ' critical'
-    + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' near copies not counted' : ''));
+  const assessment = judge.assess(results, labels, { copies });
+  for (const item of assessment.decisions) console.log(item.task + ', ' + item.candidate + ': passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', ' + item.critical + ' critical'
+    + (item.pending ? ', ' + item.pending + ' without a result' : '') + (item.repeated ? '. ' + engine.repeats : ''));
   for (const item of judge.support(results, labels, { copies })) {
     if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only the answers that you labelled count, and the same share of the answers that a fixed rule passed'));
   }
@@ -320,9 +320,9 @@ async function main(args) {
     if (!part.usable) console.log('Skipped usage CSV rows for ' + part.tasks.join(', ') + ' because of the checks above. Critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const { rows, decisions } = judge.assess(results, labels, { copies });
+  const { rows, decisions } = assessment;
   for (const item of decisions) console.log(item.task + ', ' + item.candidate + ': ' + item.status +
-    (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.');
+    (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.' + (item.reason === 'recent' ? ' ' + engine.wait(item) : ''));
   if (options.checks) {
     const text = judge.checksFile(results, labels, { copies });
     require('../src/checks').parse(text);

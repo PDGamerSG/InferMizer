@@ -6,6 +6,7 @@ const { parseArgs, isDeepStrictEqual } = require('node:util');
 const { runtimes, address, detect, models, generate } = require('./runtimes');
 const { findSource, underLoad } = require('./power');
 const { localCost, hostedCost, tokenPrice, usd } = require('./cost');
+const engine = require('../src/engine');
 const checks = require('../src/checks');
 const { hash } = require('../src/judge');
 const { family } = require('../src/compare');
@@ -208,7 +209,9 @@ async function main(args) {
   for (const [i, row] of rows.entries()) {
     const item = decisions.find(item => item.task === row.task);
     console.log('\n' + row.task + ': ' + item.status);
-    console.log('  Passed ' + item.passed + ' of ' + item.checked + ', at least ' + (item.bound * 100).toFixed(1) + '% supported, ' + row.critical + ' critical');
+    console.log('  Passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', at least ' + (item.bound * 100).toFixed(1) + '% supported, ' + row.critical + ' critical');
+    if (item.repeated) console.log('  ' + engine.repeats);
+    if (item.reason === 'recent') console.log('  ' + engine.wait(item));
     console.log('  Cost per 1,000 requests: ' + settings.current + ' $' + (Number(row.costUsd) / row.requests * 1000).toFixed(4)
       + ' (estimated), local $' + (row.local.total / row.requests * 1000).toFixed(4)
       + (settings.hardwarePrice ? ' (electricity $' + (row.local.energy / row.requests * 1000).toFixed(4) + ', hardware $' + (row.local.hardware / row.requests * 1000).toFixed(4) + ')' : ' (electricity only)'));

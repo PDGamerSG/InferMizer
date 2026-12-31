@@ -27,7 +27,7 @@ const InferExplain = (() => {
 
   function judge(item, limits, { change, ending }) {
     const { minimum, threshold } = policy.check(limits), { current, candidate, checked, passed, critical } = item;
-    const proof = policy.evidence({ ...item, change, ending }, { minimum, threshold }), keep = 'Keep ' + current, good = count(passed) + ' of ' + plural(checked, 'checked answer') + (passed === 1 ? ' was' : ' were') + ' good enough';
+    const proof = policy.evidence({ ...item, change, ending }, { minimum, threshold }), keep = 'Keep ' + current, good = engine.showCount(passed) + ' of ' + plural(checked, 'checked answer') + (passed === 1 ? ' was' : ' were') + ' good enough';
     if (proof.reason === 'ending') return { tone: 'stop', decision: 'Do not switch to ' + candidate, reason: ending.candidate.text,
       changes: 'Test ' + ending.candidate.to + ' or another model. Checks of ' + candidate + ' say nothing about a different model.', more: null };
     if (proof.reason === 'unmatched') return { tone: 'stop', decision: keep,
@@ -46,15 +46,15 @@ const InferExplain = (() => {
     if (proof.reason === 'price') return { tone: 'stop', decision: keep, reason: candidate + ' would not be cheaper: ' + usd(item.candidateCost) + ' instead of ' + usd(item.cost) + ' for the same requests.',
       changes: 'A lower price, or a cheaper model.', more: null };
     if (proof.reason === 'retry') return { tone: 'stop', decision: keep,
-      reason: candidate + ' costs less on average, but ' + count(checked - passed) + ' of ' + plural(checked, 'checked answer') + ' were not good enough. Asking ' + current + ' again for that share would use up at least the whole saving.', open: true,
+      reason: candidate + ' costs less on average, but ' + engine.showCount(checked - passed) + ' of ' + plural(checked, 'checked answer') + ' were not good enough. Asking ' + current + ' again for that share would use up at least the whole saving.', open: true,
       changes: 'Fewer bad answers, or a lower price.', more: null };
     if (proof.reason === 'overlap') return { tone: 'wait', decision: 'Wait with the switch', open: true,
       reason: 'Daily totals disagree. Some answers may appear twice.', changes: 'Open one complete file for these days.', more: null };
     if (proof.reason === 'recent') {
       const { bad, checked, allowed, from } = proof.hold;
-      return { tone: 'wait', decision: 'Wait with the switch', open: true,
+      return { tone: 'wait', decision: 'Wait with the switch', streak: engine.wait(proof),
         reason: count(bad) + ' of the newest ' + count(checked) + ' were bad, and your goal allows ' + count(allowed) + '.',
-        changes: 'Read the ' + plural(bad, 'bad answer') + ' since ' + from + '. Check new answers until every group of newest whole days with at least 100 checks meets your goal.', more: null };
+        changes: 'Read the ' + plural(bad, 'bad answer') + ' since ' + from + '. Check new answers until every group of newest whole days with at least 100 checks meets your goal.', more: proof.hold.needed };
     }
     if (proof.stage === 'Ready') return { tone: 'go', decision: 'Switch to ' + candidate + ', step by step',
       reason: good + ', and nobody found a serious mistake. That is strong support for at least ' + goal(threshold) + ' good answers on requests like these.',
@@ -71,7 +71,7 @@ const InferExplain = (() => {
       changes: 'Better results in further checks, better instructions for ' + candidate + ', or another model.' };
   }
 
-  const checks = ({ more, first, open, many, single }) => single ? 'Perhaps none. The same checks, one line each, can be enough' : many ? 'It would take many more good answers to change this result' : open ? 'Nobody can say. It depends on how good the next answers are' : more === null ? 'More checks would not change this' : more === 0 ? 'None to start. Keep checking a few after the switch' : 'About ' + count(round(more)) + (first ? ', if all of them are good enough' : ' more, if they stay as good');
+  const checks = ({ more, first, open, many, single, streak }) => streak || (single ? 'Perhaps none. The same checks, one line each, can be enough' : many ? 'It would take many more good answers to change this result' : open ? 'Nobody can say. It depends on how good the next answers are' : more === null ? 'More checks would not change this' : more === 0 ? 'None to start. Keep checking a few after the switch' : 'About ' + count(round(more)) + (first ? ', if all of them are good enough' : ' more, if they stay as good'));
 
   /**
    * What caution costs and what it avoids: money already measured, and bad answers as a range. They

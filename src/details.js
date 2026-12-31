@@ -71,6 +71,11 @@ const InferDetails = (() => {
     const { item, change } = entry, { limits } = options;
     const plan = InferSwitch.view({ item, days, drift: change.status });
     const words = InferExplain.explain(item, limits, { change, ending: entry.ending });
+    const chart = InferCharts.evidence(item, limits);
+    if (!Number.isInteger(item.passed)) {
+      const caption = chart.querySelector('figcaption');
+      caption.textContent = caption.textContent.replace(item.passed.toLocaleString('en-US') + ' of ', InferEngine.showCount(item.passed) + ' of ');
+    }
     return [head(item.task, onclose),
       make('div', { class: 'panel-body' },
         make('div', { class: 'decision ' + words.tone },
@@ -85,8 +90,8 @@ const InferDetails = (() => {
       make('div', { class: 'panel-body' }, ...balance(item, limits, days), ...(setupLink(entry) ? [part('Next step', ...route(entry))] : []),
         make('details', { class: 'numbers' }, make('summary', {}, 'The numbers behind this'),
           make('p', { class: 'note' }, item.employee + ', ' + item.team + '. ' + item.current + ' to ' + item.candidate + '. ' + (options.days ? 'Checks count over all days. ' : '')
-            + plural(item.checked, 'answer') + ' checked. Usage in this period covers ' + plural(item.requests, 'request') + ', ' + item.passed.toLocaleString('en-US') + ' good enough, ' + plural(item.critical, 'serious mistake') + '.'),
-          InferCharts.evidence(item, limits),
+            + plural(item.checked, 'answer') + ' checked. Usage in this period covers ' + plural(item.requests, 'request') + ', ' + InferEngine.showCount(item.passed) + ' good enough, ' + plural(item.critical, 'serious mistake') + '.'),
+          chart,
           ...(item.compared > 1 ? [make('p', { class: 'note small' }, item.compared + ' models were compared for this task. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several models have several chances to look good by luck.'))] : []),
           make('p', {}, explainDrift(change, item.reason === 'recent'))),
         report(item, rows, options)),

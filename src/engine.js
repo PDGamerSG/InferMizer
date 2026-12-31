@@ -2,6 +2,10 @@
 const InferEngine = (() => {
   const policy = Object.freeze({ minimum: 40, threshold: 0.90 });
 
+  const showCount = n => (Number.isInteger(n) ? '' : 'about ') + Math.floor(n).toLocaleString('en-US');
+  const wait = item => item.reason === 'recent' ? item.hold.needed + ' good answers in a row would end the wait.' : '';
+  const repeats = 'Repeated questions count once, with their average.';
+
   // ln of the gamma function (Lanczos approximation), for positive numbers.
   const lanczos = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
   function logGamma(x) {
@@ -86,15 +90,25 @@ const InferEngine = (() => {
   // push a bad day out of all the windows that included it.
   function recent(days, threshold) {
     if (!days) return;
-    const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date));
-    let checked = 0, bad = 0;
-    for (const [i, day] of sorted.entries()) {
+    const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+    let checked = 0, bad = 0, hold, needed = 0;
+    for (const day of sorted) {
       checked += day.checked;
       bad += day.checked - day.passed;
-      if (checked < 100 || sorted[i + 1]?.date === day.date) continue;
-      const allowed = Math.floor((1 - threshold) * checked + 1e-9);
-      if (bad > allowed) return { from: day.date, checked, bad, allowed };
     }
+    // Visit the longest suffix first. Enough passes to clear it may bring a
+    // shorter suffix up to 100 answers, so check those too.
+    for (const [i, day] of sorted.entries()) {
+      if (checked + needed < 100) break;
+      if (sorted[i - 1]?.date !== day.date) {
+        const allowed = Math.floor((1 - threshold) * checked + 1e-9);
+        if (checked >= 100 && bad > allowed) hold = { from: day.date, checked, bad, allowed };
+        needed = Math.max(needed, Math.ceil((bad - 1e-9) / (1 - threshold)) - checked);
+      }
+      checked -= day.checked;
+      bad -= day.checked - day.passed;
+    }
+    if (hold) return { ...hold, needed };
   }
 
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
@@ -112,7 +126,7 @@ const InferEngine = (() => {
     if (!row.sureView || row.critical || row.unmatched || all.reason === 'ending') return all;
     if (row.judgeProof?.usable && supports(row.judgeProof.low, limits.threshold)) return all;
     const sure = one({ ...row, ...row.sureView }, limits);
-    if (all.status === 'Recommend' && sure.status === 'Recommend') return all;
+    if (all.status === 'Recommend' && sure.status === 'Recommend' || all.reason === 'recent' && sure.reason === 'recent') return all;
     if (['price','free','cost'].includes(all.reason)) return all;
     if (sure.status === 'Below quality target') return { ...all, status: sure.status, reason: sure.reason, weak: sure.weak, savings: 0 };
     return { ...all, status: 'Judge not checked', reason: 'judge', savings: 0 };
@@ -149,7 +163,7 @@ const InferEngine = (() => {
     if (checked >= limits.minimum && retry >= 0) return result('No savings', 'retry');
     if (checked < limits.minimum) return result('More samples needed', checked ? 'minimum' : 'empty');
     if (low < limits.threshold) {
-      const best = row.pending ? sequence(passed + row.pending, checked, (limits.alpha ?? 0.05) / penalty).high : high;
+      const best = row.pending ? sequence(row.possible ?? passed + row.pending, checked, (limits.alpha ?? 0.05) / penalty).high : high;
       return best < limits.threshold ? result('Below quality target', 'low') : result('More samples needed', 'uncertain');
     }
     if (hold) return result('Recent failures', 'recent');
@@ -332,6 +346,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { showCount, wait, repeats, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

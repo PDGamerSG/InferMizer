@@ -8,6 +8,7 @@ const { load, label } = require('../gateway/config');
 const { budget, journal } = require('../gateway/budget');
 const { start, prepare, highest } = require('../gateway/upstream');
 const { transcript } = require('../gateway/shadow');
+const engine = require('../src/engine');
 const { parsePairs, assess } = require('../src/judge');
 const { summarize, difference } = require('../src/performance');
 const { read, formats, unsafe } = require('./traces');
@@ -193,16 +194,17 @@ function report(pairs, jobs, models, policy, print, copies = 'one', labels = [])
       const saving = per(savings);
       needsGrade ||= pending > 0;
       const problem = (item.reason === 'person' ? ' for one person (' + weak.passed + ' of ' + weak.checked + ' graded)' : '')
+        + (item.reason === 'recent' ? '. ' + engine.wait(item) : '')
         + (item.excluded ? '. Excluded ' + item.excluded + ' older answers' : '')
         + (item.tied ? '. All ' + item.tied + ' versions must qualify' : '');
-      return { approved: status === 'Recommend', repeated, saving, text: name + ' — ' + passed + ' of ' + checked + ' passed, ' + (checked - passed - pending) + ' failed, ' + pending +
+      return { approved: status === 'Recommend', repeated, saving, text: name + ' — ' + engine.showCount(passed) + ' of ' + checked + ' passed, ' + (repeated ? '' : (checked - passed - pending) + ' failed, ') + pending +
         ' need a grade. ' + status + problem + '. ' + item.critical + ' critical. Per 1,000 requests ' + usd(per(item.candidateCost)) + ' vs ' + usd(per(item.cost)) + ' recorded, saving ' + usd(saving) +
         '. Median ' + (median === null ? 'unknown' : median + ' ms') + '. Failed calls ' + stats.candidateStats.failed };
     });
     ranked.sort((a, b) => b.approved - a.approved || (b.saving ?? -Infinity) - (a.saving ?? -Infinity));
     ranked.forEach((row, i) => print((i + 1) + '. ' + row.text));
     const copied = Math.max(...ranked.map(row => row.repeated));
-    if (copied) print(copied + ' near copies did not add independent checks. Failures still count against the person who received them. Use --count-copies if the number is the point of the task.');
+    if (copied) print(engine.repeats + ' Failures still count against the person who received them. Use --count-copies if the number is the point of the task.');
   }
   if (needsGrade) print('Answers that need a grade differ from the recorded ones. Until a judge or a person decides, they count as not passed.');
 }

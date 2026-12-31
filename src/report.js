@@ -52,7 +52,7 @@ const InferReport = (() => {
       ...(item.checked ? ['| Cost with failed answers repeated on the current model | ' + usd(item.cost) + ' | ' + usd(item.candidateCost + engine.redoCost(item)) + ' |'] : []),
       '| Cost per 1,000 requests | ' + usd(item.cost / item.requests * 1000) + ' | ' + usd(item.candidateCost / item.requests * 1000) + ' |', '',
       '## Evidence', '',
-      '- Checks passed: ' + (item.checked ? item.passed + ' of ' + item.checked + ' (' + percent(proof.rate) + ')' : 'none yet'),
+      '- Checks passed: ' + (item.checked ? engine.showCount(item.passed) + ' of ' + item.checked + ' (' + percent(proof.rate) + ')' : 'none yet'),
       '- Lowest pass rate supported at 95% confidence: ' + (item.checked ? percent(proof.bound) : 'unknown'),
       ...(item.compared > 1 ? ['- Candidates compared for this task: ' + item.compared + '. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several candidates have several chances to look good by luck.')] : []),
       '- Critical failures: ' + item.critical,

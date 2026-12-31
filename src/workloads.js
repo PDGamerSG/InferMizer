@@ -61,7 +61,7 @@ const InferWorkloads = (() => {
     if (!proof.cheaper) return 'The candidate costs ' + usd(item.candidateCost) + ' for the same requests, so there is nothing to save. Compare a cheaper one.';
     if (proof.reason === 'retry') return 'The candidate costs less on average, but in these checks ' + percent((item.checked - item.passed) / item.checked, 1) + ' of its answers failed. Answering those again with ' + item.current + (proof.equal ? ' would use up the whole saving.' : ' costs more than the estimated saving.');
     if (proof.stage === 'Not tested') return 'Check at least ' + plural(limits.minimum, 'answer') + ' to get a first result.';
-    if (proof.reason === 'recent') return 'Check new answers until every newest group of at least 100 meets your goal before you move any requests.';
+    if (proof.reason === 'recent') return engine.wait(proof) + ' Check again before you move any requests.';
     if (proof.stage === 'Ready') return 'Move a small share of requests first and keep checking answers.';
     if (proof.stage === 'Promising') return 'Check about ' + plural(proof.needed, 'more answer') + '. That could clear the quality target at the same pass rate.';
     if (ending.current?.urgent) return 'The current model ends, and this candidate is not ready. Compare another one.';
@@ -88,7 +88,7 @@ const InferWorkloads = (() => {
 
   function coverage(item) {
     return [item.tied && 'Every version on the latest day must qualify. Showing one of ' + item.tied + '.',
-      item.repeated && item.repeated + (item.repeated === 1 ? ' near copy' : ' near copies') + ' excluded from the independent count.',
+      item.repeated && engine.repeats,
       item.pending && plural(item.pending, 'ungraded answer') + ' counted as not passed.',
       item.totalsCritical && 'Critical failures in the daily totals still block this switch.',
       item.version && 'Candidate version ' + item.version + '.',

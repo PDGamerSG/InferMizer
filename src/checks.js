@@ -153,28 +153,38 @@ const InferChecks = (() => {
   }
 
   function view(list, sure, known) {
-    const families = new Set(), days = new Map(), people = new Map();
-    const row = { checked: 0, passed: 0, critical: 0, pending: 0, repeated: 0, hashes: [] };
+    const families = new Map(), days = new Map(), people = new Map();
+    const row = { checked: 0, passed: 0, critical: 0, pending: 0, possible: 0, repeated: 0, hashes: [] };
     for (const r of list) {
-      const copy = families.has(r.family);
-      families.add(r.family);
-      if (!r.critical && sure && !sure(r)) continue;
       const pass = Number(!r.critical && r.outcome === 'pass' && (!known || !!r.version));
+      // A fall concerns every answer on its own day, even without a grade.
+      const day = group(days, r.date, () => ({ date: r.date, checked: 0, passed: 0, critical: 0 }));
+      day.checked++;
+      day.passed += pass;
+      day.critical += Number(r.critical);
+      row.critical += Number(r.critical);
+      if (sure && !sure(r)) continue;
       if (r.outcome !== 'ungraded') {
         const person = group(people, r.employee, () => ({ checked: 0, passed: 0, hashes: [] }));
         person.checked++;
         person.passed += pass;
         person.hashes.push(r.id);
       }
-      if (!r.critical && copy) { row.repeated++; continue; }
-      const day = group(days, r.date, () => ({ date: r.date, checked: 0, passed: 0, critical: 0 }));
-      for (const item of [row, day]) {
-        item.checked++;
-        item.passed += pass;
-        item.critical += Number(r.critical);
+      const family = group(families, r.family, () => ({ size: 0, passed: 0, pending: 0 }));
+      family.size++;
+      family.passed += pass;
+      if (r.outcome === 'ungraded') {
+        row.pending++;
+        if (!known || r.version) family.pending++;
       }
-      row.pending += Number(r.outcome === 'ungraded');
       row.hashes.push(r.id);
+    }
+    // Each question contributes at most one pass, even across files and days.
+    for (const family of families.values()) {
+      row.checked++;
+      row.passed += family.passed / family.size;
+      row.possible += (family.passed + family.pending) / family.size;
+      row.repeated += family.size - 1;
     }
     return { ...row, people: [...people.values()], checkDays: [...days.values()] };
   }
