@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How we tested this | InferMizer</title>
+  <meta name="description" content="What was tested, what the reviews found, and what nobody has tested yet.">
+  <meta name="theme-color" content="#f5f4f7">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/tested.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+  <header class="side">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+    <nav aria-label="Workspace">
+      <a href="start.html">First decision</a>
+      <a href="app.html#overview">Overview</a>
+      <a href="app.html#workloads">Workloads</a>
+      <a href="app.html#target">Quality target</a>
+      <a href="app.html#plan">Savings plan</a>
+      <a href="app.html#people">People</a>
+      <a href="compare.html">Compare answers</a>
+      <a href="pairs.html">Answer log</a>
+      <a href="judge.html">Check the judge</a>
+      <a href="live.html">Live gateway</a>
+      <a href="setup.html">Set up the gateway</a>
+    </nav>
+    <p class="side-foot">This page is only text. No data is sent anywhere.</p>
+  </header>
+  <main class="work" id="main">
+    <p class="prototype" role="note"><strong>This is a prototype.</strong> Do not let it approve a real switch by itself. Read answers yourself before you decide.</p>
+    <div class="intro">
+      <h1 class="title">How we tested this</h1>
+      <p class="lead">Automated reviewers that did not write the code searched it for faults, simulated users tried the guides, simulations tested the approval rule, and two small real models answered invented requests on one computer.</p>
+      <p class="note">The reviewers and the users were programs, not people.</p>
+    </div>
+
+    <section class="panel raised" id="open" aria-labelledby="openTitle">
+      <div class="panel-head"><h2 class="heading" id="openTitle">What is still open</h2></div>
+      <div class="panel-body part">
+        <ul>
+          <li><strong>No real person has used it for a real switch.</strong> No company has either, so nobody has measured the savings of a real switch.</li>
+          <li>Nobody has compared it with a provider’s invoice or used it for a month of real traffic. Most providers were not tried.</li>
+          <li>A planned test of the approval rule on real models has not run yet.</li>
+          <li>It cannot tell if your checks represent real use. Take requests at random, from different people and days.</li>
+          <li>The 5% limit for wrong approvals holds for one task of one person. In a simulated team of ten people with one task and a model just under the goal, someone got a wrong approval in about 20% of runs.</li>
+          <li>A judge model that agrees with 30 of your labels can still be wrong on rare cases.</li>
+          <li>A good model waits sometimes. Without any bad answer, a yes takes 40 checks. With one bad answer in 20, it takes more than 100.</li>
+          <li>The gateway cannot notice that the end of its log was cut. A power loss was not tested.</li>
+        </ul>
+        <p>The README has <a href="https://github.com/PDGamerSG/InferMizer/blob/main/README.md#what-it-cannot-do">the full list of what it cannot do</a>.</p>
+      </div>
+    </section>
+
+    <section class="panel" id="rounds" aria-labelledby="roundsTitle">
+      <div class="panel-head"><h2 class="heading" id="roundsTitle">What the reviews found</h2><span class="note">31 December 2026</span></div>
+      <div class="panel-body part">
+        <p>Each row is one part that was reviewed, tried or repaired on this day. “Not counted” means that the records give no number. The records do not rank the faults, so we chose the worst one.</p>
+        <div class="scroll" tabindex="0" role="region" aria-labelledby="roundsTitle"><table>
+          <thead><tr><th scope="col">What it looked at</th><th scope="col">Faults</th><th scope="col">The worst one</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">The approval rule in the code</th><td>5</td><td>A model with about 55% good answers got a yes.</td></tr>
+            <tr><th scope="row">Ways to a wrong yes, and ways to lose a serious mistake</th><td>25</td><td>A serious mistake was forgotten after a full disk or a damaged file.</td></tr>
+            <tr><th scope="row">The same again, after the repairs</th><td>13</td><td>Bad answers ended a switch, and then the old good results could start it again.</td></tr>
+            <tr><th scope="row">The running gateway</th><td>13</td><td>Two files disagreed, and a serious mistake was lost when the model changed too.</td></tr>
+            <tr><th scope="row">The running gateway, second review</th><td>8</td><td>The gateway started with a log that had lost its beginning, so old warnings could be missing.</td></tr>
+            <tr><th scope="row">The repairs of the gateway log</th><td>4</td><td>After one failed write, a restart forgot the report of a serious mistake.</td></tr>
+            <tr><th scope="row">The way of the checks into the workspace</th><td>10</td><td>A serious mistake no longer blocked a person who had moved to another team.</td></tr>
+            <tr><th scope="row">Reading the checks file</th><td>8</td><td>A file that was cut lost a serious mistake and was still accepted.</td></tr>
+            <tr><th scope="row">Checks beside a usage file, by a reviewer that had not seen the code before</th><td>Not counted</td><td>Models that were tried earlier were forgotten, so a later one got a yes too easily.</td></tr>
+            <tr><th scope="row">The page First decision</th><td>Not counted</td><td>A serious mistake was forgotten when the reader saved the work and came back to the first model.</td></tr>
+            <tr><th scope="row">The rule that checks a judge model</th><td>4</td><td>A model just under the goal got a yes in 9.5% of 2,000 simulated runs. The limit is 5%.</td></tr>
+            <tr><th scope="row">The names of tasks in the gateway</th><td>6</td><td>A serious mistake in “Refund” did not stop a yes for “refund”.</td></tr>
+            <tr><th scope="row">The guides to a first decision, with three simulated new users</th><td>Not counted</td><td>Not recorded. The guides were changed after each user.</td></tr>
+            <tr><th scope="row">The way from a yes to a switch, with three simulated users</th><td>Not counted</td><td>Not recorded. The guides were changed after each user.</td></tr>
+          </tbody>
+        </table></div>
+        <p>The counted rows add up to 96. Some of these faults came from earlier repairs. The README says “more than 70”, and that the known ones are fixed. Expect that there are more.</p>
+        <p>For the judge rule and the names of tasks, the records list the repairs but do not say how the faults were found.</p>
+        <p>The same few kinds of faults came back in new places. <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/fault-kinds.md">Read which kinds, and the test for each</a>.</p>
+      </div>
+    </section>
+
+    <section class="panel" id="tests" aria-labelledby="testsTitle">
+      <div class="panel-head"><h2 class="heading" id="testsTitle">The tests today</h2></div>
+      <div class="panel-body part">
+        <p>On 31 December 2026, 950 tests passed on Node.js 22, 24 and 26. 32 storage checks passed with a real Postgres 18 database.</p>
+        <p>Some tests make random cases and check what must always be true:</p>
+        <ul>
+          <li>Another spelling of a name never changes a decision.</li>
+          <li>Splitting, repeating or sorting the checks never changes a decision.</li>
+          <li>A model that was tried earlier never makes a yes easier.</li>
+          <li>Saving and opening the work keeps every serious mistake.</li>
+          <li>One more bad answer after a switch never gives a milder message.</li>
+          <li>A restart of the gateway never brings a stopped switch back.</li>
+        </ul>
+        <p>Tests find only what somebody thought of. They do not replace a real switch.</p>
+      </div>
+    </section>
+
+    <section class="panel" id="kinds" aria-labelledby="kindsTitle">
+      <div class="panel-head"><h2 class="heading" id="kindsTitle">Measured, simulated, invented</h2></div>
+      <div class="panel-body part">
+        <h3>Measured with real models</h3>
+        <ul>
+          <li>A small local model got 44 of 48 tickets right at 93% lower cost. It was rejected for two serious mistakes. The cost of the hosted model is an estimate.</li>
+          <li>Two small local models tried three office tasks with 150 requests each. None was approved. One was right in 95% of the meeting requests and still needs more checks. <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/local-study.md#result">See every result</a>.</li>
+          <li>On the page First decision, a small local model was rejected for return requests: 105 of 150 right and one serious mistake. <a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/first-case.md">Read this case</a>.</li>
+          <li>Replaying 48 recorded requests took 19 seconds and sent nothing twice after a restart.</li>
+          <li>The gateway worked with one hosted provider.</li>
+        </ul>
+        <h3>Calculated or simulated</h3>
+        <ul>
+          <li>The approval rule lets a model that is right 88% of the time through in 0.9% of cases. This is calculated, and checked by simulation.</li>
+          <li>Comparing several candidates stays under 5% wrong approvals. This is calculated for independent errors and simulated for shared ones.</li>
+          <li>A warning about falling quality comes in 0.21% of runs of a good model. This is simulated.</li>
+        </ul>
+        <p><a href="https://github.com/PDGamerSG/InferMizer/blob/main/docs/benchmark.md">Read how these numbers were made</a>.</p>
+        <h3>Invented</h3>
+        <ul>
+          <li>The savings in the workspace, on the landing page and in the live demo are sample data. The one real test on the landing page is the exception.</li>
+          <li>The requests in all measured tests above are invented too. Only the answers, times and power were measured.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="panel" id="check" aria-labelledby="checkTitle">
+      <div class="panel-head"><h2 class="heading" id="checkTitle">Check it yourself</h2></div>
+      <div class="panel-body part">
+        <p>You need Git and Node.js 22 or newer. There is nothing else to install. The first command gets the code, and the last one runs all tests except the storage checks.</p>
+        <pre tabindex="0" aria-label="Commands that run the tests"><code>git clone https://github.com/PDGamerSG/InferMizer.git
+cd InferMizer
+node --test</code></pre>
+        <p>Run more random cases for the kinds of faults that came back. This takes about a minute.</p>
+        <pre tabindex="0" aria-label="Command that runs more random cases"><code>RUNS=600 node --test test/fault-kinds.test.js</code></pre>
+        <p>Run the simulations. Each starts from a fixed seed, so you should see the same numbers as in the guides.</p>
+        <pre tabindex="0" aria-label="Commands that run the simulations"><code>node evaluation/benchmark.js
+node evaluation/several.js --changes 31122026
+node evaluation/labels.js
+node evaluation/repeats.js
+node evaluation/hold.js
+node evaluation/weekly.js
+node evaluation/capped.js</code></pre>
+        <p>The storage checks need Docker and some packages. The <a href="https://github.com/PDGamerSG/InferMizer/blob/main/server/README.md#tests">storage guide</a> has the commands.</p>
+      </div>
+    </section>
+  </main>
+  </div>
+</body>
+</html>
