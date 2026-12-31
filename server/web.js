@@ -23,6 +23,8 @@ function pages() {
   const files = new Map(), add = (url, file, change = body => body) => files.set(url, { type: types[path.extname(url)], body: change(fs.readFileSync(file)) });
   // Workspace pages get a link to the team page. The workspace itself opens with the team's data.
   const linked = body => Buffer.from(body.toString().replace(/(<nav aria-label="Workspace"[^>]*>)/, '$1\n      <a href="team.html">Team</a>')
+    // On this server a member is signed in, so a page may not say that nothing is sent.
+    .replace('Everything runs in this page. No data is sent anywhere.', 'What you open or type on this page stays on this device. The server only sees that you loaded the page, and your sign-in.')
     .replace('<script src="src/app.js"></script>', '<script src="workspace-data.js"></script>\n  <script src="src/app.js"></script>'));
   for (const name of fs.readdirSync(root)) if (name.endsWith('.html') && name !== 'index.html') add('/' + name, path.join(root, name), linked);
   for (const folder of ['src', 'assets']) for (const name of fs.readdirSync(path.join(root, folder))) if (types[path.extname(name)]) add('/' + folder + '/' + name, path.join(root, folder, name));

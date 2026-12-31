@@ -136,6 +136,7 @@ Changes wait in Postgres until Neo4j has saved them. If Neo4j is not available, 
 
 ## Privacy
 
+- Sent: a usage CSV that an admin imports goes to the server as it is, with the names in it. The server replaces the names of people before it saves anything. Files that are opened in the workspace or on another page are not sent.
 - Stored for access: the names of members, and hashes of links and sessions.
 - Stored: pseudonyms, team, task and model names, daily totals, decisions, gateway results and an audit log. Gateway results hold no people, not even a pseudonym. Not stored: employee labels, prompts and answers. Do not put personal details into team or task names or into reasons.
 - A pseudonym is still personal data, because someone with the key can link it to a person.
