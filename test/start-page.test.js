@@ -112,7 +112,7 @@ test('the report names the rejected answers and cannot be broken by their text',
 test('the numbers that differ between two answers are named, and accepted ones come up again before anybody signs', async () => {
   const start = require('../src/start');
   assert.deepEqual(start.numbers('We sent $4,460.50 on 3 May.', 'We sent $446 on 3 May, order 77.'), { a: ['$4,460.50'], b: ['$446', '77'] });
-  for (const [a, b] of [['1,000 units', '1000 units'], ['It costs $20.00.', 'It costs $20'], ['Step 1. Wait', '1) Wait'], ['none', 'nothing'], ['5 %', '5%'], ['٣ days', '3 days']]) assert.deepEqual(start.numbers(a, b), { a: [], b: [] }, a);
+  for (const [a, b] of [['1,000 units', '1000 units'], ['It costs $20.00.', 'It costs $20'], ['1. Wait\n2. Go', '- Wait\n- Go'], ['none', 'nothing'], ['5 %', '5%'], ['٣ days', '3 days']]) assert.deepEqual(start.numbers(a, b), { a: [], b: [] }, a);
   const at = page();
   await at.enter({ task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' });
   const word = i => String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26));
@@ -155,4 +155,28 @@ test('two prices give the cost of the smaller model, and a prompt helps to get i
   }
   assert.match(at.raw('prompt').textContent, /request, smaller_answer/);
   assert.match(at.raw('prompt').textContent, /as if it was the only one/);
+});
+
+test('on a small screen one button lists every page and closes again', () => {
+  const vm = require('node:vm'), fs = require('node:fs'), path = require('node:path'), events = {};
+  const el = extra => ({ children: [], attributes: {}, events: {}, textContent: '', setAttribute(name, value) { this.attributes[name] = value; }, addEventListener(name, fn) { this.events[name] = fn; }, append(...items) { this.children.push(...items); }, focus() { this.focused = true; }, ...extra });
+  const classes = new Set(), link = { firstChild: { textContent: 'Workloads ' } }, nav = el({ querySelector: () => link, before(node) { nav.button = node; } });
+  const side = el({ querySelector: name => name === 'nav' ? nav : null, contains: () => false, classList: { add: name => classes.add(name), contains: name => classes.has(name), toggle: (name, on) => { on ? classes.add(name) : classes.delete(name); } } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'src/ui.js'), 'utf8'), { document: { querySelector: name => name === '.side' ? side : null, createElement: () => el() }, addEventListener(name, fn) { events[name] = fn; }, setTimeout: fn => fn() });
+  events.DOMContentLoaded();
+  const { button } = nav;
+  assert.equal(button.children[0].textContent, 'Workloads');
+  button.events.click();
+  assert.ok(classes.has('is-open') && button.attributes['aria-expanded'] === 'true');
+  events.keydown({ key: 'Escape' });
+  assert.ok(!classes.has('is-open') && button.focused);
+  button.events.click();
+  nav.events.click();
+  assert.equal(button.attributes['aria-expanded'], 'false');
+});
+test('in the example the note names the three answers with a wrong or missing amount and no other', () => {
+  const start = require('../src/start'), list = require('../src/judge-sample').pairs();
+  const named = list.filter(pair => { const { a, b } = start.numbers(start.words(pair.current), start.words(pair.candidate)); return a.length || b.length; });
+  assert.equal(named.length, 3);
+  assert.ok(named.some(pair => /\$4460/.test(pair.candidate.text)));
 });

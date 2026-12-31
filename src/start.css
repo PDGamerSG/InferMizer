@@ -41,3 +41,8 @@ progress { width: 8rem; }
 .panel summary { flex-wrap: nowrap; align-items: flex-start; padding-block: .6rem; }
 .panel summary::before { margin-top: .2rem; }
 #prompt { padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 10px; }
+/* On a phone the three choices stay in reach while the answers scroll. */
+@media (max-width: 40rem) {
+  #choices { position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin-inline: -.25rem; padding: .6rem .25rem; border-top: 1px solid var(--line); background: var(--sheet); }
+  #choices .button { width: auto; padding-inline: .3rem; font-size: .9375rem; }
+}

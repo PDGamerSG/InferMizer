@@ -372,10 +372,11 @@ const InferStart = (() => {
 
   /**
    * Numbers that stand in only one of two answers, as they are written: { a, b }. A wrong amount is easy to miss when the
-   * sentence around it reads well. 1,000 and 1000 are the same, and so are 20.00 and 20.
+   * sentence around it reads well. 1,000 and 1000 are the same, and so are 20.00 and 20. The
+   * numbers of a list do not count.
    */
   function numbers(first, second) {
-    const find = text => [...(text ?? '').normalize('NFKC').matchAll(/([$€£₹]\s?)?\p{Nd}+(?:[.,:]\p{Nd}+)*/gu)].map(([shown]) => {
+    const find = text => [...(text ?? '').normalize('NFKC').replace(/^[ \t]*\p{Nd}{1,2}[.)](?=\s)/gmu, '').matchAll(/([$€£₹]\s?)?\p{Nd}+(?:[.,:]\p{Nd}+)*/gu)].map(([shown]) => {
       const digits = shown.replace(/[^\p{Nd}.,:]/gu, '').replace(/\p{Nd}/gu, one => { let start = one.codePointAt(0); while (/\p{Nd}/u.test(String.fromCodePoint(start - 1)) && one.codePointAt(0) - start < 9) start--; return String(one.codePointAt(0) - start); });
       return { shown: shown.trim(), value: digits.replace(/,(?=\d{3}(?!\d))/g, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') };
     });
@@ -403,7 +404,7 @@ Requests:`;
 1. The task, the model we use for it, and a smaller model to test.
 2. How many requests this task had last month, and what they cost. The usage page of our provider shows both for each model. If several tasks share a model, estimate the part of this task.
 3. What the same requests would cost with the smaller model. Multiply the tokens on the invoice by its price list.
-4. A table with at least 60 real requests, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
+4. A table with about 60 real requests, and never fewer than 40, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
 
 Remove names, bank details and other private data first, and ask before you give company text to another model.`;
 

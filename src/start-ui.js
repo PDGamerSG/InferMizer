@@ -1,5 +1,7 @@
 (() => {
   const $ = id => document.getElementById(id);
+  // The next step comes to the top of the screen. On a phone it would otherwise stay below the edge.
+  const go = id => { $(id).focus({ preventScroll: true }); $(id).closest?.('.panel').scrollIntoView({ block: 'start' }); };
   const { make, usd, plural } = InferUI;
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
@@ -265,7 +267,7 @@
       catch (error) { wrong = error.field; throw error; }
     });
     $('exampleNote').textContent = '';
-    if (done) $('readTitle').focus();
+    if (done) go('readTitle');
     else if (wrong) { $(wrong).setAttribute('aria-invalid', 'true'); $(wrong).setAttribute('aria-describedby', 'costProblem'); $(wrong).focus(); }
   });
   const picked = (id, where, work) => $(id).addEventListener('change', async event => {
@@ -342,7 +344,7 @@
       state.switched = switched ? { ...switched, date: day } : { date: day, batch: last, read: state.labels.length, version: lastItem?.version ?? undefined };
       state.redate = false;
       unsaved ||= !state.example;
-    }).then(done => { if (done) $('watchTitle').focus(); });
+    }).then(done => { if (done) go('watchTitle'); });
   });
   const answered = same => () => {
     const version = InferStart.mixedVersion(state.pairs);
@@ -350,7 +352,7 @@
     if (same && state.switched && !state.switched.version) state.switched = { ...state.switched, version, back: state.switched.back?.version ? undefined : state.switched.back };
     unsaved ||= !state.example;
     render();
-    $('readTitle').focus();
+    go('readTitle');
   };
   $('sameVersion').addEventListener('click', answered(true));
   $('otherVersion').addEventListener('click', answered(false));
@@ -360,9 +362,9 @@
     state.switched = undefined;
     unsaved ||= !state.example;
     render();
-    $('decisionTitle').focus();
+    go('decisionTitle');
   });
-  $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); $('decisionTitle').focus(); });
+  $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); go('decisionTitle'); });
   $('more').addEventListener('click', () => { state.stopped = false; render(); $('request').focus(); });
   // Nothing is stored in the browser, so leaving with unsaved labels asks first.
   addEventListener('beforeunload', event => { if (unsaved) event.preventDefault(); });
@@ -390,7 +392,7 @@
     });
     problem('readProblem');
     $('exampleNote').textContent = 'You see invented requests and prices. 30 answers are already read. Go on in step 3.';
-    $('readTitle').focus();
+    go('readTitle');
   });
   render();
 })();
