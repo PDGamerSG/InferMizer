@@ -331,7 +331,7 @@ async function main(args) {
   }
   if (rows.some(row => row.unknownCost && !row.critical)) throw new Error('Some pairs have no cost');
   if (options.csv) {
-    if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
+    if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 answers that you and the judge both accept on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
     parse(text);
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });

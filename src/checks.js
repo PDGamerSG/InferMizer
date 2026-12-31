@@ -118,13 +118,16 @@ const InferChecks = (() => {
       part.size++;
       if (part === groups.rule || r.basis === 'person') {
         part.labels++;
-        if (r.outcome === 'pass') part.passed++;
+        if (r.outcome === 'pass' && r.grade !== 'fail') part.passed++;
       }
     }
-    if (!graders.size || graders.size === 1 && graders.has('unknown')) return { sure: r => r.sure };
-    const { pass, fail } = groups, labels = pass.labels + fail.labels, judged = pass.size + fail.size;
-    const usable = graders.size === 1 && !graders.has('self') && labels >= 30 && pass.labels &&
-      pass.labels - pass.passed <= 0.15 * pass.labels && errors <= 0.1 * (judged + errors);
+    if (!graders.size) return { sure: r => r.sure };
+    if (graders.has('unknown')) return { sure: r => r.basis === 'person' || r.basis === 'rule' && r.sure && r.outcome === 'fail' };
+    const { pass, fail } = groups, labels = pass.passed, judged = pass.size + fail.size;
+    // Rejections can neither qualify the judge nor dilute grading errors.
+    const rejected = pass.labels - labels;
+    const usable = graders.size === 1 && !graders.has('self') && labels >= 30 &&
+      rejected <= 0.15 * pass.labels && errors <= 0.1 * (pass.size - rejected + errors);
     const low = stratifiedLower(Object.values(groups)).low;
     const sure = r => r.basis === 'person' || r.basis === 'rule' && (r.outcome === 'fail' ||
       judged > 0 && parseInt(r.id.slice(0, 8), 16) / 2 ** 32 < labels / judged);

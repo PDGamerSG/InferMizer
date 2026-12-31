@@ -62,7 +62,9 @@ If a change needs a second reader, change this page first and say why.
 ## Joining independently graded exports
 
 A single `sure` flag cannot tell us whether a person agreed with the judge.
-For example, two batches with 20 labels each can pass the 30-label check together.
+The judge needs 30 independent answers that you and the judge both accept.
+Only these agreements increase the share of fixed-rule passes that may count.
+Rejected answers cannot offset grading errors.
 So the judge also writes `grade` (pass, fail or error before a label) and `grader`
 (16 hex digits for the judge and rubric, or "self" for a judge of its own work).
 These two fields travel together. Recompute the share and proof after joining,
