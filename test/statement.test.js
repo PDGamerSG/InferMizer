@@ -22,7 +22,7 @@ const at = n => new Date(Date.parse('2026-12-01T10:00:00.000Z') + n * 60000).toI
 // Only the log survives a restart.
 function machine() {
   let gate, cards, time = Date.parse(at(600)), full = false, version = 'v1', number = 0;
-  const config = configure({ providers: { p: { url: 'https://example.org' } }, models: { tiny: { provider: 'p', price: { input: 1, output: 1 } }, large: { provider: 'p', price: { input: 10, output: 20 } }, small: { provider: 'p', price: { input: 1, output: 2 } } } }).models, log = [];
+  const config = configure({ providers: { p: { url: 'https://example.org' } }, models: { tiny: { provider: 'p', price: { input: 1, output: 1 } }, large: { provider: 'p', price: { input: 10, output: 20 } }, small: { provider: 'p', price: { input: 1, output: 2 } } } }).models, log = [], told = [];
   const targets = (a, b) => [a, b].map(name => identity(config.get(name), name === 'small' ? version : undefined).target).join('\n');
   function restart() {
     gate?.retry();
@@ -31,7 +31,7 @@ function machine() {
     fs.writeFileSync(file, log.map((entry, i) => JSON.stringify({ n: i + 1, ...entry }) + '\n').join(''));
     const journal = log.length ? readLog(file) : state();
     cards = scorecards(structuredClone(cards?.save() ?? []), policy, targets, () => {}, (where, totals, facts) => gate.copy(where, totals, facts));
-    gate = routes({ journal, cards, settings, policy, targets, now: () => time, random: () => 0, currentVersion: () => true, log(entry) { if (full) throw new Error('Disk full'); log.push(structuredClone(entry)); } });
+    gate = routes({ journal, cards, settings, policy, targets, now: () => time, random: () => 0, currentVersion: () => true, ended: entry => told.push(['traffic back', entry.reason]), checked: () => told.push(['quality']), log(entry) { if (full) throw new Error('Disk full'); log.push(structuredClone(entry)); } });
     gate.check(config);
   }
   restart();
@@ -41,7 +41,8 @@ function machine() {
   const copy = pass => { const pair = { task: place.task, currentModel: place.current, candidateModel: place.candidate, employee: 'A', date: new Date(time).toISOString().slice(0, 10), id: 'c' + ++number, current: { text: 'ok', costMicros: 100 }, candidate: { text: 'ok', costMicros: 10, ...(!pass && { error: 'Failed' }) } }; cards.add(pair); gate.compared(pair); };
   const report = (checked, passed, name, more = {}) => gate.supply({ ...more, ...place, checked, passed, critical: 0, cost: 1000, candidateCost: 100, newest: new Date(time).toISOString().slice(0, 10), oldest: new Date(time).toISOString().slice(0, 10), digest: name.toString(16).padStart(64, '0') });
   const other = (checked, passed) => gate.supply({ ...place, candidate: 'tiny', checked, passed, critical: 0, cost: 1000, candidateCost: 100 });
-  return { other, copy, report, restart, counts, log, say: more => gate.state({ ...place, writer: 'First decision', says: 'no', reason: 'The usage file and the checks disagree.', made: at(0), ...more }),
+  const work = () => { for (let i = 0; i < 12; i++) { const choice = gate.pick(place, 'large'); if (choice) gate.record(choice, 'candidate', { ok: true, milliseconds: 1 }); } };
+  return { told, work, other, copy, report, restart, counts, log, say: more => gate.state({ ...place, writer: 'First decision', says: 'no', reason: 'The usage file and the checks disagree.', made: at(0), ...more }),
     refusedSay(more) { return refused(() => this.say(more)); }, promote: more => refused(() => gate.promote({ ...place, ...more })), clear: more => refused(() => gate.clear({ ...place, reason: 'Checked by hand', ...more })), clearing: more => gate.clear({ ...place, reason: 'Checked by hand', ...more }),
     stop: () => refused(() => gate.rollback(place)), model: () => { version += 'x'; gate.forget('small'); }, price: () => { config.get('small').price.output++; }, wait: n => { time += n * day; }, disk: value => { full = value; if (!value) gate.retry(); },
     fail: () => { for (let i = 0; i < 40; i++) { const choice = gate.pick(place, 'large'); if (choice) gate.record(choice, 'candidate', { ok: false, milliseconds: 1 }); } },
@@ -303,4 +304,38 @@ test('a no that a yes takes back costs a good model nothing', () => {
   n.say({ says: 'yes', reason: undefined, made: at(1) });
   assert.equal(n.status(), 'Recommend');
   assert.equal(n.promote(), '');
+});
+test('a switch that never carried traffic does not say that traffic went back', () => {
+  for (const [name, bad] of [['a bad report', m => m.report(200, 100, 9)], ['an expiry', m => m.wait(40)]]) {
+    const m = machine();
+    m.report(200, 200, 1);
+    m.say();
+    assert.match(m.promote(), /statement/);
+    bad(m);
+    m.status();
+    m.seen();
+    assert.deepEqual(m.told, [], name);
+    for (const entry of m.log.filter(entry => entry.action === 'roll back')) { assert.equal(entry.from, 0, name); assert.match(entry.reason, /^It was not running\. /, name); }
+  }
+  // A running switch that a no stops tells it once, and not again when its evidence ends later.
+  const n = running();
+  n.say();
+  assert.equal(n.told.length, 1);
+  n.report(200, 100, 9);
+  n.seen();
+  assert.equal(n.told.length, 1);
+});
+test('copies that fail after a finished switch was stopped raise no alert about its quality', () => {
+  const m = running();
+  m.work();
+  m.told.length = 0;
+  for (let i = 0; i < 130; i++) m.copy(i % 9 !== 0);
+  const before = m.told.filter(([kind]) => kind === 'quality').length;
+  assert.ok(before > 0, 'a finished switch that runs is watched');
+  const n = running();
+  n.work();
+  n.say();
+  n.told.length = 0;
+  for (let i = 0; i < 130; i++) n.copy(i % 9 !== 0);
+  assert.deepEqual(n.told, []);
 });

@@ -480,12 +480,13 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   function end(route, reason, by) {
     const live = windowOf(route.id);
-    const entry = event('roll back', route, { by, reason, ...(by === 'statement' && { route: { ...route, halted: true } }), from: route.share, share: 0,
+    // A stopped switch had no traffic, so nothing goes back and nobody needs an alert. Only the log says that its place ended.
+    const entry = event('roll back', route, { by, reason: route.halted ? 'It was not running. ' + reason : reason, ...(by === 'statement' && { route: { ...route, halted: true } }), from: route.halted ? 0 : route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
     // A slow answer says nothing about whether it is right, so the checks stay. Only a person starts the switch again.
     if (['operator', 'statement'].includes(by) || /^Slow responses/.test(reason)) commit(entry, true);
     else retire(route, reason, false, 'roll back', entry);
-    ended(entry);
+    if (!route.halted) ended(entry);
     return entry;
   }
 
@@ -538,7 +539,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       end(route, 'Answers got worse after the switch: ' + bad + ' of ' + list.length + ' checked answers fail.', 'guard');
     } else {
       review(route);
-      if (active.has(route.id)) checked(route, counts);
+      if (active.has(route.id) && !route.halted) checked(route, counts);
     }
   }
   function forget(model) {
