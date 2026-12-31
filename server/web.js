@@ -19,7 +19,7 @@ const largest = { json: 64 * 1024, csv: 8 * 1024 * 1024 };
 class Refused extends Error { constructor(message, status) { super(message); this.status = status; } }
 
 // Only files found here at the start can be requested, so no address can reach anything else.
-function pages() {
+function pages(places) {
   const files = new Map(), add = (url, file, change = body => body) => files.set(url, { type: types[path.extname(url)], body: change(fs.readFileSync(file)) });
   // Workspace pages get a link to the team page. The workspace itself opens with the team's data.
   const linked = body => Buffer.from(body.toString().replace(/(<nav aria-label="Workspace"[^>]*>)/, '$1\n      <a href="team.html">Team</a>')
@@ -28,10 +28,20 @@ function pages() {
     .replace('<script src="src/app.js"></script>', '<script src="workspace-data.js"></script>\n  <script src="src/app.js"></script>'));
   for (const name of fs.readdirSync(root)) if (name.endsWith('.html') && name !== 'index.html') add('/' + name, path.join(root, name), linked);
   for (const folder of ['src', 'assets']) for (const name of fs.readdirSync(path.join(root, folder))) if (types[path.extname(name)]) add('/' + folder + '/' + name, path.join(root, folder, name));
-  for (const name of fs.readdirSync(path.join(__dirname, 'web'))) add('/' + name, path.join(__dirname, 'web', name));
+  const told = body => places ? Buffer.from(body.toString().replace(/(<span id="places">)[^<]*/, '$1' + places)) : body;
+  for (const name of fs.readdirSync(path.join(__dirname, 'web'))) add('/' + name, path.join(__dirname, 'web', name), name === 'team.html' ? told : undefined);
   // Visitors start in the workspace right away: with sample data, or with the team's data on a member's device.
   files.set('/', files.get('/app.html')).set('/index.html', files.get('/app.html'));
   return files;
+}
+
+// Members should know which companies hold their data. Only what the server can see itself is said.
+function providers({ RENDER, DATABASE_URL }) {
+  let host = '';
+  try { host = new URL(DATABASE_URL).hostname; } catch { /* An address in another form names nobody. */ }
+  const server = RENDER === 'true' && 'Render runs this server', database = /\.neon\.tech$/.test(host) && 'Neon holds the database';
+  const known = [server, database].filter(Boolean);
+  return known.length ? known.join(', and ') + '.' + (known.length < 2 ? ' Ask the person who runs this server where the rest is.' : ' Both are outside companies.') : undefined;
 }
 
 function siteAddress(value) {
@@ -43,10 +53,10 @@ function siteAddress(value) {
   return url.origin;
 }
 
-function createServer(database, { origin, key, addressHeader, log = console.error }) {
+function createServer(database, { origin, key, addressHeader, places, log = console.error }) {
   if (addressHeader && !addressHeaders.includes(addressHeader)) throw new Error('INFERMIZER_ADDRESS_HEADER must be one of ' + addressHeaders.join(', '));
   origin = siteAddress(origin);
-  const site = new URL(origin), secure = site.protocol === 'https:', files = pages(), login = accounts(database);
+  const site = new URL(origin), secure = site.protocol === 'https:', files = pages(places), login = accounts(database);
   // No total for everybody: one visitor could use it up and lock all others out.
   const every = limiter(Infinity, 600), entry = limiter(Infinity, 60);
   const cookieName = (secure ? '__Host-' : '') + 'session';
@@ -144,9 +154,9 @@ if (require.main === module) (async () => {
   const { DATABASE_URL: address, INFERMIZER_PSEUDONYM_KEY: key, INFERMIZER_WEB_ORIGIN: origin, INFERMIZER_ADDRESS_HEADER: addressHeader, PORT: port, HOST: host } = process.env;
   if (!address || !key || key.length < 32) throw new Error('Set DATABASE_URL and an INFERMIZER_PSEUDONYM_KEY of at least 32 characters');
   siteAddress(origin ?? '');
-  const database = await connect(address, { max: 10 }), app = createServer(database, { origin, key, addressHeader });
+  const database = await connect(address, { max: 10 }), app = createServer(database, { origin, key, addressHeader, places: providers(process.env) });
   console.log('Listening on port ' + await app.listen(Number(port) || 8795, host || '127.0.0.1') + ' for ' + origin);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { app.close(); database.close(); });
 })().catch(error => { console.error(error.severity ? 'Database error ' + error.code : error.message || error.code); process.exitCode = 1; });
 
-module.exports = { createServer, siteAddress };
+module.exports = { createServer, siteAddress, providers };
