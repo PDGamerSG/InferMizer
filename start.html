@@ -112,6 +112,19 @@
         <p class="note" id="decisionWait">Read some answers first.</p>
         <div id="decision" class="part" aria-live="polite"></div>
         <div id="next" class="part" hidden></div>
+        <form id="switch" class="part" novalidate hidden>
+          <div class="field day"><label for="switched">Day of the switch</label><input type="date" id="switched"></div>
+          <div class="files"><button class="button" type="submit">Start the weekly check</button></div>
+          <p class="problem" id="switchProblem" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="panel" id="watch" aria-labelledby="watchTitle" hidden>
+      <div class="panel-head"><h2 class="heading" id="watchTitle" tabindex="-1">5. After the switch</h2><span class="note" id="watchDone"></span></div>
+      <div class="panel-body part">
+        <div id="watchText" aria-live="polite"></div>
+        <p class="note">Each week, take new requests at random, get both answers, and open them in step 3 as a new table. Save your work each time.</p>
       </div>
     </section>
   </main>
@@ -128,6 +141,8 @@
   <script src="src/judge.js"></script>
   <script src="src/judge-sample.js"></script>
   <script src="src/ui.js"></script>
+  <script src="src/decision-page.js"></script>
+  <script src="src/watch.js"></script>
   <script src="src/start.js"></script>
   <script src="src/start-ui.js"></script>
 </body>

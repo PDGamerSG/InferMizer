@@ -3,7 +3,7 @@
   const { make, usd, plural } = InferUI;
   const limits = InferEngine.policy;
   const local = () => { const now = new Date(), two = n => String(n).padStart(2, '0'); return now.getFullYear() + '-' + two(now.getMonth() + 1) + '-' + two(now.getDate()); };
-  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false });
+  const empty = () => ({ csv: '', rows: [], item: undefined, pairs: [], labels: [], earlier: [], kept: 0, example: false, last: undefined, stopped: false, switched: undefined });
   let state = empty(), works = new Map(), shown;
 
   const { words: text, request } = InferStart;
@@ -144,10 +144,11 @@
   function showNext(result, words) {
     const { item, shortest, left, read, settled } = result;
     const bad = InferStart.rejected(state.pairs, state.labels, prepared), steps = [], link = (href, name) => make('a', { href }, name);
-    if (words.tone === 'go') steps.push(
+    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched + '. Step 5 says what to do now.'));
+    else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
-      make('li', {}, 'Go on reading a few answers every week. A model can change without notice.'));
+      make('li', {}, 'After the switch, enter its day below. Step 5 then tells you what to read each week. A model can change without notice.'));
     else if (words.tone === 'wait' && item.status === 'Recommend') steps.push(make('li', {}, 'Read on. ' + plural(left, 'answer') + ' left in this file.'));
     else if (item.reason === 'recent' || item.status === 'More samples needed') steps.push(
       make('li', {}, left ? 'Read on. ' + plural(left, 'answer') + ' left in this file.' : 'Add new requests at the end of your table and open it again. Your labels stay.'),
@@ -161,11 +162,13 @@
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the report'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, equal: settled - result.broken, broken: result.broken, shortest,
+          dates: result.dates, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
+        make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.file, 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
         make('a', { href: 'app.html', target: '_blank', rel: 'noopener' }, 'Open the workspace in a new tab')),
-      make('p', { class: 'note small' }, 'The report holds the rejected answers in full, so keep it private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
+      make('p', { class: 'note small' }, 'The page is for the person who is responsible. It holds up to five rejected answers, and the full report up to fifty. Keep both private. To see all tasks together, open the usage CSV in the workspace and then choose Add checks. '
         + (item.employee.includes(', ') ? 'It decides for each person, so each needs enough checks. This page decides for the whole task.' : 'Several people can add their checks files to the same usage.')));
   }
 
@@ -184,6 +187,18 @@
     if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
 
+  // After a switch. The message can name a winner, so it also waits until the reader stops.
+  function showWatch(result) {
+    const { switched } = state, open = reads(result) && state.labels.length, yes = result && !open && result.item.checked && InferStart.say(result, limits).tone === 'go';
+    $('switch').hidden = !yes || Boolean(switched);
+    $('watch').hidden = !switched;
+    if (!switched) return;
+    $('watchDone').textContent = 'Switched on ' + switched;
+    const { state: kind, title, text: detail } = open ? { state: 'read', title: 'Hidden while you read', text: 'Stop in step 3 to see how the smaller model does.' }
+      : InferWatch.watch({ item: result.item, dates: result.dates, switched, today: local() }, limits);
+    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', done: 'go' }[kind] ?? 'wait') }, make('p', { class: 'decision-title' }, title), make('p', {}, detail)));
+  }
+
   let prepared, previous;
   function render() {
     showCosts();
@@ -194,6 +209,7 @@
     const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
     showReading(result);
     showDecision(result);
+    showWatch(result);
   }
 
   // Say what went wrong beside its step, and leave the page as it was.
@@ -268,6 +284,14 @@
     if (!state.last || state.stopped || state.labels.at(-1)?.id !== state.last) return;
     Object.assign(state, { labels: state.labels.slice(0, -1), last: undefined });
     render();
+  });
+  $('switch').addEventListener('submit', event => {
+    event.preventDefault();
+    attempt('switchProblem', () => {
+      const day = $('switched').value;
+      if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || day > local()) throw Error('Enter the day of the switch, not later than today');
+      state.switched = day;
+    }).then(done => { if (done) $('watchTitle').focus(); });
   });
   $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); $('decisionTitle').focus(); });
   $('more').addEventListener('click', () => { state.stopped = false; render(); $('request').focus(); });

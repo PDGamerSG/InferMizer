@@ -148,8 +148,8 @@ const InferStart = (() => {
   }
 
   // One file holds the whole state, so that a person can go on another day.
-  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false }) {
-    return { csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched }) {
+    return { csv, earlier, switched, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
   }
   function save(state, others = []) {
     // Many tasks can come from one usage file. It is stored once.
@@ -183,8 +183,9 @@ const InferStart = (() => {
       if (!read.delete(pair.id) && !settled(pair)) break;
     }
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
+    if (state.switched !== undefined && !(/^\d{4}-\d\d-\d\d$/.test(state.switched) && Number.isFinite(Date.parse(state.switched)))) throw Error('The saved date of the switch is not a date');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
-    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example };
+    return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched };
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
@@ -213,17 +214,17 @@ const InferStart = (() => {
   /** Only the fixed order can add passes. A known failure counts even beyond a gap. */
   function progress(pairs, labels, prepared) {
     const read = new Map(matching(pairs, labels, prepared).map(label => [label.id, label])), taken = [];
-    let next, left = 0, count = 0;
+    let next, left = 0, count = 0, broken = 0;
     for (const { pair, outcome } of (prepared ?? prepare(pairs)).list) {
       const label = read.get(pair.id);
       if (label) {
         if (!next || label.critical || label.choice === 'current') { taken.push(pair); count++; }
       } else {
         if (outcome === 'unscored') { next ??= pair; left++; }
-        else if (!next || outcome === 'fail') taken.push(pair);
+        else if (!next || outcome === 'fail') { taken.push(pair); if (outcome === 'fail') broken++; }
       }
     }
-    return { taken, next, read: count, settled: taken.length - count, left };
+    return { taken, next, read: count, settled: taken.length - count, broken, left };
   }
 
   // Trials belong to the task, even when another person tried a model or the
@@ -316,7 +317,7 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
-    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, dates: taken.map(pair => pair.date), shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;
