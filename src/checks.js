@@ -192,9 +192,13 @@ const InferChecks = (() => {
       row.hashes.push(r.id);
     }
     // Each question contributes at most one pass, even across files and days.
+    // Carry rounding error so a whole sum of fractions displays as a whole count.
+    let error = 0;
     for (const family of families.values()) {
       row.checked++;
-      row.passed += family.passed / family.size;
+      const value = family.passed / family.size - error, sum = row.passed + value;
+      error = (sum - row.passed) - value;
+      row.passed = sum;
       row.possible += (family.passed + family.pending) / family.size;
       row.repeated += family.size - 1;
     }

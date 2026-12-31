@@ -111,16 +111,14 @@
 
     // Even a total can give away the verdict when the task has only one pair.
     const counts = new Map(report.reports.flatMap(r => r.tasks.map(task => [task, r.people?.reviewed])));
-    const support = InferJudge.support(pairs, labels);
     const hidden = new Set(pairs.filter(p => p.judge && !counts.get(p.task) && !byId.has(p.id)).map(p => p.task));
     const decisions = InferJudge.assess(pairs, labels).decisions.filter(item => !hidden.has(item.task));
     $('resultTable').hidden = !decisions.length;
     $('results').replaceChildren(...decisions.map(item => {
-      const count = item.judgeProof?.labels ?? 0;
-      const estimate = support.find(row => row.task === item.task && row.current === item.current && row.candidate === item.candidate);
+      const estimate = item.judgeProof, count = estimate?.labels ?? 0;
       return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, InferEngine.showCount(item.passed) + ' of ' + item.checked + (item.repeated ? '. ' + InferEngine.repeats : '')),
         make('td', {}, item.critical), make('td', {}, percent(item.bound, 1)),
-        make('td', {}, !estimate?.judged ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more answer') + ' you both accept' : percent(estimate.low, 1)),
+        make('td', {}, !estimate ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more answer') + ' you both accept' : percent(estimate.low, 1)),
         make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : item.reason === 'recent' ? '. ' + InferEngine.wait(item) : '')));
     }));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)

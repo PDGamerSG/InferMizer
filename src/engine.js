@@ -3,7 +3,7 @@ const InferEngine = (() => {
   const policy = Object.freeze({ minimum: 40, threshold: 0.90 });
 
   const showCount = n => (Number.isInteger(n) ? '' : 'about ') + Math.floor(n).toLocaleString('en-US');
-  const wait = item => item.reason === 'recent' ? item.hold.needed + ' good answers in a row would end the wait.' : '';
+  const wait = item => item.hold.needed === 1 ? 'One good answer would end the wait.' : item.hold.needed + ' good answers in a row would end the wait.';
   const otherFailure = item => 'This model made ' + item.otherCritical + ' serious mistake' + (item.otherCritical === 1 ? '' : 's') + ' for another person.';
   const repeats = 'Repeated questions count once, with their average.';
 

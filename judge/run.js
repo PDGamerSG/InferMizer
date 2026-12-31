@@ -294,10 +294,12 @@ async function main(args) {
   const report = judge.audit(results, labels, { copies }), decided = judge.applyLabels(results, labels);
   const scripts = byScript(decided);
   const assessment = judge.assess(results, labels, { copies });
-  for (const item of assessment.decisions) console.log(item.task + ', ' + item.candidate + ': passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', ' + item.critical + ' critical'
-    + (item.pending ? ', ' + item.pending + ' without a result' : '') + (item.repeated ? '. ' + engine.repeats : ''));
-  for (const item of judge.support(results, labels, { copies })) {
-    if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only the answers that you labelled count, and the same share of the answers that a fixed rule passed'));
+  for (const item of assessment.decisions) {
+    const name = item.task + ', ' + item.candidate;
+    console.log(name + ': passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', ' + item.critical + ' critical'
+      + (item.pending ? ', ' + item.pending + ' without a result' : '') + (item.repeated ? '. ' + engine.repeats : ''));
+    const proof = item.judgeProof;
+    if (proof) console.log(name + ': you and the judge both accepted ' + proof.labels + ' answers. Your labels support at least ' + (proof.low * 100).toFixed(1) + '%.');
   }
   // IDs only. The answers stay in the file.
   const list = (name, ids) => { if (ids.length) console.log(name + ': ' + ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '')); };
