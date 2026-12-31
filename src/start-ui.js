@@ -22,7 +22,9 @@
   // Each task and model pair keeps its own answers. A candidate that somebody read before counts as a try.
   const place = item => JSON.stringify([item.task, item.current, item.candidate]);
   function remember() {
-    if (!state.example && state.pairs.length) works.set(place(state.item), { ...state });
+    if (!state.example && (state.pairs.length || state.rows.some(row => row.checked || row.version || row.compared))) {
+      works.set(place(state.item), { ...state });
+    }
   }
   function choose(item) {
     const prior = works.get(place(item));
@@ -34,17 +36,20 @@
       if (evidence(prior.rows).some(row => !current.has(row))) throw Error('This would remove earlier checks. Keep them in the usage CSV when changing costs');
     }
     const earlier = new Map();
-    if (!prior) for (const work of works.values()) {
+    function tried(one) {
+      const key = JSON.stringify([one.candidate, one.version]);
+      if (one.candidate !== item.candidate && (!earlier.has(key) || one.since < earlier.get(key).since)) earlier.set(key, one);
+    }
+    // Opening a table does not reserve a place. The first decision does.
+    if (prior && InferStart.progress(prior.pairs, prior.labels).taken.length) prior.earlier.forEach(tried);
+    else for (const work of works.values()) {
       if (!sameTask(work.item)) continue;
-      for (const one of work.earlier) earlier.set(one.candidate, one);
-      const { taken } = InferStart.progress(work.pairs, work.labels);
-      if (taken.length) {
-        const candidate = work.item.candidate, since = taken.reduce((day, pair) => pair.date < day ? pair.date : day, taken[0].date);
-        earlier.set(candidate, { candidate, since });
+      work.earlier.forEach(tried);
+      for (const pair of InferStart.progress(work.pairs, work.labels).taken) {
+        tried({ candidate: work.item.candidate, version: pair.candidate.version || undefined, since: pair.date });
       }
     }
-    earlier.delete(item.candidate);
-    state = { ...empty(), earlier: [...earlier.values()], ...prior, csv: state.csv, rows: state.rows, item };
+    state = { ...empty(), ...prior, earlier: [...earlier.values()], csv: state.csv, rows: state.rows, item };
   }
   function costs(csv) {
     const rows = InferUsage.parse(csv), [first] = InferStart.tasks(rows);

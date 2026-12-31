@@ -328,7 +328,7 @@ const InferStart = (() => {
       '- What would change it: ' + safe(text.changes), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
       '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal or one was broken: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
       ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They stay in the reading list.'] : []),
-      ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate)).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
+      ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate + (one.version ? ' (' + one.version + ')' : ''))).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
       'The person did not see which model wrote which answer. “Good enough” means at least as good as the answer of ' + safe(item.current) + '. InferMizer is a prototype. A person must decide.', '',
       '## Rejected answers of ' + safe(item.candidate) + ' (' + bad.length + ')', '', ...(bad.length ? [] : ['None.', '']),
       ...bad.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + (one.serious ? 'Serious mistake' : 'Worse than today'), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']),

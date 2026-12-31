@@ -373,3 +373,36 @@ test('new gateway prices cannot silently leave a stale approval', () => {
   const next = start.renew(list, labels, changed);
   assert.equal(start.decide(rows, item, next.pairs, labels).item.status, 'No savings');
 });
+
+test('opening a table early does not reserve the first try', async () => {
+  const { enter, open, get, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(50));
+  await enter({ ...fields, candidate: 'Other' });
+  await open('answers', equal(50));
+  await enter(fields);
+  for (let i = 0; i < 50; i++) choose('same');
+  assert.doesNotMatch(get('decision').text, /Switch/);
+});
+
+test('usage still blocks if the price changes before answers were opened', async () => {
+  const { open, enter, get } = page();
+  await open('usage', usage.header + ',compared,version\n' + daily('Ana', '100,97,3'));
+  await enter(fields);
+  await open('answers', equal(50));
+  assert.doesNotMatch(get('decision').text, /Switch/);
+});
+
+test('versions tried on the first model still count on the next one', async () => {
+  const { enter, open, get, saved } = page();
+  await enter(fields);
+  const versions = gateway(pairs(4));
+  versions.forEach((pair, i) => { pair.candidate = { ...pair.current, version: i < 2 ? 'old' : 'new' }; });
+  await open('answers', lines(versions));
+  await enter({ ...fields, candidate: 'Other' });
+  await open('answers', equal(60));
+  get('save').events.click();
+  const back = start.open(saved.at(-1));
+  const result = start.decide(back.rows, back.item, back.pairs, back.labels, undefined, back.earlier);
+  assert.equal(result.item.compared, 3);
+});
