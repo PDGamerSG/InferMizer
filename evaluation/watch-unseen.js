@@ -62,7 +62,32 @@ function unseen({ goal = 0.9, from = 0.95, to = from, seed, runs = 2000, weeks =
   return { doubt: doubts / runs, four: back.filter(week => week <= 4).length / runs, back: back.length / runs, median: Number.isFinite(middle) ? middle : null,
     mean: back.length ? back.reduce((sum, week) => sum + week, 0) / back.length : null, extra: extra / seen };
 }
-module.exports = { unseen, lines };
+/**
+ * A similar rule, calculated exactly and not simulated. The sum is the bad answers minus 2.3 for each 25 answers, never
+ * below zero. From 2 on somebody reads 50 more in the same week, and only after them the alarm can come, from 4 on.
+ * Returns the chance of an alarm in 26 weeks and the mean week of the alarm, for a steady rate of good answers.
+ */
+function exact(rate) {
+  const chances = n => { const list = [rate ** n]; for (let k = 1; k <= n; k++) list.push(list[k - 1] * (n - k + 1) / k * (1 - rate) / rate); return list; };
+  const table = chances(25), more = chances(50);
+  // Tenths, so that the sums stay whole numbers.
+  let open = new Map([[0, 1]]), left = 1, mean = 0, half;
+  for (let week = 1; week <= 26 || left > 1e-9; week++) {
+    const next = new Map(), put = (sum, chance) => next.set(sum, (next.get(sum) ?? 0) + chance);
+    let alarm = 0;
+    for (const [before, chance] of open) table.forEach((one, bad) => {
+      const sum = Math.max(0, before + 10 * bad - 23);
+      if (sum < 20) put(sum, chance * one);
+      else more.forEach((two, worse) => { const then = Math.max(0, sum + 10 * worse - 46); if (then >= 40) alarm += chance * one * two; else put(then, chance * one * two); });
+    });
+    mean += week * alarm;
+    left -= alarm;
+    if (week === 26) half = 1 - left;
+    open = next;
+  }
+  return { half, mean };
+}
+module.exports = { unseen, lines, exact };
 
 if (require.main === module) {
   const pct = value => (value * 100).toFixed(0) + '%', rate = value => +(value * 100).toFixed(1) + '%';
