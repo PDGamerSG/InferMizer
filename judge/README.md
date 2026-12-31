@@ -77,7 +77,7 @@ The graded file stores the task rubric and its ID. The ID includes a hash of the
 
 ## Check the judge
 
-Open [judge.html](../judge.html) and select the graded file. Read the rubric beside the request. Choose an answer before you see what the judge found missing in that pair. Label at least 30 pairs for each rubric. The page shows these checks separately for each rubric.
+Open [judge.html](../judge.html) and select the graded file. Read the rubric beside the request. Choose an answer before you see what the judge found missing in that pair. For each rubric, keep labelling in the order shown until you and the judge both accept at least 30 answers. The page shows these checks separately for each rubric.
 
 - how often you rejected an answer that the judge accepted
 - whether the order or the length of the answers changes the scores
@@ -91,7 +91,9 @@ Old label files still open. Without a hash, an old choice cannot qualify a task.
 
 Your labels replace the judge's grades for the same pairs. For tasks with too few labels or a failed rubric check, the CSV includes only critical failures: those that a person marked, and warnings of the judge about answers that nobody has read. Other tasks still count. If one task has grades from two versions, grade it again with one version before you export.
 
-30 labels cannot prove a good judge. The column "Supported by your labels" shows what they do prove. Until it reaches 90%, only the answers that you labelled count as checked, and the same share of the answers that a fixed rule passed. Otherwise many easy matches would hide the hard answers that nobody has decided. Plan for about 100 labels.
+“Supported by your labels” shows the lowest pass rate your labels support for each candidate. The command shows the same rate. You can look again after every label. This takes more labels than before. If the judge accepts everything, the first candidate needs 40 perfect labels to support 90%, up from 35. If you reject one, it needs 64 labels. A second candidate started on a later day needs 68 perfect labels.
+
+Until the rate reaches the goal and the judge passes its checks, your labels and a share of fixed rules must also support the switch. Easy matches could otherwise hide mistakes. A critical failure always blocks the switch. See the [results with repeated looks](../docs/benchmark.md#checking-a-judge-as-labels-arrive).
 
 ## Send the result to the gateway
 

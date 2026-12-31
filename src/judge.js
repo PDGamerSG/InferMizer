@@ -399,33 +399,19 @@ Reply with one JSON object and nothing else:
   }
 
   const checks = () => typeof InferChecks !== 'undefined' ? InferChecks : require('./checks');
-  const stratifiedLower = groups => checks().stratifiedLower(groups);
+  const { stratifiedLower } = engine;
+  const supportedRate = low => (Math.floor(low * 1000) / 10).toFixed(1) + '%';
 
   const workload = pair => JSON.stringify([pair.task, pair.currentModel, pair.candidateModel]);
 
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
-  function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold, copies } = {}) {
-    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map();
-    for (const pair of examples(consistent(pairs), byId, { copies, tolerance })) {
-      const key = workload(pair);
-      if (!tasks.has(key)) tasks.set(key, { task: pair.task, current: pair.currentModel, candidate: pair.candidateModel, judged: 0,
-        pass: { size: 0, passed: 0, labels: 0 }, fail: { size: 0, passed: 0, labels: 0 }, rules: { size: 0, passed: 0, labels: 0 } });
-      const item = tasks.get(key), label = byId.get(pair.id);
-      const count = (group, checked, good) => { group.size++; if (checked) { group.labels++; if (good) group.passed++; } };
-      if (bothEmpty(pair)) continue;
-      if (pair.judge?.orders && pair.review) {
-        item.judged++;
-        const good = passes(pair.review, tolerance);
-        count(good ? item.pass : item.fail, label, label && accepted(label));
-      } else if (label) count(item.rules, true, accepted(label));
-      else {
-        const { outcome } = compare.decide(pair, { tolerance });
-        if (outcome !== 'unscored') count(item.rules, true, outcome === 'pass');
-      }
-    }
-    return [...tasks.values()].map(({ pass, fail, rules, ...item }) => {
-      const { low } = stratifiedLower([pass, fail, rules]);
-      return { ...item, low, proven: !item.judged || pass.passed >= defaults.labels && engine.supports(low, threshold) };
+  function support(pairs, labels, options = {}, preview = false) {
+    const limits = { ...policy, ...options.limits, threshold: options.threshold ?? options.limits?.threshold ?? policy.threshold };
+    const rows = records(select(consistent(pairs), options.candidate), labels, options, preview);
+    return checks().decide(rows, limits).map(({ task, current, candidate, judgeProof, bound }) => {
+      if (!judgeProof) return { task, current, candidate, judged: 0, low: bound, proven: true };
+      const { groups: [pass, fail], low, proven } = judgeProof;
+      return { task, current, candidate, judged: pass.size + fail.size, low, proven };
     });
   }
 
@@ -445,7 +431,8 @@ Reply with one JSON object and nothing else:
       pairs = pairs.flatMap(pair => usable.has(pair.task) ? [pair] : critical(pair)
         ? [{ ...pair, judge: undefined, review: { decision: 'fail', critical: true } }] : []);
     }
-    const ready = new Set(support(pairs, labels, options).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
+    // Only diagnostic totals may preview choices without an answer hash.
+    const ready = new Set(support(pairs, labels, options, true).filter(item => item.proven).map(item => JSON.stringify([item.task, item.current, item.candidate])));
     // Easy answers match word for word, and hard ones need a judge. If only the labelled part of the
     // hard ones counts, the same part of the easy ones may count, or the easy ones hide the hard ones.
     const labelled = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), judged = new Map();
@@ -579,8 +566,8 @@ Reply with one JSON object and nothing else:
     });
   }
 
-  function records(pairs, labels, options) {
-    const verified = matchingLabels(pairs, labels), read = new Set(verified.map(l => l.id)), result = [];
+  function records(pairs, labels, options, preview = false) {
+    const verified = matchingLabels(pairs, labels, preview), read = new Set(verified.map(l => l.id)), result = [];
     for (const [i, pair] of applyLabels(pairs, verified).entries()) {
       const { date, employee, team, task, currentModel: current, candidateModel: candidate, judge, messages } = pair;
       const score = compare.decide(pair, options), outcome = score.outcome === 'unscored' ? 'ungraded' : score.outcome;
@@ -676,6 +663,6 @@ Reply with one JSON object and nothing else:
   }
 
   return { rubric, defaults, parseRubrics, messages, parseReply, combine, verifyGrades, needsJudge, addressesJudge, passes, audit, hash, answerHash, matchingLabels, applyLabels,
-    stratifiedLower, support, trusted, usageRows, currentPairs, exportRows, assess, checksFile, select, csv, parsePairs, parseLabels };
+    stratifiedLower, supportedRate, support, trusted, usageRows, currentPairs, exportRows, assess, checksFile, select, csv, parsePairs, parseLabels };
 })();
 if (typeof module !== 'undefined') module.exports = InferJudge;

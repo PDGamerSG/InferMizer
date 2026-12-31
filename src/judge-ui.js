@@ -1,14 +1,14 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const { make, percent, plural } = InferUI;
+  const { make, plural } = InferUI;
   const need = InferJudge.defaults.labels;
   const lead = document.querySelector?.('.intro .lead');
-  if (lead) lead.textContent = 'For answers that another model graded. Each rubric needs ' + need + ' answers that you and the judge both accept. You see the judge’s findings only after you choose.';
+  if (lead) lead.textContent = 'For answers that another model graded. Each rubric needs at least ' + need + ' answers that you and the judge both accept. You see the judge’s findings only after you choose.';
   const states = { good: ['ready', 'Good'], warn: ['promising', 'Look closer'], bad: ['not-ready', 'Problem'], unknown: ['not-tested', 'Not known'] };
   const advice = {
     'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here. Without a judge, use First decision.'],
-    'Not checked yet': ['Not checked yet', 'Find ' + need + ' answers that you and the judge both accept before relying on these grades.'],
-    'Use with care': ['Use with care', 'The judge is usable, but read the points marked below.'],
+    'Not checked yet': ['Not checked yet', 'You and the judge must both accept at least ' + need + ' answers. Checking the rate after each label takes more labels than looking once.'],
+    'Use with care': ['Use with care', 'Read the warnings below. The labels may still fall short of the goal.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
     Checked: ['The judge agrees with you', 'Check it again when the judge, the tasks or the models change.'] };
   let original = InferJudgeSample.pairs(), pairs = original, labels = [], queue = [], shown;
@@ -117,8 +117,8 @@
     $('results').replaceChildren(...decisions.map(item => {
       const estimate = item.judgeProof, count = estimate?.labels ?? 0;
       return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, InferEngine.showCount(item.passed) + ' of ' + item.checked + (item.repeated ? '. ' + InferEngine.repeats : '')),
-        make('td', {}, item.critical), make('td', {}, percent(item.bound, 1)),
-        make('td', {}, !estimate ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more answer') + ' you both accept' : percent(estimate.low, 1)),
+        make('td', {}, item.critical), make('td', {}, InferJudge.supportedRate(item.bound)),
+        make('td', {}, !estimate ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more answer') + ' you both accept' : InferJudge.supportedRate(estimate.low)),
         make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : item.reason === 'recent' ? '. ' + InferEngine.wait(item) : '')));
     }));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)

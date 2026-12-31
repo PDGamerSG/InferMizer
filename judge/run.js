@@ -300,7 +300,8 @@ async function main(args) {
     console.log(name + ': passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', ' + item.critical + ' critical'
       + (item.pending ? ', ' + item.pending + ' without a result' : '') + (item.repeated ? '. ' + engine.repeats : ''));
     const proof = item.judgeProof;
-    if (proof) console.log(name + ': you and the judge both accepted ' + proof.labels + ' answers. Your labels support at least ' + (proof.low * 100).toFixed(1) + '%.');
+    if (proof) console.log(name + ': you and the judge both accepted ' + proof.labels + ' answers. Your labels support at least '
+      + judge.supportedRate(proof.low) + '. This allows for repeated looks and other candidates. It takes more labels than looking once.');
   }
   // IDs only. The answers stay in the file.
   const list = (name, ids) => { if (ids.length) console.log(name + ': ' + ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '')); };

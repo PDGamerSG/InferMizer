@@ -208,6 +208,36 @@ The second seed gives the same picture: with eight candidates in a row 8.8% befo
 - **Kept:** the gateway stops copies for a candidate when its checks already prove that it misses the target, except for one in twenty. The same 4,000 calls then find the good model in 90.5% of runs if the others are at 85%, and in all runs if they are at 75%. If the others are just below 90%, it changes little. Wrong approvals do not rise beyond sampling error, because a stopped candidate can no longer be approved. The replay does not do this yet.
 - **Not kept:** a test of each candidate against today's model, a choice of the best two after 80 questions, and evidence only from above the target. The programs for these three trials were not kept, so this page gives no numbers for them.
 
+## Checking a judge as labels arrive
+
+On 31 December 2026 we ran `node evaluation/labels.js`. Each setting has 1,000 runs with seed 11. One person labels independent answers in random order. We look at 30 labels and every five after that, up to the full batch. Each cell gives the share of runs approved at least once, **old / now**. Below the 90% goal, every approval is wrong.
+
+“Right” is how often the candidate is right. “Bad passed” is the share of bad answers the judge accepts. Each column gives the batch size and the share of good answers the judge rejects. The last row counts any approval across five candidates tried on successive days.
+
+| Right | Bad passed | 300, 0% | 1,000, 0% | 300, 5% | 1,000, 5% |
+|---|---|---|---|---|---|
+| 89.9% | 100.0% | 8.9% / 2.5% | 14.7% / 4.0% | 2.4% / 2.4% | 4.0% / 4.0% |
+| 89.9% | 50.0% | 4.7% / 2.5% | 12.1% / 5.4% | 0.4% / 0.4% | 0.1% / 0.1% |
+| 89.9% | 30.0% | 1.7% / 1.1% | 6.2% / 3.5% | 0.3% / 0.3% | 0.1% / 0.1% |
+| 89.9% | 0.0% | 0.2% / 0.2% | 0.0% / 0.0% | 0.2% / 0.2% | 0.0% / 0.0% |
+| 88.0% | 100.0% | 2.6% / 0.8% | 2.7% / 0.9% | 0.6% / 0.6% | 0.9% / 0.9% |
+| 88.0% | 50.0% | 1.1% / 0.5% | 0.9% / 0.7% | 0.0% / 0.0% | 0.0% / 0.0% |
+| 88.0% | 30.0% | 0.3% / 0.1% | 0.0% / 0.0% | 0.0% / 0.0% | 0.0% / 0.0% |
+| 88.0% | 0.0% | 0.0% / 0.0% | 0.0% / 0.0% | 0.0% / 0.0% | 0.0% / 0.0% |
+| 95.0% | 100.0% | 89.2% / 69.9% | 100.0% / 99.9% | 69.1% / 69.1% | 99.9% / 99.9% |
+| 95.0% | 50.0% | 85.1% / 75.7% | 100.0% / 99.9% | 60.7% / 60.7% | 99.9% / 99.9% |
+| 95.0% | 30.0% | 80.0% / 75.0% | 100.0% / 99.9% | 57.8% / 57.8% | 99.9% / 99.9% |
+| 95.0% | 0.0% | 55.1% / 55.1% | 99.8% / 99.8% | 55.1% / 55.1% | 99.8% / 99.8% |
+| 98.0% | 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 98.0% | 50.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 98.0% | 30.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 98.0% | 0.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 89.9% each of five | 100.0% | 35.6% / 3.1% | 52.3% / 3.4% | 3.5% / 3.0% | 3.8% / 3.4% |
+
+The old rule treated each look as the only one. Each group now allows for repeated looks and shares the risk across candidates. That costs more labels. With a judge that accepts everything, the first candidate needs 40 perfect labels to support 90%, up from 35.
+
+One result reached 5.4%. We repeated that setting 20,000 times with seed 31122026. Wrong approvals fell from 9.605% to 4.33%. These simulations cannot prove a 5% limit. They do not cover a person picking easy answers or a judge that changes over time.
+
 ## What parity costs
 
 When both models score 85%, parity approves 36.53% by 500 under independent errors. The fixed InferMizer goal approves 0.18%. When both score 95%, parity approves 81.46%. At either rate, if they pass and fail on **exactly the same questions**, evidence grows much faster.
