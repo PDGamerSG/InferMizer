@@ -99,7 +99,7 @@ The converter streams files one at a time. It uses dataset/split as the task and
 
 - [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices) covers representative task-specific examples, edge cases, expert labeling and calibration with human feedback.
 - [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection) discusses selecting models for frequent, bounded tasks. Actual savings and suitability must be measured locally.
-- [NIST confidence intervals for proportions](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm) describes the Wilson interval used for trends and for labels.
+- [NIST confidence intervals for proportions](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm) describes the Wilson interval used for trends and the warning about false passes. [Judge approval](../docs/benchmark.md#checking-a-judge-as-labels-arrive) allows repeated looks.
 - [Howard and others, Time-uniform, nonparametric, nonasymptotic confidence sequences](https://arxiv.org/abs/1810.08240) describes the family of ranges used for approval.
 - [NIST paired binary outcomes](https://www.itl.nist.gov/div898/software/dataplot/refman1/auxillar/mcnemar.htm) explains discordant pairs and independence assumptions.
 - [Paired non-inferiority, sections 2.2–2.4](https://arxiv.org/pdf/2611.29416#page=6) gives the argument for testing a loss margin across repeated looks.

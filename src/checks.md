@@ -73,6 +73,17 @@ A file without these fields cannot gain judge proof from another file.
 A candidates line can also carry `planned`, a lower bound on the number compared,
 when the replay or an older file gives a count without all the names.
 
+The engine keeps separate counts for answers the judge passed, answers it rejected
+and answers checked by a rule. It weights each group by its share of the answers.
+Within each group it uses a rate that allows for looking after every label.
+A group without labels contributes no passes. A judge rejection cannot help prove the judge.
+The engine uses the same allowance for each group as for the candidate.
+It calculates the rate again when the goal or the list of candidates changes.
+
+This needs more labels than before. If the judge accepts everything, 35 perfect
+labels used to support 90%. The first candidate now needs 40. Later candidates
+need more. Take labels at random within each group.
+
 For equal IDs only a person has higher rank. Keep a critical warning even when
 a later file has a label. Reject conflicting identities. Treat missing prices as
 unknown. The offline scorer uses the independent example ID as the request key
