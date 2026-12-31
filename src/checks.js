@@ -140,10 +140,12 @@ const InferChecks = (() => {
 
   // Set the flag on export and recompute it after joining, with the same rule.
   const pairKey = r => JSON.stringify([r.task, r.current, r.candidate]);
+  // A serious mistake first, then what only the writer knows, then every other no. A missing price is not a no.
+  const strictness = r => r.veto ? r.status === 'Critical failure' ? 4 : 3 : r.status === 'Recommend' ? 0 : r.status === 'Cost unknown' ? 1 : 2;
   /**
-   * The checks as text, with the decision about each candidate. `stricter` holds decisions of the writer that know more than
-   * the checks, as { task, current, candidate, status, reason }: a veto of the usage file, or a language that fails. If the
-   * checks alone would say yes, the line becomes a veto for every reader. `soft` ones only wait, and `bare` writes none.
+   * The checks as text, with the decision about each candidate. `stricter` holds decisions of the writer, as { task, current,
+   * candidate, status, reason, veto }. `veto` marks what the checks cannot show, such as a mistake in the usage file or a
+   * language that fails. Every reader applies a veto. `bare` writes no decision.
    */
   function file(records, stricter = [], bare = false) {
     const lines = [];
@@ -167,12 +169,10 @@ const InferChecks = (() => {
     if (!bare) {
       const spell = engine.names(), found = decide(lines), given = respell([...found, ...records.filter(r => r.veto), ...stricter], spell).slice(found.length);
       for (const { task, current, candidate, status } of found) known.set(pairKey({ task, current, candidate }), { type: 'decision', v: 1, task, current, candidate, status });
-      for (const { task, current, candidate, status, reason, soft } of given) {
-        const line = known.get(pairKey({ task, current, candidate }));
-        if (!line || status === 'Recommend') continue;
-        if (line.veto && line.status === 'Critical failure') continue;
-        const veto = !soft && (line.veto || line.status === 'Recommend');
-        Object.assign(line, { status, ...(reason && { reason: reason.replace(/\s+/g, ' ').trim().slice(0, 1000).trim() }), ...(veto && { veto }) });
+      for (const one of given) {
+        const line = known.get(pairKey(one)), { status, reason, veto } = one;
+        if (!line || status === 'Recommend' || strictness(line) > strictness(one)) continue;
+        Object.assign(line, { status, reason: undefined, veto: undefined, ...(reason && { reason: reason.replace(/\s+/g, ' ').trim().slice(0, 1000).trim() }), ...(veto && { veto }) });
       }
       lines.push(...known.values());
     }
@@ -347,8 +347,12 @@ const InferChecks = (() => {
     return results.get(id);
   }
 
-  /** What the writer of a file decided, by task and models. */
-  const decisions = records => respell(records).filter(r => r.type === 'decision');
+  /** What the writer decided for each task and pair of models. In joined files the strictest one counts. */
+  function decisions(records) {
+    const known = new Map();
+    for (const r of respell(records)) if (r.type === 'decision' && !(strictness(known.get(pairKey(r)) ?? {}) > strictness(r) && known.has(pairKey(r)))) known.set(pairKey(r), r);
+    return [...known.values()];
+  }
 
   return { decisions, parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price, assume };
 

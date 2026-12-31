@@ -313,7 +313,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     let refusal = expired({ ...batch, candidate });
     const { through, ended } = resetOf(item);
     const good = checked >= policy.minimum && engine.sequence(passed, checked).low >= policy.threshold;
-    const after = newest && newest <= through ? through : ended && good && !(oldest > ended) ? ended : undefined;
+    // A held report can never approve. It is recorded whatever its dates.
+    const after = hold ? undefined : newest && newest <= through ? through : ended && good && !(oldest > ended) ? ended : undefined;
     if (after) refusal = 'Checks predate the last reset. Send only checks from after ' + after + ', with the date of the oldest one';
     const repeated = !refusal && remember(item, batch);
     if (!refusal) item.compared = Math.max(tried, item.compared ?? 1);

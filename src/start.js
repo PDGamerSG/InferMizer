@@ -348,8 +348,11 @@ const InferStart = (() => {
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
     // The file says what this page says, with a no from the usage file and with answers that must still be read.
-    const file = (words = say({ item: result, ...counts }, limits)) => data && checks.file(data, words.tone === 'go' ? [] : [{ task: item.task, current: item.current, candidate: item.candidate,
-      status: result.status === 'Recommend' ? 'On hold' : result.status, soft: result.status === 'Recommend', reason: words.decision + '. ' + words.reason }]);
+    const file = (words = say({ item: result, ...counts }, limits)) => data && checks.file(data, [
+      ...(words.tone === 'go' ? [] : [{ status: result.status === 'Recommend' ? 'On hold' : result.status, reason: words.decision + '. ' + words.reason }]),
+      ...(dailyTotals ? [{ status: 'Totals disagree', veto: true, reason: 'The usage file and the single checks disagree.' }] : []),
+      ...(critical ? [{ status: 'Critical failure', veto: true, reason: 'The usage file records ' + critical + ' serious mistake' + (critical === 1 ? '' : 's') + ' for this task.' }] : [])
+    ].map(one => ({ task: item.task, current: item.current, candidate: item.candidate, ...one })));
     return { item: result, export: file, get file() { return file(); }, next, ...counts, get answers() { return tally(found, given, late, assumed); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 

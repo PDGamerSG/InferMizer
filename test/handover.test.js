@@ -131,7 +131,7 @@ test('for any file, the gateway says yes only if the page and the checks both do
   for (let run = 0; run < 150; run++) {
     const g = await gateway(t), risk = [0, 0.02, 0.05, 0.12][int(4)], n = 40 + int(200), unknown = pick() < 0.2;
     const list = Array.from({ length: n }, (_, i) => check({ date: day(int(12)), outcome: pick() < risk ? 'fail' : 'pass', ...(pick() < 0.003 && { outcome: 'fail', critical: true }), ...(unknown && { costMicros: null, candidateCostMicros: null }), ...(pick() < 0.02 && { outcome: 'ungraded', basis: undefined, sure: false, critical: false }) }));
-    const veto = pick() < 0.3 ? [{ task: 'Refund', current: 'Large', candidate: 'Small', status: ['Totals disagree', 'Critical failure', 'On hold'][int(3)], reason: 'Invented reason' }] : [];
+    const veto = pick() < 0.3 ? [{ task: 'Refund', current: 'Large', candidate: 'Small', status: ['Totals disagree', 'Critical failure', 'On hold'][int(3)], reason: 'Invented reason', veto: pick() < 0.7 }] : [];
     const text = checks.file(list, veto), [own] = checks.decide(checks.parse(text)), said = await g.send(text), at = (await g.status())?.status;
     if (own.status !== 'Recommend' || veto.length) { assert.doesNotMatch(said.text, /promote/, 'run ' + run); assert.notEqual(at, 'Recommend', 'run ' + run); seen.no++; }
     else { assert.equal(at, 'Recommend', 'run ' + run); seen.yes++; }
@@ -186,4 +186,45 @@ test('2b. after a reset, a language that fails still stops the newer part', asyn
   const said = await g.send(text([...old, ...fresh]));
   assert.doesNotMatch(said.text, /promote/);
   assert.notEqual((await g.status()).status, 'Recommend', said.text);
+});
+
+test('3. a corrected file lifts the hold that it caused', async t => {
+  const g = await gateway(t), text = checks.file(many(100)), old = text.trim().split('\n').map(line => JSON.parse(line)).filter(line => line.type !== 'decision').map(({ decisions, ...line }) => JSON.stringify(line)).join('\n') + '\n';
+  assert.match((await g.send(old)).text, /names no decision.*Nothing was sent/);
+  assert.match((await g.send(text)).text, /Recommend[\s\S]*promote/);
+  // The usage file was wrong and is corrected. The answers are the same.
+  const h = await gateway(t);
+  assert.match((await h.send(page(row('300,200,0')).file)).text, /On hold/);
+  assert.match((await h.send(page(row('0,0,0')).file)).text, /Recommend[\s\S]*promote/);
+});
+test('4. unread answers end no switch, whatever else is open', async t => {
+  const unread = (n, more) => many(n, { outcome: 'ungraded', basis: undefined, sure: false, date: day(1), ...more });
+  for (const [name, more, part] of [['a small saving', { candidateCostMicros: 700 }], ['no prices', { costMicros: null, candidateCostMicros: null }], ['a judge that nobody checked', {}, { basis: 'judge', sure: false, grade: 'pass', grader: 'a'.repeat(16) }]]) {
+    const g = await gateway(t);
+    await g.send(checks.file(many(100)));
+    assert.equal((await g.call('/api/promote', { task: 'Refund', current: 'Large', candidate: 'Small' })).share, 0.1);
+    const said = await g.send(checks.file([...many(100, { ...more, ...part }), ...unread(60, more)]));
+    assert.match(said.text, /60 answers have no result yet/, name);
+    assert.equal((await g.call('/api/status')).routes.length, 1, name);
+  }
+});
+test('5. in joined files the strictest decision counts, in any order', async t => {
+  const list = many(100), yes = checks.file(list), wait = checks.file(list, [{ task: 'Refund', current: 'Large', candidate: 'Small', status: 'On hold', reason: 'Read on.' }]);
+  for (const text of [yes + wait, wait + yes]) {
+    const g = await gateway(t), said = await g.send(text);
+    assert.doesNotMatch(said.text, /promote/);
+    assert.notEqual((await g.status()).status, 'Recommend');
+  }
+});
+test('after a reset, for any newer part, a veto is never lost', async t => {
+  const pick = random(23), int = n => Math.floor(pick() * n), seen = { yes: 0, no: 0 };
+  for (let run = 0; run < 60; run++) {
+    const g = await gateway(t);
+    await reset(g, failed());
+    const veto = pick() < 0.5 ? [{ task: 'Refund', current: 'Large', candidate: 'Small', status: ['Totals disagree', 'Critical failure', 'Below quality target'][int(3)], reason: 'Invented reason', veto: true }] : [], fresh = pick() < 0.8 ? many(150 + int(200), { date: day(21) }) : [];
+    const said = await g.send(checks.file([...failed(), ...fresh], veto)), at = (await g.status()).status;
+    if (veto.length || !fresh.length) { assert.notEqual(at, 'Recommend', 'run ' + run); assert.doesNotMatch(said.text, /promote/); seen.no++; }
+    else { assert.equal(at, 'Recommend', 'run ' + run + said.text); seen.yes++; }
+  }
+  assert.ok(seen.yes > 10 && seen.no > 20, JSON.stringify(seen));
 });

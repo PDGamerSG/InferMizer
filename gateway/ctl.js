@@ -20,55 +20,64 @@ const help = `Usage: node gateway/ctl.js COMMAND [options]
 Set INFERMIZER_ADMIN_TOKEN. Use --port if the gateway does not use 8788, and --json for the full reply.
 `;
 
-// The checks file holds single answers and what its writer decided. The gateway gets the totals. On this way a no can
-// never become a yes: only a decision that says yes, and that the checks confirm, is sent without a hold.
-function fromChecks(text, { task, current, candidate }, after) {
-  const checks = require('../src/checks'), { fold } = require('../src/engine'), { evidence } = require('../judge/run');
-  const all = checks.parse(text), records = after ? all.filter(r => r.type !== 'check' || r.critical || r.date > after) : all, id = item => JSON.stringify([item.task, item.current, item.candidate]);
-  const said = new Map(checks.decisions(all).map(item => [id(item), item])), wanted = item => task === undefined || fold(item.task) === fold(task), decided = checks.decide(records).filter(wanted);
-  const alone = new Map(after ? checks.decide(all).map(item => [id(item), item.status]) : []);
-  if (!decided.length && !after) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
-  if ((current ?? candidate) !== undefined && decided.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
-  const items = evidence(decided).map((item, i) => {
-    const own = said.get(id(item)), row = decided[i], name = { ...item, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) };
-    // Unread answers are neither good nor bad. Sent as bad ones they would end a good switch.
-    if (own && row.pending && !item.critical && row.status === 'More samples needed' && own.status !== 'Critical failure') return { item: name, wait: row.pending };
-    // For the newer part, the checks decide again. What the checks cannot show stays.
-    const no = !own ? 'The checks file names no decision' : ['Recommend', 'Cost unknown'].includes(own.status) || after && !own.veto && own.status === alone.get(id(item)) ? '' : own.status + (own.reason ? '. ' + own.reason : '');
-    if (no) name.hold = no.slice(0, 200).trim();
-    // A serious mistake that only the usage file shows blocks here too.
-    if (own?.status === 'Critical failure' && !name.critical) Object.assign(name, { critical: 1, passed: Math.min(name.passed, name.checked - 1) });
-    return { item: name, no, old: !own };
+/**
+ * The checks file holds single answers and what its writer decided. The gateway gets the totals. On this way a no can never
+ * become a yes. What only the writer knows goes out first and whatever the dates. Dates matter only for the rest: after a
+ * reset, the checks from later days decide again. Returns one function for each pair of models: `(after) => what to send`.
+ */
+function fromChecks(text, { task, current, candidate }) {
+  const checks = require('../src/checks'), engine = require('../src/engine'), { fold } = engine, { evidence } = require('../judge/run'), { createHash } = require('node:crypto');
+  const all = checks.parse(text), id = item => JSON.stringify([item.task, item.current, item.candidate]), said = new Map(checks.decisions(all).map(item => [id(item), item]));
+  const wanted = item => task === undefined || fold(item.task) === fold(task), whole = checks.decide(all).filter(wanted);
+  if (!whole.length) throw new Error('The checks file has no answers' + (task === undefined ? '' : ' for the task ' + task));
+  if ((current ?? candidate) !== undefined && whole.length > 1) throw new Error('The file has several tasks or models. Add --task, or leave out --current and --candidate');
+  const named = item => ({ ...item, ...(current !== undefined && { current }), ...(candidate !== undefined && { candidate }) });
+  // The same checks with another decision are other news. Without this, a corrected no would stay for ever.
+  const held = (item, no) => ({ ...item, hold: no.slice(0, 200).trim(), ...(item.digest && { digest: createHash('sha256').update(item.digest + no).digest('hex') }) });
+  const bad = item => /^(Below quality target|Recent failures|Model ending)/.test(item.hold ?? '') || ['Below quality target', 'Recent failures', 'Model ending'].includes(item.status);
+  const list = whole.map(row => {
+    const own = said.get(id(row)), [total] = evidence([row]), words = own && own.status + (own.reason ? '. ' + own.reason : ''), first = Boolean(row.critical || own?.veto);
+    // Candidates that were tested before still count, also when their checks are older.
+    const tries = item => { const compared = Math.max(total.compared ?? 1, item.compared ?? 1); return { ...item, ...(compared > 1 && { compared }) }; };
+    return { item: named(total), first, take(after) {
+      if (first) {
+        const serious = own?.veto && own.status === 'Critical failure' && !total.critical;
+        const item = serious ? { ...total, critical: 1, passed: Math.min(total.passed, total.checked - 1) } : total;
+        return { item: named(own?.veto ? held(item, words) : item), no: own?.veto ? words : 'A serious mistake blocks this task' };
+      }
+      const records = all.filter(r => r.type !== 'check' || !after || r.date > after), part = list => checks.decide(list).find(item => id(item) === id(row)), found = part(records);
+      if (!found) return { none: true };
+      // Unread answers are neither good nor bad. Sent as bad ones they would end a good switch. If there is a yes even with
+      // every one of them bad, nobody needs to wait.
+      const sure = engine.decide({ ...found, views: undefined, unknownCost: false, ...(found.unknownCost && { cost: 1e6, candidateCost: 0 }) }).status === 'Recommend';
+      const graded = found.pending && !sure ? part(records.filter(r => r.outcome !== 'ungraded')) : found;
+      const item = graded && tries(evidence([graded])[0]);
+      if (found.pending && !sure && !(graded && bad({ ...graded, hold: item.hold }))) return { wait: found.pending };
+      if (!own && !bad({ ...graded, hold: item.hold })) return { old: true };
+      // For the newer part the checks decide again. “On hold” means that the page wants something first.
+      const no = !own || ['Recommend', 'Cost unknown'].includes(own.status) || after && own.status !== 'On hold' ? '' : words;
+      return { item: named(no ? held(item, no) : item), no };
+    } };
   });
   // Bad news first. Nothing after it may keep it from the gateway.
-  return items.sort((a, b) => Number(Boolean(b.item.critical)) - Number(Boolean(a.item.critical)) || Number(Boolean(b.no)) - Number(Boolean(a.no)));
+  return list.sort((a, b) => Number(b.first) - Number(a.first) || Number(Boolean(b.item.critical)) - Number(Boolean(a.item.critical)));
 }
 async function sendChecks(text, fields, port, env, print) {
   const { fold } = require('../src/engine'), same = (a, b) => ['task', 'current', 'candidate'].every(name => fold(a[name]) === fold(b[name]));
-  const errors = [], queue = fromChecks(text, fields).map(one => ({ ...one })), { decisions = [] } = await send(port, 'status', env);
-  // Candidates that were tested before still count, also when their checks are older.
-  const renew = ({ item }, name, day) => {
-    const fresh = fromChecks(text, { ...fields, task: item.task }, day).find(one => same(one.item, item)), compared = Math.max(item.compared ?? 1, fresh?.item.compared ?? 1);
-    print(name + 'only checks from after ' + day + ' count, because the gateway ended the earlier ones.' + (fresh ? '' : ' There are none yet.'));
-    return fresh && { ...fresh, item: { ...fresh.item, ...(compared > 1 && { compared }) }, again: true };
-  };
-  for (let one of queue) {
-    const name = one.item.task + ', ' + one.item.current + ' to ' + one.item.candidate + ': ', day = decisions.find(other => same(other, one.item))?.after;
+  const errors = [], queue = fromChecks(text, fields).map(one => ({ one })), { decisions = [] } = await send(port, 'status', env);
+  for (const { one, since } of queue) {
+    const name = one.item.task + ', ' + one.item.current + ' to ' + one.item.candidate + ': ', reset = since ?? decisions.find(other => same(other, one.item))?.after;
     // Old bad answers led to the reset. Sent again they would only renew it.
-    if (!one.again && day && !(one.item.oldest > day)) one = renew(one, name, day);
-    if (!one) continue;
-    const { item, no, old, wait, again } = one;
+    const day = !one.first && reset && !(one.item.oldest > reset) ? reset : undefined, { item, no, old, wait, none } = one.take(day);
+    if (day) print(name + 'only checks from after ' + day + ' count, because the gateway ended the earlier ones.' + (none ? ' There are none yet.' : ''));
+    if (none) continue;
     if (wait) { print(name + wait + (wait === 1 ? ' answer has' : ' answers have') + ' no result yet. Nothing was sent. Read them first.'); continue; }
+    if (old) { print(name + 'the checks file names no decision, so it approves nothing. Nothing was sent. Export the checks again with this version.'); continue; }
     try {
       const { status, hold, saved, after } = await send(port, 'evidence', env, item);
-      if (after && !again) {
-        const fresh = renew(one, name, after);
-        if (fresh) queue.push(fresh);
-        continue;
-      }
+      if (after && !since) { queue.push({ one, since: after }); continue; }
       if (saved === false) errors.push(name + 'the gateway could not save the result. Free its disk and send it again');
-      print(name + item.passed + ' of ' + item.checked + ' good. ' + status + (hold ?? no ? '. ' + (no || hold) : ''));
-      if (old) print('This file names no decision, so it approves nothing. Export the checks again with this version.');
+      print(name + item.passed + ' of ' + item.checked + ' good. ' + status + (no || hold ? '. ' + (no || hold) : ''));
       if (status === 'Recommend' && !no && saved !== false) print('Start the switch with:\nnode gateway/ctl.js promote --task ' + quoted(item.task) + ' --current ' + quoted(item.current) + ' --candidate ' + quoted(item.candidate) + (port === '8788' ? '' : ' --port ' + port));
     } catch (error) { errors.push(name + error.message); }
   }
