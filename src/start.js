@@ -6,6 +6,7 @@ const InferStart = (() => {
   const judge = load(typeof InferJudge !== 'undefined' ? InferJudge : undefined, './judge');
   const usage = load(typeof InferUsage !== 'undefined' ? InferUsage : undefined, './usage');
   const compare = load(typeof InferCompare !== 'undefined' ? InferCompare : undefined, './compare');
+  const checks = load(typeof InferChecks !== 'undefined' ? InferChecks : undefined, './checks');
   const limit = 16 * 1024 * 1024;
   const template = 'request,current_answer,smaller_answer,person,date\n'
     + '"Where is order 5100?","It left our warehouse today and arrives on Friday.","Order 5100 is on its way. It arrives on Friday.",,\n';
@@ -181,29 +182,80 @@ const InferStart = (() => {
     return { taken, next, read: count, settled: taken.length - count, left };
   }
 
-  /**
-   * The decision for the task over all people. It uses the rule of the judge page and the gateway. What the
-   * usage file already knows still counts: compared candidates, critical failures, falls and newer versions.
-   */
+  // Trials belong to the task, even when another person tried a model or the
+  // gateway put its comparison list on a pair we have not reached yet.
+  function trials(rows, item, pairs, earlier) {
+    const tested = new Map();
+    let planned = 1, first = pairs[0].date;
+    function add(candidate, version, since) {
+      const key = JSON.stringify([candidate, version]);
+      if (!tested.has(key) || since < tested.get(key).since) tested.set(key, { candidate, version, since });
+    }
+    for (const pair of pairs) {
+      if (pair.date < first) first = pair.date;
+      add(item.candidate, pair.candidate.version || undefined, pair.date);
+      planned = Math.max(planned, pair.compared ?? 1);
+      for (const one of pair.tested ?? []) add(one.candidate, one.version, one.since);
+    }
+    // The reader knows the order even if the spreadsheet dates tie or go backwards.
+    const before = new Date(Date.parse(first) - 86400000).toISOString().slice(0, 10);
+    for (const one of earlier) add(one.candidate, one.version, one.since < first ? one.since : before);
+    for (const row of rows) {
+      if (row.task !== item.task || row.current !== item.current) continue;
+      planned = Math.max(planned, row.compared ?? 1);
+      if (row.checked && (row.candidate !== item.candidate || row.version)) add(row.candidate, row.version, row.date);
+    }
+    return { tested: [...tested.values()], planned };
+  }
+
+  // Totals can stop a switch for the task or for one person. Never add them to
+  // the supporting checks. Keep an older version's critical failures as well.
+  function vetoes(item, pairs, input, limits) {
+    const named = [...item.rows, ...pairs].filter(row => row.candidateModel ? row.candidate.version : row.version);
+    const latest = named.reduce((day, row) => row.date > day ? row.date : day, '');
+    const versions = new Set(named.filter(row => row.date === latest).map(row => row.candidateModel ? row.candidate.version : row.version));
+    const active = (input.views ?? [input]).map(view => view.version);
+    const newer = [...versions].find(version => !active.includes(version));
+    const critical = sum(item.rows, 'critical');
+    if (newer) return { critical, dailyTotals: { checked: 0, passed: 0, newer } };
+    const groups = new Map();
+    for (const row of item.rows) {
+      if (!row.checked || row.version && !versions.has(row.version)) continue;
+      const day = versions.size && !row.version ? { ...row, passed: 0 } : row;
+      for (const key of [undefined, row.employee]) {
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(day);
+      }
+    }
+    for (const checkDays of groups.values()) {
+      const dailyTotals = { checked: sum(checkDays, 'checked'), passed: sum(checkDays, 'passed'), checkDays, totalsOnly: true };
+      const verdict = engine.decide(dailyTotals, limits);
+      if (verdict.hold || verdict.status === 'Below quality target') return { critical, dailyTotals };
+    }
+    return { critical };
+  }
+
+  /** Decide once for all people, with the same single checks as the judge. */
   function decide(rows, item, pairs, labels, limits = engine.policy, earlier = []) {
     const { taken, next, ...counts } = progress(pairs, labels);
-    // Another candidate for the same task had a chance before, so this one needs stronger evidence.
-    if (taken.length && earlier.length) taken[0] = { ...taken[0], tested: [...earlier, { candidate: item.candidate, version: taken[0].candidate.version || undefined, since: taken.reduce((first, pair) => pair.date < first ? pair.date : first, taken[0].date) }] };
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
     if (warnings.size) labels = labels.map(label => warnings.has(label.id) ? { ...label, critical: true } : label);
-    const file = taken.length ? judge.checksFile(taken, labels) : undefined;
-    const joined = file ? usage.addChecks(rows, file).rows : rows, mine = engine.analyze(joined, { limits }).workloads.filter(row => same(row, item));
-    const own = file && judge.assess(taken, labels).decisions.find(row => same(row, item));
-    let result = { ...base, checked: 0, passed: 0, critical: 0 };
-    if (own) {
-      const most = mine.reduce((best, row) => (row.tested?.length ?? 0) > (best.tested?.length ?? 0) ? row : best, own);
-      result = { ...own, ...base, tested: most.tested, planned: Math.max(...mine.map(row => row.planned ?? 1), own.planned ?? 1) };
+    let file, input = { checked: 0, passed: 0, critical: 0 };
+    if (taken.length) {
+      const { tested, planned } = trials(rows, item, pairs, earlier);
+      taken[0] = { ...taken[0], tested };
+      file = judge.checksFile(taken, labels, { planned });
+      [input] = checks.inputs(checks.parse(file), limits);
     }
+    const { critical, dailyTotals } = vetoes(item, pairs, input, limits);
+    const measured = taken.some(pair => !pair.id.startsWith('read '));
+    const priced = view => ({ ...view, ...base, dailyTotals, critical: Math.max(view.critical, critical),
+      candidateCost: measured ? checks.price(item, view) : item.candidateCost });
+    const result = priced(input);
+    if (input.views) result.views = input.views.map(priced);
     Object.assign(result, engine.decide(result, limits));
-    const block = mine.find(row => row.status === 'Critical failure') ?? mine.find(row => row.status === 'Totals disagree');
-    if (block && result.status !== 'Critical failure') result = { ...block, ...base };
     return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? engine.fewest(result, limits) : null };
   }
 

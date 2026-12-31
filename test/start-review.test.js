@@ -112,3 +112,61 @@ test('a new warning for a previously labelled pair still blocks', () => {
   const renewed = start.renew(list, labels, update);
   assert.equal(start.decide(rows, item, renewed.pairs, labels).item.status, 'Critical failure');
 });
+
+function fromUsage(lines, n = 80) {
+  const rows = usage.parse(usage.header + ',compared,version\n' + lines.join('\n'));
+  const item = start.tasks(rows).find(one => one.candidate === 'Small');
+  const list = start.answers(sheet(n).replace(head, head + ',person').replaceAll(',Inbox', ',Inbox,Ana'), item, date);
+  return start.decide(rows, item, list, list.map(label));
+}
+const daily = (person, counts = '0,0,0', model = 'Small', version = '', compared = 1) =>
+  '2026-12-01,' + person + ',Team,Triage,Large,' + model + ',1000,10,1,' + counts + ',' + compared + ',' + version;
+
+test('usage alone can veto the whole task for a person without pairs', () => {
+  for (const counts of ['100,20,0', '100,89,0', '10,0,0']) {
+    const result = fromUsage([daily('Ana'), daily('Ben', counts)]);
+    assert.notEqual(result.item.status, 'Recommend', counts);
+    assert.notEqual(engine.verdict(result.item), 'Recommend', 'the explanation must agree');
+  }
+  assert.equal(fromUsage([daily('Ana'), daily('Ben', '50,49,1')]).item.status, 'Critical failure');
+});
+
+test('every person contributes trials and planned comparisons to one task', () => {
+  const result = fromUsage([daily('Ana'), daily('Ben', '50,20,0', 'Other'), daily('Kim', '20,18,0', 'Third')], 45);
+  assert.equal(result.item.compared, 3);
+  assert.equal(result.item.status, 'More samples needed');
+  assert.equal(fromUsage([daily('Ana'), daily('Ben', '0,0,0', 'Small', '', 10)], 45).item.status, 'More samples needed');
+});
+
+test('the second try is later even with answers from the same day or an older table', () => {
+  const list = pairs(50);
+  for (const since of [date, '2026-12-25']) {
+    const result = start.decide(rows, item, list, list.map(label), undefined, [{ candidate: 'First', since }]);
+    assert.equal(result.item.status, 'More samples needed');
+    assert.equal(checks.decide(checks.parse(result.file))[0].status, 'More samples needed');
+  }
+});
+
+test('unread records still identify the latest version and other trials', () => {
+  const list = gateway(pairs(80));
+  for (const pair of list) pair.candidate.version = 'old';
+  const more = { ...list[0], id: 'new', batch: 2, date: '2026-12-21', candidate: { ...list[0].candidate, version: 'new' } };
+  assert.notEqual(start.decide(rows, item, [...list, more], list.map(label)).item.status, 'Recommend');
+  const trials = gateway(pairs(45));
+  const last = { ...trials[0], id: 'last', batch: 2, tested: [{ candidate: 'Other', since: '2026-01-01' }] };
+  assert.notEqual(start.decide(rows, item, [...trials, last], trials.map(label)).item.status, 'Recommend');
+});
+
+test('a tie must clear the usage comparison count for both versions', () => {
+  const rows = usage.parse(usage.header + ',compared,version\n' + daily('Ana', '0,0,0', 'Small', '', 100));
+  const [item] = start.tasks(rows), list = gateway(start.answers(sheet(120), item, date));
+  list.forEach((pair, i) => { pair.candidate.version = i < 60 ? 'A' : 'B'; });
+  assert.equal(start.decide(rows, item, list, list.map(label)).item.status, 'More samples needed');
+});
+
+test('measured gateway costs cannot be replaced by a cheaper estimate', () => {
+  const list = gateway(pairs(80));
+  for (const pair of list) pair.candidate.costMicros = pair.current.costMicros * 2;
+  const result = start.decide(rows, item, list, list.map(label));
+  assert.equal(result.item.status, judge.assess(list, list.map(label)).decisions[0].status);
+});
