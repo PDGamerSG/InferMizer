@@ -226,9 +226,9 @@ test('while a no stands, bad news about the answers is still worked through', ()
   }
 });
 test('statements only add a stop: whatever a gateway with them allows, one without them allows too', () => {
-  const next = random(97), int = n => Math.floor(next() * n);
+  const next = random(Number(process.env.SEED ?? 97)), int = n => Math.floor(next() * n);
   let both = 0, stopped = 0;
-  for (let run = 0; run < 1500; run++) {
+  for (let run = 0; run < Number(process.env.RUNS ?? 1) * 1500; run++) {
     const with_ = machine(), without = machine(), all = [with_, without];
     let minute = 0;
     for (let i = 0; i < 14; i++) {

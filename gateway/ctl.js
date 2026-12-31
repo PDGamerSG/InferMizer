@@ -60,7 +60,7 @@ const views = {
       (row.savingMicros === null ? 'saving not known yet' : row.savingMicros < 0 ? usd(-row.savingMicros) + ' more than ' + row.asked : usd(row.savingMicros) + ' less than ' + row.asked))],
   alerts: ({ alerts }) => alerts.map(a => `${a.at}  ${a.open ? a.level : 'resolved'}  ${a.kind}  ${a.text}`),
   scorecards: ({ scorecards }) => scorecards.map(card => `${card.task}, ${card.current} to ${card.candidate}: ${card.passed} of ${card.pairs} passed, ${card.unscored} not graded. ${card.status}`),
-  log: ({ rollouts }) => rollouts.map(entry => `${entry.at}  ${entry.action} ${entry.share === undefined ? entry.says : share(entry.share)}  ${entry.task}  ${entry.override ?? entry.reason ?? entry.evidence}`)
+  log: ({ rollouts }) => rollouts.map(entry => `${entry.at}  ${entry.action} ${entry.share === undefined ? entry.says ?? entry.writer : share(entry.share)}  ${entry.task}  ${entry.override ?? entry.reason ?? entry.evidence}`)
 };
 
 async function send(port, path, env, body) {

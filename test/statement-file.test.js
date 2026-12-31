@@ -73,7 +73,7 @@ test('“not yet” is no statement: it stops nothing and lifts nothing', async 
   assert.match((await g.run('status')).text, /stopped by First decision/);
 });
 test('joined files, files without a time, names of the gateway and a refused task', async t => {
-  const g = await gateway(t), no = checks.file(many(100), [{ ...place, status: 'Totals disagree', reason: 'x', veto: true }], page(1)), yes = checks.file(many(100), [], page(2));
+  const g = await gateway(t), no = checks.file(many(100), [{ ...place, status: 'Totals disagree', reason: 'x', veto: true }], page(2)), yes = checks.file(many(100), [], page(1));
   await g.start();
   assert.match((await g.send(yes + no)).text, /: no\./);
   assert.equal(await g.routes(), 0);

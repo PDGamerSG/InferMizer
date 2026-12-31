@@ -23,7 +23,7 @@ function percentile95(values) {
 // The running maps are a projection of the log. Embedded callers may also request a snapshot.
 function routes({ settings, policy, cards, saved = {}, journal = state(), log, save, targets, currentVersion = () => true,
   now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
-  const { active, evidence, checks, windows, statements } = journal;
+  const { active, evidence, checks, windows, statements, halted } = journal;
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const modelChanged = 'Model changed. Send new checks';
   const unlogged = [];
@@ -204,24 +204,39 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     }
     const place = { task, current, candidate }, old = statements.get(workload(place))?.get(writer), own = { made, reason: says === 'no' ? reason : undefined, serious }, no = says === 'no';
     // What a person lifted stays lifted. Any other no of that writer counts, whenever it was exported.
-    const lifted = no && old?.cleared.includes(mark(own)), first = !old || no && old.says === 'lifted';
+    const lifted = no && old?.cleared.includes(mark(own)), first = !old || old.says === 'none' || no && old.says === 'lifted';
     const older = Boolean(lifted || !first && (made < old.made || made === old.made && (!no || old.says === 'no' && !(serious && !old.serious))));
-    // A serious mistake uses the block that only a person can lift, whatever was said later.
-    if (serious && !lifted && !(old?.says === 'no' && mark(old) === mark(own))) block(recordFor(place), { statement: { writer, reason, made }, critical: 1 });
+    // A serious mistake uses the block that only a person can lift, whatever was said later. Sent again it is no news.
+    if (serious && !lifted && !old?.heard.includes(mark(own))) block(recordFor(place), { statement: { writer, reason, made }, critical: 1 });
     if (!older) commit(event('statement', place, { by: writer, writer, says, ...(no && { reason, serious }), made, sequence: journal.sequence + 1 }), no);
     for (const route of [...active.values()]) if (sameTask(route, place)) review(route);
     return { status: status(place), ...(older && { older }), ...(broken && { saved: false }) };
   }
 
   const blocksOf = item => [...evidence.values()].filter(other => other.blocked && sameTask(other, item));
+  /** A statement is asked last. The evidence is worked through as if there was none, so a statement can only add a stop. */
   function status(item, override = 0) {
+    settle(item);
+    const result = judged(item, override);
+    return result !== 'Critical failure' && standing(item, override) ? stopped : result;
+  }
+  // A running switch ends when its evidence turns bad, and new checks are needed. The same holds for one that was stopped.
+  const waiting = () => ['Cost unknown', 'Price expired', future];
+  function settle(item) {
+    const place = { task: item.task, current: item.current, candidate: item.candidate }, own = halted.get(workload(place));
+    if (!own) return;
+    const result = judged(place, own.override);
+    if (!result || result === 'Recommend' || waiting().includes(result) || !halted.has(workload(place))) return;
+    halted.delete(workload(place));
+    retire(recordFor(place), 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', false, 'reset', { halted: true });
+  }
+  function judged(item, override = 0) {
     expire(item);
     let supplied = evidence.get(workload(item));
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
     if (supplied) { checkPrices(supplied); supplied = evidence.get(workload(item)); }
     // A block applies again when the switch that covered it ends.
     if (blocksOf(item).some(other => other.blocked > override || other.cancelled > override)) return 'Critical failure';
-    if (standing(item, override)) return stopped;
     const fresh = supplied?.checked !== undefined && !supplied.forgotten;
     // Only the checks already known when the operator gave the reason are covered.
     if (override && !(supplied?.cancelled > override)) {
@@ -274,14 +289,15 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   // Apply the same permission check on recovery, on new results and before choosing a model.
   function allowed(route) {
-    const result = status(route, route.override);
-    if (!result || result === 'Recommend') { delete route.paused; return true; }
-    if (['Cost unknown', 'Price expired', future].includes(result)) {
+    const result = judged(route, route.override), no = standing(route, route.override);
+    if (result && result !== 'Recommend' && !waiting().includes(result)) end(route, 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', 'guard');
+    else if (no) end(route, no.writer + ': ' + no.reason, 'statement');
+    else if (!result || result === 'Recommend') { delete route.paused; return true; }
+    else {
       // Keep the quality history while new prices are measured on copies.
       route.note = result + '. Traffic stays on the current model.';
       route.paused = true;
-    } else if (result === stopped) { const { writer, reason } = standing(route, route.override); end(route, writer + ': ' + reason, 'statement'); }
-    else end(route, 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', 'guard');
+    }
     return false;
   }
 
@@ -361,7 +377,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       if (!same) refusal = (item.reason ?? 'Evidence already seen') + '. Send different checks';
       if (hold && !item.hold) { item.hold = hold; item.sequence = journal.sequence + 1; }
       const fields = { report: batch, reason: refusal ?? 'Evidence already seen' };
-      if (!same && status(item) === 'Recommend' && (hold || verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend')) {
+      if (!same && judged(item) === 'Recommend' && (hold || verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend')) {
         item = retire(item, refusal, false, 'repeat', fields);
       } else item = update('repeat', item, fields);
     } else {
@@ -408,7 +424,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (card || item.totals) remember(item, item.totals ?? { checked: card.pairs, passed: card.passed });
     if (!failed && (!item.forgotten || card || item.copy)) item.starts = Math.max(item.starts, cards.raw(item)?.starts ?? 0) + 1;
     const sequence = journal.sequence + 1;
-    Object.assign(item, { failed, forgotten: reason, reason, through: today(), ...((['roll back', 'evidence', 'repeat'].includes(action) || failed || item.failed) && { ended: today() }),
+    Object.assign(item, { failed, forgotten: reason, reason, through: today(), ...((['roll back', 'evidence', 'repeat'].includes(action) || failed || item.failed || fields.halted) && { ended: today() }),
       sequence, epoch: sequence, targets: targets(item.current, item.candidate) });
     if (action !== 'expire') item.cancelled = sequence;
     if (!failed) { delete item.copy; delete item.totals; }
@@ -418,7 +434,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       delete item.repriced;
       delete item.priceDay;
     }
-    if (action === 'roll back') {
+    if (action === 'roll back' || fields.halted) {
       item.forgotten = 'More samples needed';
       item.reason = 'Automatic rollback. New checks needed. ' + reason;
     }
@@ -434,10 +450,13 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   function clear({ task, current, candidate, reason, writer }) {
     if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
     const place = { task, current, candidate }, noes = () => [...statements.get(workload(place))?.values() ?? []].filter(one => one.says === 'no'), words = one => one.writer + ': ' + one.reason;
+    // The block goes together with every serious statement behind it, also one that a later statement of its writer replaced.
     const blocks = writer === undefined && typeof task === 'string' ? blocksOf(place) : [], chosen = noes().filter(one => writer === undefined ? blocks.length && one.serious : one.writer === writer);
+    const marks = new Map(chosen.map(one => [one.writer, [mark(one)]]));
+    if (blocks.length) for (const one of statements.get(workload(place))?.values() ?? []) if (one.heard.length) marks.set(one.writer, [...new Set([...(marks.get(one.writer) ?? []), ...one.heard])]);
     if (!blocks.length && !chosen.length) throw new Refused(noes().length ? 'Nothing was lifted. This stands: ' + noes().map(words).join(' ') + ' Name the writer to lift it' : 'Nothing to lift for this task and these models', noes().length ? 409 : 404);
     for (const item of blocks) retire({ ...item, blocked: undefined, critical: undefined }, 'More samples needed', false, 'clear', { by: 'operator', reason, share: 0 });
-    for (const one of chosen) commit(event('lift', place, { by: 'operator', reason, writer: one.writer }));
+    for (const [by, list] of marks) commit(event('lift', place, { by: 'operator', reason, writer: by, marks: list }));
     const route = find(task, current);
     if (route?.candidate === candidate) allowed(route);
     return { status: status(place), lifted: [...(blocks.length ? ['Critical failure'] : []), ...chosen.map(words)], still: noes().map(words) };
@@ -462,7 +481,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (result !== 'Recommend' && !override) {
       const no = result === stopped && standing(route), detail = no ? no.writer + ': ' + no.reason : basis?.hold || (result === 'More samples needed' && basis?.reason);
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase() + (detail ? '. ' + detail : '');
-      commit(event('refuse', route, { ...details, reason, share: 0 }));
+      commit(event('refuse', route, { ...details, reason, share: 0, ...(result === stopped && judged(route) === 'Recommend' && { halted: true }) }));
       throw new Refused(reason);
     }
     commit(event('promote', route, { ...details, share: route.share, route }));
@@ -471,7 +490,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   function end(route, reason, by) {
     const live = windowOf(route.id);
-    const entry = event('roll back', route, { by, reason, from: route.share, share: 0,
+    const entry = event('roll back', route, { by, reason, ...(by === 'statement' && route.override && { covered: route.override }), from: route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
     // A slow answer says nothing about whether it is right, so the checks stay. Only a person starts the switch again.
     if (['operator', 'statement'].includes(by) || /^Slow responses/.test(reason)) commit(entry, true);

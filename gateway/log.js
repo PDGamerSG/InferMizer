@@ -22,7 +22,7 @@ const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
-    statements: new Map(), versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
+    statements: new Map(), halted: new Map(), versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
 }
 
 // The same changes run on receipt and on restart. Keep only the latest state of each workload.
@@ -90,14 +90,21 @@ function apply(s, entry) {
     }
     s.versions.set(entry.name, entry);
   }
-  // One statement for each kind of writer. The gateway decided before writing whether it counts.
-  if (action === 'statement' || action === 'lift') {
-    const key = workload(entry), all = s.statements.get(key) ?? new Map(), old = all.get(entry.writer), cleared = old?.cleared ?? [];
-    if (action === 'lift') all.set(entry.writer, { ...old, says: 'lifted', cleared: [...cleared, mark(old)] });
-    else { const { task, current, candidate, writer, says, reason, serious, made, sequence } = entry; all.set(writer, { task, current, candidate, writer, says, reason, serious, made, sequence, cleared }); }
+  // One statement for each kind of writer. The gateway decided before writing whether it counts. `heard` holds the serious
+  // ones that block, and `cleared` those that a person lifted.
+  if (action === 'statement' || action === 'lift' || action === 'critical' && entry.statement) {
+    const key = workload(entry), all = s.statements.get(key) ?? new Map(), writer = entry.writer ?? entry.statement.writer;
+    const old = all.get(writer) ?? { task: entry.task, current: entry.current, candidate: entry.candidate, writer, says: 'none', made: '', cleared: [], heard: [] };
+    if (action === 'critical') all.set(writer, { ...old, heard: [...old.heard, mark({ ...entry.statement, serious: true })] });
+    else if (action === 'lift') all.set(writer, { ...old, ...(old.says === 'no' && entry.marks.includes(mark(old)) && { says: 'lifted' }), heard: old.heard.filter(one => !entry.marks.includes(one)), cleared: [...old.cleared, ...entry.marks] });
+    else { const { says, reason, serious, made, sequence } = entry; all.set(writer, { ...old, says, reason, serious, made, sequence }); }
     s.statements.set(key, all);
     s.sequence = Math.max(s.sequence, entry.sequence ?? 0);
   }
+  // A switch that a statement stopped, or whose start only a statement refused. Later bad news about its answers still ends the evidence, as if it was running.
+  if (action === 'refuse' && entry.halted) { if (!s.halted.has(workload(entry))) s.halted.set(workload(entry), { override: 0 }); }
+  else if (action === 'roll back' && entry.by === 'statement') s.halted.set(workload(entry), { override: entry.covered ?? 0 });
+  else if (['promote', 'roll back'].includes(action) || item?.ended && item.ended !== s.evidence.get(workload(item))?.ended) s.halted.delete(workload(entry));
   if (action === 'budget') s.budget = entry.value;
   if (action === 'cost') {
     if (entry.event) s.costs.set(workload(entry), entry);
@@ -144,6 +151,7 @@ function check(entry) {
   if ((visible(entry) || ['critical', 'statement', 'lift'].includes(action)) && ![entry.task, entry.current, entry.candidate].every(text)) throw new Error('A log entry misses its place');
   if (entry.format && ['critical', 'clear', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy'].includes(action) && !entry.item) throw new Error('A log entry misses its evidence');
   if (['statement', 'lift'].includes(action) && !text(entry.writer)) throw new Error('A statement misses its writer');
+  if (action === 'lift' && !Array.isArray(entry.marks)) throw new Error('A lifted statement misses its marks');
   if (action === 'statement' && !(['yes', 'no'].includes(entry.says) && text(entry.made) && (entry.says === 'yes' || text(entry.reason)))) throw new Error('A statement is not complete');
 }
 

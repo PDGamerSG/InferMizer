@@ -366,10 +366,12 @@ const InferChecks = (() => {
    */
   function statements(records) {
     const lines = respell(records).filter(r => r.type === 'decision');
-    return decide(records).flatMap(row => {
+    // The decision of one writer may not speak for another. So the checks answer without any of these lines.
+    const priced = row => ({ ...row, unknownCost: false, cost: 1e6, candidateCost: 0, ...(row.views && { views: row.views.map(priced) }) });
+    return decide(records.filter(r => r.type !== 'decision')).flatMap(row => {
       const { task, current, candidate } = row, own = lines.filter(r => pairKey(r) === pairKey(row)), writers = [...new Set(own.map(r => r.writer))];
       // A missing price can hide a fall. Then the checks answer as if the switch paid.
-      const alone = row.status === 'Cost unknown' ? engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }) : row;
+      const alone = row.status === 'Cost unknown' ? engine.decide(priced(row)) : row;
       return (writers.length ? writers : [undefined]).map(writer => {
         const made = own.filter(r => r.writer === writer).map(r => r.made ?? '').sort().at(-1) || undefined;
         const all = [...own.filter(r => r.writer === writer && (r.made ?? undefined) === made), { status: alone.status, checks: true }].sort((a, b) => strictness(b) - strictness(a));
