@@ -280,11 +280,15 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       throw new Refused('Evidence needs whole numbers for cost and candidateCost (USD micros), checked, passed and critical', 400);
     }
     if (!(Number.isInteger(tried) && tried >= 1 && tried <= 100)) throw new Refused('compared must be the number of tested models, from 1 to 100', 400);
-    const { newest, version, hold } = input;
+    const { newest, oldest, version, hold } = input;
     if (hold !== undefined && (typeof hold !== 'string' || !hold.trim() || hold.length > 200)) throw new Refused('hold needs 1 to 200 characters', 400);
     if (newest !== undefined && (typeof newest !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(newest) ||
         !Number.isFinite(Date.parse(newest)) || new Date(newest).toISOString().slice(0, 10) !== newest)) {
       throw new Refused('newest must be a date such as 2026-12-31', 400);
+    }
+    if (oldest !== undefined && (typeof oldest !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(oldest) || !Number.isFinite(Date.parse(oldest)) ||
+        new Date(oldest).toISOString().slice(0, 10) !== oldest || !(oldest <= newest))) {
+      throw new Refused('oldest must be a date such as 2026-12-31, not after newest', 400);
     }
     if (version !== undefined && (typeof version !== 'string' || !version.trim())) throw new Refused('version must name the candidate version', 400);
     if (input.digest !== undefined && (typeof input.digest !== 'string' || !/^[a-f0-9]{64}$/i.test(input.digest))) throw new Refused('digest must be a SHA-256 hex string', 400);
@@ -296,7 +300,14 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     let refusal = expired({ ...batch, candidate });
     // A reset seen while the clock was ahead cannot set a limit in the future.
     const through = journal.resets.get(workload(item))?.findLast(day => day <= today());
-    if (newest && newest <= through) refusal = 'Checks predate the last reset. Send newer checks';
+    // After an automatic way back or a proven failure, a report must show that every check is newer. One new check would
+    // otherwise bring all old ones back. Bad news counts in any case. Logs from before this rule name only the reason. If
+    // the clock was ahead at the way back, only checks from today on count.
+    const last = item.ended ?? (/^Automatic rollback/.test(item.reason) ? through : undefined);
+    const ended = last > today() && through !== today() ? new Date(now() - 86400000).toISOString().slice(0, 10) : last > today() ? through : last;
+    const good = checked >= policy.minimum && engine.sequence(passed, checked).low >= policy.threshold;
+    const after = newest && newest <= through ? through : ended && good && !(oldest > ended) ? ended : undefined;
+    if (after) refusal = 'Checks predate the last reset. Send only checks from after ' + after + ', with the date of the oldest one';
     const repeated = !refusal && remember(item, batch);
     if (!refusal) item.compared = Math.max(tried, item.compared ?? 1);
     if (critical) {
@@ -325,7 +336,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     const result = item.blocked ? 'Critical failure' : refusal ?? status(item);
     for (const route of [...active.values()]) if (sameTask(route, item)) review(route);
     // Bad news acts at once. If it could not be written, a restart forgets it, so the sender must know.
-    return { status: result, ...(hold && { hold }), ...(repeated && { repeated: true }), ...(broken && { saved: false }) };
+    return { status: result, ...(hold && { hold }), ...(repeated && { repeated: true }), ...(after && { after }), ...(broken && { saved: false }) };
   }
 
   function block(item, fields) {
@@ -358,7 +369,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (card || item.totals) remember(item, item.totals ?? { checked: card.pairs, passed: card.passed });
     if (!failed && (!item.forgotten || card || item.copy)) item.starts = Math.max(item.starts, cards.raw(item)?.starts ?? 0) + 1;
     const sequence = journal.sequence + 1;
-    Object.assign(item, { failed, forgotten: reason, reason, through: today(),
+    Object.assign(item, { failed, forgotten: reason, reason, through: today(), ...((['roll back', 'evidence', 'repeat'].includes(action) || failed || item.failed) && { ended: today() }),
       sequence, epoch: sequence, targets: targets(item.current, item.candidate) });
     if (action !== 'expire') item.cancelled = sequence;
     if (!failed) { delete item.copy; delete item.totals; }

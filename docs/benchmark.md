@@ -196,7 +196,7 @@ The second seed gives the same picture: with eight candidates in a row 8.8% befo
 - **Price:** a good model that comes second is found in 73.7% of runs instead of 88.9%, and one that comes third in 60.7% instead of 86.2%. At a target of 80%, almost nothing is left for later candidates.
 - Evidence that replaces earlier evidence, instead of adding to it, counts as a later start as well.
 
-**Near copies of a question.** Requests that differ only in numbers, spaces or capitals form a group, and only the first one of a group counts, whatever its result. A critical failure in a copy always counts. So does every copy in the check whether the candidate fails for one person.
+**Near copies of a question.** Requests that differ only in numbers, spaces or capitals form a group, and each group counts once. The workspace and the judge use the average of its answers, and the gateway and this simulation the first one. A critical failure in a copy always counts. So does every copy in the check whether the candidate fails for one person.
 
 - **Assumption:** the first request of each group passes or fails independently of other groups. Nothing is assumed about the copies.
 - **Price:** if every question really comes twice, the same 500 requests hold only 250 units, and a good model is found in 65.9% of runs instead of 91.2%.
@@ -207,6 +207,36 @@ The second seed gives the same picture: with eight candidates in a row 8.8% befo
 
 - **Kept:** the gateway stops copies for a candidate when its checks already prove that it misses the target, except for one in twenty. The same 4,000 calls then find the good model in 90.5% of runs if the others are at 85%, and in all runs if they are at 75%. If the others are just below 90%, it changes little. Wrong approvals do not rise beyond sampling error, because a stopped candidate can no longer be approved. The replay does not do this yet.
 - **Not kept:** a test of each candidate against today's model, a choice of the best two after 80 questions, and evidence only from above the target. The programs for these three trials were not kept, so this page gives no numbers for them.
+
+## Checking a judge as labels arrive
+
+On 31 December 2026 we ran `node evaluation/labels.js`. Each setting has 1,000 runs with seed 11. One person labels independent answers in random order. We look at 30 labels and every five after that, up to the full batch. Each cell gives the share of runs approved at least once, **old / now**. Below the 90% goal, every approval is wrong.
+
+“Right” is how often the candidate is right. “Bad passed” is the share of bad answers the judge accepts. Each column gives the batch size and the share of good answers the judge rejects. The last row counts any approval across five candidates tried on successive days.
+
+| Right | Bad passed | 300, 0% | 1,000, 0% | 300, 5% | 1,000, 5% |
+|---|---|---|---|---|---|
+| 89.9% | 100.0% | 8.9% / 2.5% | 14.7% / 4.0% | 2.4% / 2.4% | 4.0% / 4.0% |
+| 89.9% | 50.0% | 4.7% / 2.5% | 12.1% / 5.4% | 0.4% / 0.4% | 0.1% / 0.1% |
+| 89.9% | 30.0% | 1.7% / 1.1% | 6.2% / 3.5% | 0.3% / 0.3% | 0.1% / 0.1% |
+| 89.9% | 0.0% | 0.2% / 0.2% | 0.0% / 0.0% | 0.2% / 0.2% | 0.0% / 0.0% |
+| 88.0% | 100.0% | 2.6% / 0.8% | 2.7% / 0.9% | 0.6% / 0.6% | 0.9% / 0.9% |
+| 88.0% | 50.0% | 1.1% / 0.5% | 0.9% / 0.7% | 0.0% / 0.0% | 0.0% / 0.0% |
+| 88.0% | 30.0% | 0.3% / 0.1% | 0.0% / 0.0% | 0.0% / 0.0% | 0.0% / 0.0% |
+| 88.0% | 0.0% | 0.0% / 0.0% | 0.0% / 0.0% | 0.0% / 0.0% | 0.0% / 0.0% |
+| 95.0% | 100.0% | 89.2% / 69.9% | 100.0% / 99.9% | 69.1% / 69.1% | 99.9% / 99.9% |
+| 95.0% | 50.0% | 85.1% / 75.7% | 100.0% / 99.9% | 60.7% / 60.7% | 99.9% / 99.9% |
+| 95.0% | 30.0% | 80.0% / 75.0% | 100.0% / 99.9% | 57.8% / 57.8% | 99.9% / 99.9% |
+| 95.0% | 0.0% | 55.1% / 55.1% | 99.8% / 99.8% | 55.1% / 55.1% | 99.8% / 99.8% |
+| 98.0% | 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 98.0% | 50.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 98.0% | 30.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 98.0% | 0.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% | 100.0% / 100.0% |
+| 89.9% each of five | 100.0% | 35.6% / 3.1% | 52.3% / 3.4% | 3.5% / 3.0% | 3.8% / 3.4% |
+
+The old rule treated each look as the only one. Each group now allows for repeated looks and shares the risk across candidates. That costs more labels. With a judge that accepts everything, the first candidate needs 40 perfect labels to support 90%, up from 35.
+
+One result reached 5.4%. We repeated that setting 20,000 times with seed 31122026. Wrong approvals fell from 9.605% to 4.33%. These simulations cannot prove a 5% limit. They do not cover a person picking easy answers or a judge that changes over time.
 
 ## What parity costs
 
@@ -239,18 +269,19 @@ Work on experiments often combines the two sides. [Datadog](https://docs.datadog
 
 ## What the hold costs
 
-A workload with enough evidence can still be put on hold because of its newest checks. The rule in use (A) compares them with a *perfect* time before. Five failures in the newest group are then enough, whether it holds 50 checks or 100. Five in 100 are what a model with 95% right answers makes, so most holds are chance. An earlier note named 15% of looks. That is true only for 20 checks a day.
+A workload with enough evidence can still be put on hold because of its newest checks. The first rule for this (A) compared them with a *perfect* time before. Five failures in the newest group are then enough, whether it holds 50 checks or 100. Five in 100 are what a model with 95% right answers makes, so most holds are chance. An earlier note named 15% of looks. That is true only for 20 checks a day.
 
-[hold.js](../evaluation/hold.js) compares nine rules on the same simulated checks. Every rule comes on top of the main rule: all checks together must support the goal of 90%.
+[hold.js](../evaluation/hold.js) compares ten rules on the same simulated checks. Every rule comes on top of the main rule: all checks together must support the goal of 90%.
 
 | | The switch waits when |
 |---|---|
-| A | the newest 50 would be a fall after a perfect start (in use) |
+| A | the newest 50 would be a fall after a perfect start (used until 31 December 2026) |
 | B | the newest 50 fell against the checks before them, or are clearly under the goal |
 | C1, C2 | the newest 50 or 200 are proven to be under the goal |
 | C3 | the checks since any day are proven to be under the goal, with 5% shared among all days |
 | D1, D2 | more of the newest 100 or 200 are bad than the goal allows |
 | D3 | the same, for any group of newest days with at least 100 checks |
+| D4 | D3, or a smaller newest group already proves a rate under the goal (in use) |
 
 ```sh
 node evaluation/hold.js
@@ -259,7 +290,7 @@ node evaluation/hold.js
 ~~~text
 Steady model, 10 checks a day, 1,000 checks. Looks on hold, and runs with any hold
                                       92% looks         runs    95% looks         runs    98% looks         runs
-A  now: against a perfect start           16.2%        16.0%         8.6%        90.7%         0.3%        14.7%
+A  old: against a perfect start           16.2%        16.0%         8.6%        90.7%         0.3%        14.7%
 B  fall, or newest 50 under goal           1.2%         4.7%         0.9%        38.5%         0.1%         8.0%
 C1 newest 50 under goal                    0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 C2 newest 200 under goal                   0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
@@ -267,11 +298,12 @@ C3 under goal since any day                0.0%         0.0%         0.0%       
 D1 newest 100 over the limit               2.9%         4.7%         0.8%        18.7%         0.0%         0.0%
 D2 newest 200 over the limit               0.2%         1.0%         0.1%         1.2%         0.0%         0.0%
 D3 any newest 100 or more over             4.4%         5.2%         1.2%        20.0%         0.0%         0.0%
+D4 D3, or a small group proves it          4.4%         5.2%         1.2%        20.0%         0.0%         0.0%
 none: only all checks together             0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 
 Steady model, 20 checks a day, 1,000 checks. Looks on hold, and runs with any hold
                                       92% looks         runs    95% looks         runs    98% looks         runs
-A  now: against a perfect start           27.5%        17.2%        15.1%        95.3%         0.7%        21.8%
+A  old: against a perfect start           27.5%        17.2%        15.1%        95.3%         0.7%        21.8%
 B  fall, or newest 50 under goal           1.6%         3.7%         1.3%        32.2%         0.2%         9.3%
 C1 newest 50 under goal                    0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 C2 newest 200 under goal                   0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
@@ -279,11 +311,12 @@ C3 under goal since any day                0.0%         0.0%         0.0%       
 D1 newest 100 over the limit               3.0%         3.8%         0.8%        15.3%         0.0%         0.0%
 D2 newest 200 over the limit               0.3%         0.8%         0.0%         0.8%         0.0%         0.0%
 D3 any newest 100 or more over             4.2%         4.3%         1.1%        16.2%         0.0%         0.0%
+D4 D3, or a small group proves it          4.2%         4.3%         1.1%        16.2%         0.0%         0.0%
 none: only all checks together             0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 
 Steady model, 100 checks a day, 1,000 checks. Looks on hold, and runs with any hold
                                       92% looks         runs    95% looks         runs    98% looks         runs
-A  now: against a perfect start           69.8%        18.0%        50.7%        98.2%         5.0%        38.2%
+A  old: against a perfect start           69.8%        18.0%        50.7%        98.2%         5.0%        38.2%
 B  fall, or newest 50 under goal           1.6%         1.0%         2.0%        14.3%         0.9%         9.0%
 C1 newest 50 under goal                    0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 C2 newest 200 under goal                   0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
@@ -291,11 +324,12 @@ C3 under goal since any day                0.0%         0.0%         0.0%       
 D1 newest 100 over the limit               2.2%         1.3%         0.9%         6.7%         0.0%         0.0%
 D2 newest 200 over the limit               0.0%         0.0%         0.1%         0.7%         0.0%         0.0%
 D3 any newest 100 or more over             2.2%         1.3%         1.0%         6.7%         0.0%         0.0%
+D4 D3, or a small group proves it          2.2%         1.3%         1.0%         6.7%         0.0%         0.0%
 none: only all checks together             0.0%         0.0%         0.0%         0.0%         0.0%         0.0%
 
 Falls from 95%, 20 checks a day. Median checks until the switch waits, and share within 200
                                          to 88%       in 200       to 85%       in 200       to 70%       in 200
-A  now: against a perfect start              40       100.0%           20       100.0%           20       100.0%
+A  old: against a perfect start              40       100.0%           20       100.0%           20       100.0%
 B  fall, or newest 50 under goal            100        72.9%           60        93.6%           40       100.0%
 C1 newest 50 under goal                     240        43.2%          140        75.0%           60       100.0%
 C2 newest 200 under goal                    240        43.2%          140        75.0%           60       100.0%
@@ -303,11 +337,12 @@ C3 under goal since any day                 240        43.2%          140       
 D1 newest 100 over the limit                 80        94.9%           60       100.0%           40       100.0%
 D2 newest 200 over the limit                140        80.5%          100        98.9%           40       100.0%
 D3 any newest 100 or more over               80        95.6%           60       100.0%           40       100.0%
+D4 D3, or a small group proves it            80        95.6%           60       100.0%           40       100.0%
 none: only all checks together              240        43.2%          140        75.0%           60       100.0%
 
 Falls from 98%, 20 checks a day. Median checks until the switch waits, and share within 200
                                          to 88%       in 200       to 85%       in 200       to 70%       in 200
-A  now: against a perfect start              40       100.0%           40       100.0%           20       100.0%
+A  old: against a perfect start              40       100.0%           40       100.0%           20       100.0%
 B  fall, or newest 50 under goal             60        77.0%           60        94.8%           20       100.0%
 C1 newest 50 under goal                over 600         0.5%          400         5.7%           60        99.8%
 C2 newest 200 under goal               over 600         0.7%          380        10.2%          120       100.0%
@@ -315,11 +350,12 @@ C3 under goal since any day            over 600         0.0%          400       
 D1 newest 100 over the limit                100        93.7%           80        99.8%           40       100.0%
 D2 newest 200 over the limit                180        78.0%          140        98.3%           80       100.0%
 D3 any newest 100 or more over              100        94.3%           80        99.8%           40       100.0%
+D4 D3, or a small group proves it           100        94.3%           80        99.8%           40       100.0%
 none: only all checks together         over 600         0.0%          400         2.7%          120        99.5%
 
 Falls from 95%, 100 checks a day. Median checks until the switch waits, and share within 200
                                          to 88%       in 200       to 85%       in 200       to 70%       in 200
-A  now: against a perfect start             100       100.0%          100       100.0%          100       100.0%
+A  old: against a perfect start             100       100.0%          100       100.0%          100       100.0%
 B  fall, or newest 50 under goal            200        63.9%          100        90.0%          100       100.0%
 C1 newest 50 under goal                     300        40.4%          200        73.6%          100       100.0%
 C2 newest 200 under goal                    300        40.4%          200        73.6%          100       100.0%
@@ -327,11 +363,12 @@ C3 under goal since any day                 300        40.4%          200       
 D1 newest 100 over the limit                100        89.3%          100        99.6%          100       100.0%
 D2 newest 200 over the limit                200        78.5%          100        98.7%          100       100.0%
 D3 any newest 100 or more over              100        89.3%          100        99.6%          100       100.0%
+D4 D3, or a small group proves it           100        89.3%          100        99.6%          100       100.0%
 none: only all checks together              300        40.4%          200        73.6%          100       100.0%
 
 Falls from 98%, 100 checks a day. Median checks until the switch waits, and share within 200
                                          to 88%       in 200       to 85%       in 200       to 70%       in 200
-A  now: against a perfect start             100       100.0%          100       100.0%          100       100.0%
+A  old: against a perfect start             100       100.0%          100       100.0%          100       100.0%
 B  fall, or newest 50 under goal            100        82.8%          100        96.8%          100       100.0%
 C1 newest 50 under goal                over 600         0.2%          400         6.3%          100        99.8%
 C2 newest 200 under goal               over 600         0.7%          400        10.2%          200       100.0%
@@ -339,11 +376,12 @@ C3 under goal since any day            over 600         0.0%          400       
 D1 newest 100 over the limit                100        88.3%          100        99.5%          100       100.0%
 D2 newest 200 over the limit                200        77.3%          200        98.2%          100       100.0%
 D3 any newest 100 or more over              100        88.3%          100        99.5%          100       100.0%
+D4 D3, or a small group proves it           100        88.3%          100        99.5%          100       100.0%
 none: only all checks together         over 600         0.0%          400         2.7%          200        99.5%
 
 Falls from 95% to 90%, which still meets the goal, 20 checks a day
                                          median       in 200
-A  now: against a perfect start              40        99.8%
+A  old: against a perfect start              40        99.8%
 B  fall, or newest 50 under goal            200        52.3%
 C1 newest 50 under goal                     440        23.1%
 C2 newest 200 under goal                    440        23.1%
@@ -351,11 +389,12 @@ C3 under goal since any day                 440        23.1%
 D1 newest 100 over the limit                120        77.6%
 D2 newest 200 over the limit                200        51.0%
 D3 any newest 100 or more over              120        78.7%
+D4 D3, or a small group proves it           120        78.7%
 none: only all checks together              440        23.1%
 
 The same after 3,000 checks at 95%, 20 checks a day, 1,200 checks watched
                                          to 88%       in 200       to 85%       in 200       to 70%       in 200
-A  now: against a perfect start              40       100.0%           20       100.0%           20       100.0%
+A  old: against a perfect start              40       100.0%           20       100.0%           20       100.0%
 B  fall, or newest 50 under goal            160        59.0%           80        88.0%           40       100.0%
 C1 newest 50 under goal               over 1200         0.5%    over 1200         2.5%           60        99.5%
 C2 newest 200 under goal              over 1200         0.5%          720         7.5%          120       100.0%
@@ -363,11 +402,12 @@ C3 under goal since any day           over 1200         0.0%         1020       
 D1 newest 100 over the limit                 80        91.5%           60       100.0%           40       100.0%
 D2 newest 200 over the limit                160        78.5%          120        97.0%           60       100.0%
 D3 any newest 100 or more over               80        92.0%           60       100.0%           40       100.0%
+D4 D3, or a small group proves it            80        92.0%           60       100.0%           40       100.0%
 none: only all checks together        over 1200         0.0%    over 1200         0.0%          460         0.0%
 
 A model at exactly 90%. Runs with a hold at any of all looks, 20 checks a day
                                    1,000 checks 5,000 checks
-A  now: against a perfect start          100.0%       100.0%
+A  old: against a perfect start          100.0%       100.0%
 B  fall, or newest 50 under goal          80.5%       100.0%
 C1 newest 50 under goal                    0.3%         1.5%
 C2 newest 200 under goal                   0.5%         1.0%
@@ -375,11 +415,12 @@ C3 under goal since any day                1.0%         0.0%
 D1 newest 100 over the limit             100.0%       100.0%
 D2 newest 200 over the limit              99.5%       100.0%
 D3 any newest 100 or more over           100.0%       100.0%
+D4 D3, or a small group proves it        100.0%       100.0%
 none: only all checks together             0.0%         0.0%
 
 Falls from 97% to 70% in the middle of a day. Median checks until the switch waits, order known or hidden in one total
                                       100 known   100 hidden    300 known   300 hidden
-A  now: against a perfect start              20           50           20          150
+A  old: against a perfect start              20           50           20          150
 B  fall, or newest 50 under goal             30           50           30          150
 C1 newest 50 under goal                      50          150           50          150
 C2 newest 200 under goal                    110          150          120          150
@@ -387,11 +428,12 @@ C3 under goal since any day                  80          150           90       
 D1 newest 100 over the limit                 30           50           30          150
 D2 newest 200 over the limit                 60          150           60          150
 D3 any newest 100 or more over               30           50           30          150
+D4 D3, or a small group proves it            30           50           30          150
 none: only all checks together              110          150          130          150
 
 20,000 random histories. Holds of a model that is good enough in total, and how often worse evidence lifts one
                                           holds pass to failmore on a day one more day
-A  now: against a perfect start            2484            0            4            2
+A  old: against a perfect start            2484            0            4            2
 B  fall, or newest 50 under goal            832           16           23            8
 C1 newest 50 under goal                     279            0            0            0
 C2 newest 200 under goal                    205            0            0            0
@@ -399,19 +441,21 @@ C3 under goal since any day                 295            0            0       
 D1 newest 100 over the limit                758            0            0            0
 D2 newest 200 over the limit                569            0            0            0
 D3 any newest 100 or more over              809            0            0            0
+D4 D3, or a small group proves it           832            0            0            0
 none: only all checks together                0            0            0            0
 ~~~
 
 - **A** holds a steady 95% model in 9% to 51% of looks. It also breaks its own promise: an added failure can move the border of the newest group and lift a hold.
 - **B** holds much less, but worse evidence lifts a hold more often than under A.
 - **C** never held a steady model here. Its price is high. Proof takes many checks, so after 3,000 good checks a fall from 95% to 85% stays unnoticed for 720 checks or more. In many cases C is no faster than the main rule alone.
-- **D3** is the best choice here. It holds a steady 95% model in about 1% of looks and notices a fall to 85% after a median of 60 to 100 checks. It can be said in one sentence: "12 of the newest 100 were bad, and your goal allows 10."
+- **D4** adds a case that D3 missed: 30 of the 30 newest answers can fail while a good day before keeps the group of 100 inside the limit. It cost nothing in this simulation.
+- **D3** is the best of the others. It holds a steady 95% model in about 1% of looks and notices a fall to 85% after a median of 60 to 100 checks. It can be said in one sentence: "12 of the newest 100 were bad, and your goal allows 10."
 - **D1 is not enough.** One more failure can complete the newest 100 and push an older bad day out, which lifts the hold. The random search missed this, and a test now shows it. Under D3 a failure can only add to each group, so it can never lift a hold.
 - Waiting is the safe side, so it needs no proof. That is why D can be quicker than C.
 - A model exactly at the goal is held at some time under D. It is also rarely approved at all.
 - **Hidden order:** a daily total cannot show a fall inside the day. With one total of 300 checks, every rule waits until the end of that day.
 
-The product still uses A. A change waits for the review of the program.
+The product uses D4. [The guide of the workspace](../src/README.md#recent-failures) repeats the measurement with single check records in several files.
 
 ## Limits
 
@@ -420,3 +464,24 @@ The product still uses A. A change waits for the review of the program.
 - The guarantee applies to one chosen workload and rule. Pick the margin, model pair and scoring method before testing. Trying many and keeping the first success changes the risk. Repeated or changing traffic can break the assumptions.
 - These are comparisons of methods. They do not measure which methods other teams use. They do not measure actual savings, speed or any vendor.
 - [Replay recorded questions](../evaluation/README.md#replay-recorded-questions) to study a particular file. Shuffling a finite file without replacement measures sensitivity to order. It cannot prove a guarantee for future traffic.
+
+## How few checks can be enough
+
+31 December 2026. `node evaluation/capped.js`, 4,000 runs for each line, a look after every check.
+
+The rule in use has no end: a team can always add checks. A stronger table is possible if the team fixes the last check before it starts. Then nobody may go on after it. Both keep wrong approvals under 5%.
+
+| A model that is right | Rule in use, 200 checks | Checks until a yes | Fixed end at 200 | Checks until a yes |
+|---|---|---|---|---|
+| 88% | 0.7% | 56 | 1.4% | 60 |
+| 89.9% | 2.5% | 71 | 4.5% | 87 |
+| 95% | 53.5% | 100 | 70.7% | 105 |
+| 98% | 99.1% | 67 | 99.9% | 61 |
+| 100% | 100% | 40 | 100% | 37 |
+
+- With 0, 1, 2 or 3 bad answers, the rule in use needs 40, 64, 84 or 103 checks. The fixed end needs 37, 61, 80 or 97.
+- **We keep the rule in use.** The table saves three to six checks, and a team that reaches the end without an answer would have to start again.
+- **There is a floor.** A test that is wrong in at most 5% of cases needs at least ln(20) / ln(1 / 0.9), which is 29 checks, even if every answer is good. For a model that is right 95% of the time, the average cannot be below 179 for a test that approves in the end.
+- Choosing which answers to check helps little here. The answers that a judge likes are the ones that can hide a mistake. See [Optimal labelling designs](https://arxiv.org/abs/2611.29416) for a case where it helps more: finding small changes between two versions.
+
+**What a small team can do:** take the task with the most requests, let several people read, and start with a model that you expect to be very good. A lower goal needs far fewer checks: for "8 of 10 good" a fixed end at 40 allows a yes after 16 checks without a bad answer. That is another promise, and InferMizer does not use it by itself.

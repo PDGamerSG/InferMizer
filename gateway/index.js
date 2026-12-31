@@ -86,7 +86,7 @@ function build(config, secrets, { random, now, onPair, gradePair } = {}) {
   const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
   const rolloutFile = file('rollouts.jsonl'), book = readLog(rolloutFile), changed = new Set();
   const addPair = journal(file('pairs.jsonl')), addEvent = journal(rolloutFile, fs.existsSync(rolloutFile), book.needsNewline, true);
-  const log = entry => track('rollouts.jsonl', () => { addEvent({ n: book.lines + 1, ...(!book.lines && { before: book.unnumbered }), ...entry }); book.lines++; });
+  const log = entry => track('rollouts.jsonl', () => { addEvent({ n: book.lines + 1, ...(!book.sealed && { before: book.unnumbered }), ...entry }); book.lines++; book.sealed = true; });
   const clock = () => new Date(now?.() ?? Date.now()).toISOString();
   const previousCards = readFile(file('scorecards.json'), []);
   const previous = readFile(file('costs.json'), []), storedVersions = readFile(file('versions.json'), []);

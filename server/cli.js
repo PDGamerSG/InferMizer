@@ -21,6 +21,7 @@ Daily work, with DATABASE_URL:
   import FILE [--replace-critical]          Import a usage CSV. The option allows it to remove critical failures
   recommendations [--days N]                Show the dashboard's results
   decide WORKLOAD ACTION [--reason TEXT]    Record keep, test, move or "roll back"
+                                            A move needs --reason. Team storage holds daily totals only.
   erase PERSON                              Delete one person's data
   retain --days N                           Delete older usage and gateway counts
 
@@ -104,7 +105,7 @@ async function main(args) {
     }
     if (command === 'recommendations') {
       const result = await team.recommendations({ days });
-      return show(result, 'Could have saved ' + usd(result.savings) + ' of ' + usd(result.cost) + ' until ' + result.end + '\n' + result.workloads.map(item =>
+      return show(result, 'Daily totals cannot approve a move. Give --reason for a move. Spend ' + usd(result.cost) + ' until ' + result.end + '\n' + result.workloads.map(item =>
         [item.id, item.status, usd(item.savings), item.task, item.employee, item.current + ' to ' + item.candidate].join('  ')).join('\n'));
     }
     if (command === 'decide') {

@@ -120,6 +120,13 @@ details[open] > summary::before { transform: none; }
 .badge.not-tested::before { background: none; border: 1.5px solid currentColor; }
 
 /* A row of figures inside one panel, split by rules. */
+.decision { display: grid; gap: 1rem; padding: 1.1rem 1.25rem 1.25rem; border: 1.5px solid var(--field); border-radius: var(--radius-small); background: var(--well); }
+.decision-title { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
+.decision dl { display: grid; gap: .85rem; }
+.decision dt { color: var(--quiet); font-size: .9375rem; }
+.decision dd { margin-top: .1rem; }
+.decision.go { border-color: var(--ready); background: var(--saved-soft); }
+.decision.stop { border-color: var(--stop); background: var(--stop-soft); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1px; background: var(--line); }
 .stats > * { padding: 1rem 1.25rem 1.1rem; background: var(--sheet); }
 .stats dt { color: var(--quiet); font-size: .9375rem; }
@@ -156,6 +163,7 @@ details[open] > summary::before { transform: none; }
 .side nav [href$="judge.html"] { --icon: -140px; }
 .side nav [href$="live.html"] { --icon: -160px; }
 .side nav [href$="setup.html"] { --icon: -180px; }
+.side nav [href$="start.html"] { --icon: -200px; }
 .side nav a:hover { color: var(--ink); background: var(--well); }
 .side nav a[aria-current] { color: var(--ink); background: var(--sheet); border-color: var(--line); font-weight: 580; box-shadow: 0 1px 2px rgb(31 18 36 / .05); }
 .side nav a[aria-current]::before { background: var(--current); opacity: 1; }

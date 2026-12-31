@@ -6,6 +6,7 @@ const engine = require('../src/engine');
 const judge = require('../src/judge');
 const { choose } = require('../evaluation/coderoute');
 const { scorecards } = require('../gateway/scorecards');
+const { decisions } = require('../test/checked');
 const { evidence } = require('../judge/run');
 const { evaluate, demo, csv } = require('../evaluation/score');
 const { parse } = require('../src/usage');
@@ -44,9 +45,9 @@ test('a task with fixed answers only needs no labels', () => {
 
 test('a good total does not hide one person for whom the model fails', () => {
   const row = (employee, checked, passed) => ({ task: 'T', current: 'l', candidate: 's', employee, cost: 1000, candidateCost: 10, checked, passed, critical: 0 });
-  const [sent] = evidence([row('A', 1000, 1000), row('B', 50, 10)]);
-  assert.deepEqual([sent.checked, sent.passed, engine.verdict(sent)], [50, 10, 'Below quality target']);
-  assert.equal(engine.verdict(evidence([row('A', 1000, 980), row('B', 50, 46)])[0]), 'Recommend', 'ordinary differences between people do not block');
+  const [sent] = evidence(decisions([row('A', 1000, 1000), row('B', 50, 10)]));
+  assert.deepEqual([sent.checked, sent.passed, sent.hold], [1050, 1010, 'Below quality target']);
+  assert.equal(engine.verdict(evidence(decisions([row('A', 1000, 980), row('B', 50, 46)]))[0]), 'Recommend', 'ordinary differences between people do not block');
 });
 
 const comparison = (i, { employee = 'A', date = '2026-12-01', good = true, price = 1 } = {}) => ({ task: 'T', employee, currentModel: 'l', candidateModel: 's', date,
@@ -100,10 +101,16 @@ test('every example in the documents is what the rule says', async () => {
   const read = name => readFileSync(require.resolve('../' + name), 'utf8'), bound = (passed, total) => (engine.lowerBound(passed, total) * 100).toFixed(1) + '%';
   assert.ok(read('docs/market.md').includes('95 passes in 100 checks support a pass rate of at least ' + bound(95, 100)));
   assert.ok(read('docs/market.md').includes('99 of 100 clear the threshold at ' + bound(99, 100)));
-  const work = new Map(engine.analyze(parse(csv(await evaluate(demo())))).workloads.map(item => [item.task, item])), guide = read('evaluation/README.md');
+  const work = new Map(engine.analyze(await demoUsage()).workloads.map(item => [item.task, item])), guide = read('evaluation/README.md');
   assert.ok(guide.includes('Ticket routing passes ' + work.get('Ticket routing').passed + ' checks and qualifies for $' + (work.get('Ticket routing').savings / 1e6).toFixed(2)));
   const invoices = work.get('Invoice extraction');
   assert.ok(guide.includes('Invoice extraction passes ' + invoices.passed + ', which supports only ' + bound(invoices.passed, invoices.checked) + ', so it is withheld and needs more samples'));
   assert.equal(invoices.status, 'More samples needed');
   assert.equal(work.get('Account changes').status, 'Critical failure');
 });
+
+async function demoUsage() {
+  const records = [], rows = await evaluate(demo(), records);
+  const usage = require('../src/usage');
+  return usage.addChecks(usage.parse(csv(rows)), require('../src/checks').file(records)).rows;
+}

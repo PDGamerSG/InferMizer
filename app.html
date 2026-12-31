@@ -20,6 +20,7 @@
   <header class="side">
     <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
     <nav aria-label="Workspace" id="views">
+      <a href="start.html">First decision</a>
       <a href="#overview" aria-current="page">Overview</a>
       <a href="#workloads">Workloads <span class="count" id="count"></span></a>
       <a href="#target">Quality target</a>
@@ -38,13 +39,14 @@
       <p class="source" id="source" role="status"></p>
       <div class="files">
         <label class="button primary">Open usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
-        <label class="button">Add checks<input type="file" id="checks" accept=".csv,text/csv"></label>
+        <label class="button">Add checks<input type="file" id="checks" multiple accept=".jsonl,.csv,text/csv,application/x-ndjson"></label>
         <button class="button" type="button" id="template">Download template</button>
         <button class="button" type="button" id="sample" hidden>Use sample data</button>
       </div>
       <p class="problem" id="problem" role="alert" hidden></p>
       <details class="vendors" id="vendors">
-        <summary>No file yet? Fetch your usage from Anthropic, OpenAI or LiteLLM</summary>
+        <summary>No file yet?</summary>
+        <p>To decide about one task from a few numbers and answers that you read, use <a href="start.html">First decision</a>. To see all your spend, fetch your usage from Anthropic, OpenAI or LiteLLM.</p>
         <p>You need Node.js 22 or newer and a copy of <a href="https://github.com/PDGamerSG/InferMizer">InferMizer from GitHub</a>. Set the vendor's key as an environment variable, name your tasks in a map file, then run this in the folder. Replace <code>anthropic</code> with <code>openai</code> or <code>litellm</code>.</p>
         <pre tabindex="0" role="region" aria-label="Command that fetches usage"><code>node connectors/run.js --source anthropic --from 2026-12-01 --to 2026-12-20 --map local-data/map.json --out local-data/usage.csv</code></pre>
         <p class="note">The <a href="https://github.com/PDGamerSG/InferMizer/blob/main/connectors/README.md">connector guide</a> explains the keys and the map file. A vendor does not know which answers were good, so add checks afterwards.</p>
@@ -190,8 +192,10 @@
   <script src="src/engine.js"></script>
   <script src="src/policy.js"></script>
   <script src="src/rollout.js"></script>
+  <script src="src/worth.js"></script>
   <script src="src/explain.js"></script>
   <script src="src/report.js"></script>
+  <script src="src/checks.js"></script>
   <script src="src/usage.js"></script>
   <script src="src/sample.js"></script>
   <script src="src/case.js"></script>

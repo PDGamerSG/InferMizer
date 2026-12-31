@@ -5,12 +5,12 @@ Use this scorer for tasks with a single correct structured answer, such as ticke
 ## Run from the repository root
 
 ```sh
-node evaluation/score.js --demo > evaluation.csv
+node evaluation/score.js --demo --checks checks.jsonl > evaluation.csv
 node evaluation/score.js --demo --report
 node --test evaluation/*.test.js
 ```
 
-Import `evaluation.csv` in the dashboard. The synthetic demo has three workloads of 100 requests each, costing $2.50 per workload on the current model and $0.50 on the candidate. Ticket routing passes 99 checks and qualifies for $2.00 in projected savings. Invoice extraction passes 90, which supports only 78.7%, so it is withheld and needs more samples. Account changes passes 99 but fails one critical case and is withheld. These are constructed examples, not measured model performance.
+Open `evaluation.csv` in the dashboard, then add `checks.jsonl` with **Add checks**. The CSV holds daily totals for the spend and never approves a switch. The [checks file](../src/checks.md) has one line per check. The synthetic demo has three workloads of 100 requests each, costing $2.50 per workload on the current model and $0.50 on the candidate. Ticket routing passes 99 checks and qualifies for $2.00 in projected savings. Invoice extraction passes 90, which supports only 78.7%, so it is withheld and needs more samples. Account changes passes 99 but fails one critical case and is withheld. These are constructed examples, not measured model performance.
 
 ## Use local paired results
 
@@ -21,10 +21,11 @@ Keep sensitive data outside the repository or in the ignored `local-data/` direc
 ```
 
 ```sh
-node evaluation/score.js < local-data/pairs.jsonl > evaluation.csv
+node evaluation/score.js --checks local-data/checks.jsonl < local-data/pairs.jsonl > evaluation.csv
 node evaluation/score.js --report < local-data/pairs.jsonl
 ```
 
+- Add the request as `prompt` or `messages` if you can. Only its hash is written. Without it, the checks file cannot notice near copies and repeated questions.
 - Use a unique opaque ID for each independent example. Label the correct answer and criticality before inspecting either model. Run both models on the same inputs and tool state. Include failed requests with explicit failure objects that cannot match the expected answer.
 - Supply a UTC calendar date and nonempty metadata up to 80 characters. A person belongs to one team. Use pseudonyms or employee IDs. Both outputs include the grouping labels, including employee, team and task. Avoid personal details or request text in labels.
 - Specify actual or consistently estimated USD cost per request as a nonnegative decimal string with up to six decimal places. For each day, employee, task and current model, use a single distinct candidate. Run alternatives separately to avoid counting baseline spend twice.
@@ -34,6 +35,8 @@ node evaluation/score.js --report < local-data/pairs.jsonl
 ## Review the evidence
 
 `--report` outputs a JSON summary for each daily workload. Neither output includes raw examples, outputs or request IDs. Results are compared to the independent answer key, so two identical mistakes count as a shared failure.
+
+One file can hold several candidates if each has its own days. With one file for each candidate, open all of their checks files in the workspace. A candidate that you leave out is not counted, and the rule is then too easy on the others.
 
 | Current answer | Candidate answer | Count |
 | --- | --- | --- |
@@ -96,7 +99,7 @@ The converter streams files one at a time. It uses dataset/split as the task and
 
 - [OpenAI evaluation best practices](https://developers.openai.com/api/docs/guides/evaluation-best-practices) covers representative task-specific examples, edge cases, expert labeling and calibration with human feedback.
 - [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection) discusses selecting models for frequent, bounded tasks. Actual savings and suitability must be measured locally.
-- [NIST confidence intervals for proportions](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm) describes the Wilson interval used for trends and for labels.
+- [NIST confidence intervals for proportions](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm) describes the Wilson interval used for trends and the warning about false passes. [Judge approval](../docs/benchmark.md#checking-a-judge-as-labels-arrive) allows repeated looks.
 - [Howard and others, Time-uniform, nonparametric, nonasymptotic confidence sequences](https://arxiv.org/abs/1810.08240) describes the family of ranges used for approval.
 - [NIST paired binary outcomes](https://www.itl.nist.gov/div898/software/dataplot/refman1/auxillar/mcnemar.htm) explains discordant pairs and independence assumptions.
 - [Paired non-inferiority, sections 2.2–2.4](https://arxiv.org/pdf/2611.29416#page=6) gives the argument for testing a loss margin across repeated looks.

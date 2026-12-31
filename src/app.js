@@ -6,7 +6,8 @@
   // The details panel sits beside the table only when both fit.
   const wide = matchMedia('(min-width: 75rem)');
 
-  let rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
+  const dropped = 'The checks you added before are gone, with any critical failure in them. Add them again.';
+  let joined = false, rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
   let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
   let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;
 
@@ -33,13 +34,14 @@
 
   function renderOverview() {
     const count = result.recommendations.length, any = entries.length > 0;
-    const holds = entries.filter(e => ['drop', 'recent'].includes(e.item.reason)).length;
+    const holds = entries.filter(e => e.item.reason === 'recent').length;
     $('headline').textContent = !any ? 'No usage matches these filters'
       : count ? plural(count, 'workload') + ' can move to a smaller model' : 'No workload is ready to move yet';
     $('subline').textContent = !any ? 'Choose a longer period or another person.'
       : (count ? 'Estimated saving before retries and checks is ' + usd(result.savings) + ' of ' + usd(result.cost) + ' ' + period() + '.'
         : 'No switch meets all the requirements.')
       + (holds ? ' Recent quality puts ' + plural(holds, 'workload') + ' on hold.' : '');
+    if (entries.some(e => e.item.reason === 'totals')) $('subline').textContent += ' These are daily totals. To approve a switch, open the checks file from the judge.';
     const missing = result.unmatched.reduce((n, row) => n + row.critical, 0);
     if (missing) $('subline').textContent += ' ' + plural(missing, 'critical failure') + ' without matching usage. Matching tasks are on hold.';
     for (const id of ['summary', 'dailySection']) $(id).hidden = !any;
@@ -74,7 +76,7 @@
       cell('evidence', InferCharts.track(proof, options.limits)),
       cell('number spend', usd(item.cost)),
       cell('number saving' + (item.savings ? ' some' : ''), item.savings ? usd(item.savings) : 'None'),
-      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : []),
+      cell('stage', make('span', { class: 'badge ' + slug(proof.stage) }, proof.reason === 'totals' ? proof.status : proof.stage), ...(falling ? [make('small', { class: 'falling' }, 'Quality falling')] : []),
         ...(entry.ending.current?.urgent || entry.ending.candidate?.urgent ? [make('small', { class: 'falling' }, 'Model ends')] : [])));
     node.dataset.number = number;
     return node;
@@ -238,6 +240,7 @@
   // Replace the data in one step. Filters reset because people and dates can differ.
   function load(next, label, sample, note = 'The file stays on this device.', sameWorkloads = false) {
     rows = next;
+    joined = false;
     drift = InferDrift.detectAll(rows);
     analyzed = swept = detailed = '';
     shownPeople = page;
@@ -257,13 +260,18 @@
     if (route.number && !sameWorkloads) history.replaceState(null, '', '#workloads');
     navigate(false);
   }
-  const loadSample = () => load(InferSample.rows(), 'Sample data', true);
+  function loadSample() {
+    const lost = joined;
+    load(InferSample.rows(), 'Sample data', true);
+    if (lost) $('source').lastChild.textContent = dropped;
+  }
 
   async function openFile(file) {
     if (!file) return;
     try {
       if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
-      load(InferUsage.parse(await file.text()), file.name, false);
+      const next = InferUsage.parse(await file.text()), lost = joined;
+      load(next, file.name, false, lost ? dropped : undefined);
     } catch (error) {
       $('problem').textContent = 'Could not open ' + file.name + '. ' + error.message + '. The previous data is still shown.';
       $('problem').hidden = false;
@@ -275,23 +283,25 @@
   async function openChecks(file) {
     if (!file) return;
     try {
-      if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
-      const added = InferUsage.addChecks(rows, InferUsage.parse(await file.text()));
+      if (file.size > InferChecks.limit) throw Error('Checks exceed 32 MiB');
+      const content = await file.text();
+      const added = InferUsage.addChecks(rows, content.trimStart().startsWith('{') ? content : InferUsage.parse(content));
       const text = InferWorkloads.explainAdded(added), sample = $('source').classList.contains('sample');
-      if (!added.workloads && !added.unmatched && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
+      if (!added.history && !added.workloads && !added.unmatched && !added.critical && !added.revised) throw Error(text.replace(/\.$/, ''));
       load(added.rows, $('source').firstChild.textContent, sample, text, true);
+      joined = true;
       if (sample) $('source').lastChild.textContent = text;
     } catch (error) {
-      $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message + '.';
+      $('problem').textContent = 'No checks were added from ' + file.name + '. ' + error.message.replace(/\.$/, '') + '.';
       $('problem').hidden = false;
       $('problem').scrollIntoView({ block: 'nearest' });
     }
   }
 
-  $('checks').addEventListener('change', event => {
-    const [file] = event.target.files;
+  $('checks').addEventListener('change', async event => {
+    const files = [...event.target.files];
     event.target.value = '';
-    openChecks(file);
+    for (const file of files) await openChecks(file);
   });
   $('file').addEventListener('change', event => {
     const [file] = event.target.files;

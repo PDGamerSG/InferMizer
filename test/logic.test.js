@@ -109,7 +109,7 @@ test('answers of an older version of the model are no evidence for the present o
   const version = (item, name) => ({ ...item, candidate: { ...item.candidate, version: name } });
   const old = list(300, i => version(pair(i), 'small-2026-10'));
   const now = list(10, i => version(pair(1000 + i, { date: '2026-12-20', current: { text: '{"a":1}', costMicros: 100 }, candidate: { text: 'no', costMicros: 10 } }), 'small-2026-12'));
-  const [item] = evidence(judge.exportRows([...old, ...now], []));
+  const [item] = evidence(judge.assess([...old, ...now]).decisions);
   assert.notEqual(engine.verdict(item), 'Recommend', item.passed + ' of ' + item.checked + ', and the present version failed 10 of 10');
 });
 
@@ -171,9 +171,10 @@ const spend = (date, candidate = 'Small', checks = '0,0,0') => [date, 'A', 'Supp
 const read = (...rows) => usage.parse([usage.header, ...rows].join('\n'));
 
 test('a second file of checks that mostly fail is not ignored', () => {
-  const first = usage.addChecks(read(spend('2026-12-01')), read(spend('2026-12-10', 'Small', '60,60,0')));
+  const files = require('./checked')(read(spend('2026-12-10', 'Small', '60,60,0'), spend('2026-12-20', 'Small', '200,20,0'))).records;
+  const first = usage.addChecks(read(spend('2026-12-01')), files.slice(0, 60));
   assert.equal(engine.analyze(first.rows).workloads[0].status, 'Recommend');
-  const second = usage.addChecks(first.rows, read(spend('2026-12-20', 'Small', '200,20,0')));
+  const second = usage.addChecks(first.rows, files.slice(60));
   assert.notEqual(engine.analyze(second.rows).workloads[0].status, 'Recommend', explainAdded(second));
 });
 
@@ -302,9 +303,11 @@ test('a critical failure survives another spelling of the same address', async t
 });
 
 test('a new start after a clear needs stronger evidence, like any other new start', () => {
-  const replaced = live().gate, cleared = live().gate;
+  let time = Date.parse('2026-12-01');
+  const replaced = live({ now: () => time }).gate, cleared = live().gate;
   replaced.supply(result(50, 30));
-  assert.equal(replaced.supply(result(45)).status, 'More samples needed');
+  time += 86400000;
+  assert.equal(replaced.supply(result(45, 45, { newest: '2026-12-02', oldest: '2026-12-02' })).status, 'More samples needed');
   cleared.supply(result(50, 30, { critical: 1 }));
   cleared.clear({ ...place, reason: 'Prompt fixed' });
   assert.equal(cleared.supply(result(45)).status, 'More samples needed');

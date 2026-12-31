@@ -17,6 +17,7 @@
   <header class="side">
     <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
     <nav aria-label="Workspace">
+      <a href="start.html">First decision</a>
       <a href="app.html#overview">Overview</a>
       <a href="app.html#workloads">Workloads</a>
       <a href="app.html#target">Quality target</a>
@@ -34,7 +35,7 @@
     <p class="prototype" role="note"><strong>This is a prototype.</strong> Do not let it approve a real switch by itself. Read answers yourself before you decide.</p>
     <div class="intro">
       <h1 class="title">Check the judge</h1>
-      <p class="lead">Label at least 30 pairs for each rubric. You see the request and the rules first. The judge’s findings for a pair appear only after you choose.</p>
+      <p class="lead">For answers that another model graded. Each rubric needs at least 30 answers that you and the judge both accept. You see the request and the rules first. The judge’s findings for a pair appear only after you choose.</p>
     </div>
     <div class="files">
       <label class="button">Open graded pairs or labels<input type="file" id="files" accept=".jsonl,.ndjson,.json" multiple></label>
@@ -86,7 +87,7 @@
 
     <section aria-labelledby="resultTitle">
       <h2 class="heading" id="resultTitle">What the grades support</h2>
-      <p class="note">The table shows the task decision for each candidate. Near copies supply one independent check or label. The label estimate estimates how far your labels support the full set. Until it reaches 90%, only your labels and fixed rules count as checks, along with critical failures. If a judge has not passed its checks, critical failures still count.</p>
+      <p class="note">Near copies count once. “Supported by your labels” shows the lowest pass rate your labels support for this candidate. You can look after every label. This takes more labels than looking once. Later candidates need stronger evidence. Until the judge passes its checks and this rate reaches 90%, your labels and a share of fixed rules must also support the switch. A critical failure always blocks it.</p>
       <div class="panel soft scroll" id="resultTable" tabindex="0" role="region" aria-labelledby="resultTitle" hidden><table>
         <thead><tr><th scope="col">Task</th><th scope="col">Passed</th><th scope="col">Critical</th><th scope="col">Lowest pass rate supported</th><th scope="col">Supported by your labels</th><th scope="col">Decision</th></tr></thead>
         <tbody id="results"></tbody>
@@ -94,8 +95,10 @@
       <p class="note" id="legacy" role="status" hidden></p>
       <div class="files">
         <button class="button" type="button" id="saveLabels">Download labels</button>
-        <button class="button" type="button" id="saveUsage">Download usage CSV</button>
-        <p class="note small" id="saveNote" role="status"></p>
+        <button class="button primary" type="button" id="saveChecks">Download checks</button>
+        <button class="button" type="button" id="saveUsage" >Download usage CSV</button>
+        <p class="note small">Use the CSV for spend. For approval, open the checks file with Add checks. Keep both files private. Someone can guess the hashes of short requests.</p>
+        <p class="note small" id="saveNote"  role="status"></p>
       </div>
     </section>
   </main>
@@ -105,6 +108,7 @@
   <script src="src/engine.js"></script>
   <script src="src/compare.js"></script>
   <script src="src/usage.js"></script>
+  <script src="src/checks.js"></script>
   <script src="src/judge.js"></script>
   <script src="src/judge-sample.js"></script>
   <script src="src/ui.js"></script>

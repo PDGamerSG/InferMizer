@@ -3,6 +3,11 @@
 const { isDeepStrictEqual } = require('node:util');
 const { createInterface } = require('node:readline');
 
+const { writeFileSync } = require('node:fs');
+const { parseArgs } = require('node:util');
+const checks = require('../src/checks');
+const { hash } = require('../src/judge');
+const { family } = require('../src/compare');
 const { assess } = require('../src/parity');
 
 const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
@@ -42,7 +47,7 @@ function quote(text) {
 
 // Input contract: one distinct, independently labeled example per JSON line.
 // Keep only IDs, labels and aggregate counts after each comparison.
-async function evaluate(lines) {
+async function evaluate(lines, records) {
   const seen = new Set();
   const teams = new Map();
   const groups = new Map();
@@ -64,8 +69,9 @@ async function evaluate(lines) {
       validate(typeof critical === 'boolean', 'expected boolean critical flag');
       validate(!seen.has(id), 'duplicate example ID');
       seen.add(id);
-      validate(!teams.has(employee) || teams.get(employee) === team, 'inconsistent employee team');
-      teams.set(employee, team);
+      const personDay = JSON.stringify([employee, date]);
+      validate(!teams.has(personDay) || teams.get(personDay) === team, 'inconsistent employee team');
+      teams.set(personDay, team);
       for (const field of ['expected', 'current_result', 'candidate_result']) {
         validate(Object.hasOwn(pair, field) && validJSONValue(pair[field]), 'invalid or missing result');
       }
@@ -91,6 +97,14 @@ async function evaluate(lines) {
       else if (candidateOK) row.gains++;
       else row.bothFail++;
       if (!candidateOK && critical) row.critical++;
+      if (records) {
+        const request = pair.messages ?? pair.prompt ?? pair.request;
+        records.push({ type: 'check', v: 1, date, employee, team, task, current, candidate,
+          id: hash(JSON.stringify([id, task, current, candidate, request, pair.current_result, pair.candidate_result])),
+          family: hash(request === undefined ? id : family(request)),
+          outcome: candidateOK ? 'pass' : 'fail', critical: !candidateOK && critical, basis: 'rule', sure: true,
+          costMicros: Number(baselineCost), candidateCostMicros: Number(trialCost) });
+      }
     } catch (error) {
       // JSON parser diagnostics can echo private text. Only our static errors leave the process.
       throw new Error('Line ' + lineNumber + ' — ' + error.message);
@@ -134,7 +148,7 @@ function* demo() {
 // Keep the daily rows intact. Report the same full-workload test beside each day.
 function report(rows) {
   const totals = new Map();
-  const key = r => JSON.stringify([r.employee, r.team, r.task, r.current, r.candidate]);
+  const key = r => JSON.stringify([r.employee, r.task, r.current, r.candidate]);
   for (const row of rows) {
     const id = key(row);
     if (!totals.has(id)) totals.set(id, { bothPass:0, bothFail:0, gains:0, regressions:0 });
@@ -145,11 +159,30 @@ function report(rows) {
   return rows.map(row => ({ ...row, parity:totals.get(key(row)) }));
 }
 
+const help = `Score answers with one known correct result, such as a queue or a number.
+
+  node evaluation/score.js --checks checks.jsonl < answers.jsonl > usage.csv
+
+  --checks FILE   Also write the checks file. Open usage.csv in the workspace, then this file with Add checks
+  --report        Print a JSON summary for each day instead of the CSV
+  --demo          Use 300 invented answers instead of a file
+  --help          Show this text
+
+Each line of answers.jsonl is one request with both results. The fields are in evaluation/README.md.
+For written answers without one correct result, use the page start.html or the judge.`;
+
 async function main(args) {
-  validate(args.every(x => ['--demo', '--report'].includes(x)), 'Usage: node evaluation/score.js [--demo] [--report]');
-  const lines = args.includes('--demo') ? demo() : createInterface({ input: process.stdin, crlfDelay: Infinity });
-  const rows = await evaluate(lines);
-  process.stdout.write(args.includes('--report') ? JSON.stringify(report(rows), null, 2) + '\n' : csv(rows));
+  const { values } = parseArgs({ args, options: { help: { type: 'boolean' }, demo: { type: 'boolean' }, report: { type: 'boolean' }, checks: { type: 'string' } } });
+  if (values.help) return console.log(help);
+  const lines = values.demo ? demo() : createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const records = values.checks ? [] : undefined, rows = await evaluate(lines, records);
+  const output = values.report ? JSON.stringify(report(rows), null, 2) + '\n' : csv(rows);
+  if (records) {
+    const text = checks.file(records);
+    checks.parse(text);
+    writeFileSync(values.checks, text, { flag: 'wx', mode: 0o600 });
+  }
+  process.stdout.write(output);
 }
 
 if (require.main === module) {

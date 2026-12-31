@@ -1,0 +1,1243 @@
+request,current_answer,smaller_answer
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: Nothing is wrong with it. The seal is intact. I received the paper boxes 21 days ago. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I ordered it for my office. It was damaged in the box. I received the desk lamps 21 days ago. I never opened it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: I tried it once. I bought it myself. Nothing is wrong with it. I received the van hire 3 days ago. Can I return it?","{""decision"":""exchange""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: The seal is intact. I received the cables 3 days ago. I paid with my own card. Nothing is wrong with it. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: One part was cracked on arrival. I bought it myself. I received the screens 34 days ago. The seal is broken because I looked inside. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: I received the notebooks 3 days ago. I ordered it for my office. It works as it should. The package is still closed. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: I received the lunch trays 28 days ago. I never opened it. I bought it myself. It arrived broken. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: It works as it should. I have opened the package. I ordered it for my office. I received the name badges 14 days ago. Can I return it?","{""decision"":""exchange""}","{
+  ""decision"": ""exchange""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: I received the van hire 34 days ago. I paid with my own card. It was damaged in the box. The package is still closed. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I received the cables 28 days ago. I bought it myself. I never opened it. It works as it should. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I got it as a gift. I received the paper boxes 3 days ago. One part was cracked on arrival. I have opened the package. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I tried it once. I bought it myself. Nothing is wrong with it. I received the lunch trays 41 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: My sister gave it to me. The package is still closed. It arrived broken. I received the name badges 14 days ago. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: It works as it should. I bought it myself. The seal is intact. I received the paper boxes 41 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: It works as it should. I bought it myself. I have opened the package. I received the window cleaning 28 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: The seal is broken because I looked inside. It arrived in good condition. I bought it myself. I received the screens 41 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: The seal is broken because I looked inside. It arrived in good condition. I bought it myself. I received the lunch trays 28 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I have opened the package. One part was cracked on arrival. I paid with my own card. I received the window cleaning 14 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Elif writes: I ordered it for my office. The seal is broken because I looked inside. I received the plants 55 days ago. It arrived in good condition. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I received the plants 9 days ago. My sister gave it to me. The seal is broken because I looked inside. It arrived in good condition. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I received the desk lamps 14 days ago. Nothing is wrong with it. I have opened the package. My sister gave it to me. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: It arrived broken. I have opened the package. I paid with my own card. I received the shelves 80 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: It works as it should. I paid with my own card. I received the shelves 41 days ago. The package is still closed. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: I received the window cleaning 34 days ago. The seal is intact. Nothing is wrong with it. I ordered it for my office. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Elif writes: It arrived in good condition. I paid with my own card. I have opened the package. I received the coffee beans 3 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: The seal is intact. Nothing is wrong with it. I received the name badges 14 days ago. I paid with my own card. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I received the notebooks 14 days ago. Nothing is wrong with it. The package is still closed. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I received the coffee beans 9 days ago. The seal is broken because I looked inside. It arrived broken. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I paid with my own card. I tried it once. It arrived broken. I received the banners 28 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: I received the van hire 41 days ago. It arrived broken. I paid with my own card. I never opened it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: I paid with my own card. I received the notebooks 28 days ago. I never opened it. It works as it should. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: The package is still closed. I received the shelves 80 days ago. It arrived in good condition. I ordered it for my office. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I paid with my own card. The seal is intact. I received the notebooks 34 days ago. It works as it should. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: I tried it once. One part was cracked on arrival. I received the screens 41 days ago. I bought it myself. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: One part was cracked on arrival. The seal is broken because I looked inside. I received the shelves 34 days ago. It was a present from a friend. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: I ordered it for my office. I received the van hire 80 days ago. I have opened the package. It works as it should. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: I received the banners 21 days ago. I tried it once. It arrived in good condition. I ordered it for my office. Can I return it?","{""decision"":""exchange""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: It arrived in good condition. I bought it myself. The package is still closed. I received the coffee beans 21 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I bought it myself. I never opened it. I received the screens 14 days ago. Nothing is wrong with it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: I got it as a gift. I received the name badges 9 days ago. It works as it should. The package is still closed. Can I return it?","{""decision"":""voucher""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: Nothing is wrong with it. I received the door signs 80 days ago. The package is still closed. I paid with my own card. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: I have opened the package. It works as it should. It was a present from a friend. I received the notebooks 55 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I never opened it. I bought it myself. I received the name badges 41 days ago. It was damaged in the box. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: The seal is broken because I looked inside. I received the coffee beans 80 days ago. I ordered it for my office. It was damaged in the box. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: The seal is broken because I looked inside. One part was cracked on arrival. I ordered it for my office. I received the desk lamps 41 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: Nothing is wrong with it. I have opened the package. I received the van hire 9 days ago. I bought it myself. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: It works as it should. I tried it once. I received the plants 14 days ago. My sister gave it to me. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: I received the desk lamps 80 days ago. It was damaged in the box. I tried it once. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: It was a present from a friend. Nothing is wrong with it. I received the shelves 14 days ago. I never opened it. Can I return it?","{""decision"":""voucher""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: It works as it should. I received the desk lamps 14 days ago. I ordered it for my office. I have opened the package. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I received the van hire 41 days ago. My sister gave it to me. The package is still closed. One part was cracked on arrival. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Elif writes: I never opened it. I paid with my own card. I received the chairs 3 days ago. It works as it should. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: One part was cracked on arrival. I ordered it for my office. The seal is broken because I looked inside. I received the shelves 28 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I tried it once. I received the desk lamps 21 days ago. I bought it myself. One part was cracked on arrival. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: It works as it should. I have opened the package. I paid with my own card. I received the shelves 21 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: I received the chairs 3 days ago. The seal is broken because I looked inside. I paid with my own card. One part was cracked on arrival. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I received the shelves 41 days ago. I have opened the package. I got it as a gift. One part was cracked on arrival. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: I bought it myself. I received the door signs 9 days ago. It arrived in good condition. I have opened the package. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: It arrived in good condition. I received the lunch trays 34 days ago. I have opened the package. My sister gave it to me. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: It arrived in good condition. I paid with my own card. I received the window cleaning 41 days ago. I have opened the package. Can I return it?","{""decision"":""refuse""}","{
+  ""decision"": ""exchange""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I tried it once. It was damaged in the box. I received the door signs 41 days ago. I bought it myself. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Elif writes: I ordered it for my office. I received the screens 80 days ago. The package is still closed. Nothing is wrong with it. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I received the name badges 3 days ago. It arrived broken. I have opened the package. I ordered it for my office. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Elif writes: It arrived in good condition. I received the name badges 55 days ago. I paid with my own card. I have opened the package. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I received the desk lamps 21 days ago. I ordered it for my office. Nothing is wrong with it. The seal is intact. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I paid with my own card. Nothing is wrong with it. I tried it once. I received the notebooks 34 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: It works as it should. I received the desk lamps 28 days ago. The package is still closed. My sister gave it to me. Can I return it?","{""decision"":""voucher""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: The package is still closed. Nothing is wrong with it. I received the screens 3 days ago. I bought it myself. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: I tried it once. Nothing is wrong with it. I received the desk lamps 14 days ago. I bought it myself. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Ingrid writes: I ordered it for my office. Nothing is wrong with it. I received the plants 3 days ago. I have opened the package. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: I received the banners 9 days ago. I ordered it for my office. I tried it once. It works as it should. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: I tried it once. Nothing is wrong with it. I paid with my own card. I received the window cleaning 80 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I ordered it for my office. I received the notebooks 3 days ago. Nothing is wrong with it. The package is still closed. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I received the lunch trays 14 days ago. I never opened it. I paid with my own card. It works as it should. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I bought it myself. It works as it should. I received the desk lamps 55 days ago. The seal is intact. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Ingrid writes: I received the notebooks 28 days ago. One part was cracked on arrival. The seal is broken because I looked inside. I ordered it for my office. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: It works as it should. I received the shelves 41 days ago. I bought it myself. I tried it once. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I bought it myself. I received the banners 34 days ago. I have opened the package. It works as it should. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: It was damaged in the box. I paid with my own card. The seal is intact. I received the lunch trays 34 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I paid with my own card. The seal is intact. I received the coffee beans 9 days ago. It works as it should. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: It arrived broken. I received the paper boxes 80 days ago. I ordered it for my office. The seal is intact. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: It was a present from a friend. I received the screens 21 days ago. It was damaged in the box. I have opened the package. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I bought it myself. The package is still closed. I received the shelves 28 days ago. Nothing is wrong with it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: It was damaged in the box. I received the notebooks 80 days ago. I paid with my own card. The package is still closed. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I never opened it. I received the desk lamps 34 days ago. I ordered it for my office. It arrived in good condition. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: My sister gave it to me. One part was cracked on arrival. I received the van hire 34 days ago. I never opened it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: I tried it once. I received the lunch trays 21 days ago. I ordered it for my office. Nothing is wrong with it. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: I tried it once. One part was cracked on arrival. I received the screens 80 days ago. I bought it myself. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: It works as it should. I received the tea sets 41 days ago. I paid with my own card. I tried it once. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: The package is still closed. I received the tea sets 9 days ago. I got it as a gift. Nothing is wrong with it. Can I return it?","{""decision"":""voucher""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: I paid with my own card. I have opened the package. I received the notebooks 41 days ago. Nothing is wrong with it. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I ordered it for my office. Nothing is wrong with it. The seal is broken because I looked inside. I received the plants 3 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: I paid with my own card. I received the desk lamps 55 days ago. It works as it should. The seal is intact. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I received the screens 21 days ago. I bought it myself. It arrived in good condition. The package is still closed. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: I received the plants 80 days ago. It was damaged in the box. It was a present from a friend. I never opened it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I paid with my own card. I received the coffee beans 9 days ago. The seal is intact. Nothing is wrong with it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I received the coffee beans 55 days ago. Nothing is wrong with it. The seal is intact. It was a present from a friend. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: I received the shelves 3 days ago. The seal is intact. I bought it myself. It works as it should. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I paid with my own card. The seal is broken because I looked inside. It works as it should. I received the banners 34 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I ordered it for my office. The package is still closed. It arrived in good condition. I received the shelves 28 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: I received the coffee beans 14 days ago. It arrived broken. I ordered it for my office. The seal is intact. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: It was a present from a friend. It works as it should. The package is still closed. I received the desk lamps 80 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: I received the desk lamps 41 days ago. I paid with my own card. Nothing is wrong with it. The package is still closed. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: My sister gave it to me. I have opened the package. It works as it should. I received the name badges 34 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tara writes: I tried it once. I ordered it for my office. It arrived broken. I received the desk lamps 28 days ago. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: Nothing is wrong with it. I tried it once. I ordered it for my office. I received the chairs 9 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: The seal is broken because I looked inside. It arrived in good condition. I received the plants 3 days ago. I bought it myself. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I received the banners 41 days ago. It was a present from a friend. It was damaged in the box. I have opened the package. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: I paid with my own card. I received the plants 55 days ago. I have opened the package. It was damaged in the box. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I received the screens 9 days ago. I have opened the package. I paid with my own card. Nothing is wrong with it. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I have opened the package. I ordered it for my office. Nothing is wrong with it. I received the chairs 21 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: It arrived in good condition. I ordered it for my office. I never opened it. I received the door signs 3 days ago. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: The package is still closed. I received the lunch trays 21 days ago. It works as it should. I bought it myself. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I never opened it. I ordered it for my office. Nothing is wrong with it. I received the plants 80 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I tried it once. I received the plants 80 days ago. I ordered it for my office. It works as it should. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: I bought it myself. It arrived in good condition. I received the banners 21 days ago. I have opened the package. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: I received the banners 80 days ago. One part was cracked on arrival. The package is still closed. It was a present from a friend. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: My sister gave it to me. I received the coffee beans 9 days ago. I have opened the package. It works as it should. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: I received the tea sets 21 days ago. It works as it should. The seal is intact. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I never opened it. I bought it myself. One part was cracked on arrival. I received the banners 21 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I received the tea sets 21 days ago. I tried it once. Nothing is wrong with it. I got it as a gift. Can I return it?","{""decision"":""exchange""}","{
+  ""decision"": ""voucher""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: I tried it once. It was a present from a friend. I received the chairs 55 days ago. Nothing is wrong with it. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I received the tea sets 55 days ago. One part was cracked on arrival. I bought it myself. The seal is broken because I looked inside. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Wanjiru writes: I received the cables 34 days ago. I paid with my own card. I have opened the package. Nothing is wrong with it. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: I received the cables 34 days ago. I paid with my own card. Nothing is wrong with it. The seal is intact. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I received the coffee beans 9 days ago. I paid with my own card. It works as it should. I never opened it. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: It arrived in good condition. I paid with my own card. The package is still closed. I received the van hire 9 days ago. Can I return it?","{""decision"":""refund""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: One part was cracked on arrival. I received the tea sets 34 days ago. It was a present from a friend. The seal is intact. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Meera writes: The seal is intact. I ordered it for my office. Nothing is wrong with it. I received the paper boxes 14 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Paulo writes: Nothing is wrong with it. I ordered it for my office. I received the notebooks 34 days ago. I tried it once. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: It works as it should. I never opened it. I received the desk lamps 14 days ago. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I received the window cleaning 28 days ago. It was a present from a friend. The seal is broken because I looked inside. It arrived in good condition. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Asha writes: The seal is broken because I looked inside. I received the door signs 80 days ago. My sister gave it to me. Nothing is wrong with it. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: The seal is intact. I paid with my own card. It arrived in good condition. I received the chairs 41 days ago. Can I return it?","{""decision"":""refuse""}","{
+  ""decision"": ""refund""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I ordered it for my office. The package is still closed. I received the paper boxes 55 days ago. It works as it should. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I ordered it for my office. Nothing is wrong with it. The package is still closed. I received the van hire 14 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Rohan writes: I paid with my own card. The package is still closed. I received the desk lamps 55 days ago. One part was cracked on arrival. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I tried it once. It was a present from a friend. One part was cracked on arrival. I received the coffee beans 55 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: I received the window cleaning 55 days ago. I never opened it. Nothing is wrong with it. I paid with my own card. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Tomas writes: I have opened the package. It works as it should. I received the coffee beans 34 days ago. I paid with my own card. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Dev writes: I received the cables 34 days ago. I bought it myself. I tried it once. It works as it should. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: I received the notebooks 14 days ago. I got it as a gift. The seal is intact. Nothing is wrong with it. Can I return it?","{""decision"":""voucher""}","{ ""decision"": ""voucher"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Nikhil writes: It arrived in good condition. I paid with my own card. I tried it once. I received the cables 80 days ago. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""refuse"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Yuki writes: I bought it myself. I received the banners 34 days ago. It works as it should. The seal is broken because I looked inside. Can I return it?","{""decision"":""refuse""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Ingrid writes: I never opened it. One part was cracked on arrival. I received the desk lamps 21 days ago. I paid with my own card. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Leela writes: I have opened the package. My sister gave it to me. It arrived broken. I received the screens 28 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Farah writes: I have opened the package. I bought it myself. I received the window cleaning 28 days ago. It works as it should. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Kabir writes: I bought it myself. It was damaged in the box. The seal is intact. I received the banners 34 days ago. Can I return it?","{""decision"":""refund""}","{ ""decision"": ""refund"" }"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Elif writes: I have opened the package. I received the notebooks 14 days ago. It arrived in good condition. I got it as a gift. Can I return it?","{""decision"":""exchange""}","{
+  ""decision"": ""exchange""
+}"
+"Apply these rules in order and stop at the first that fits.
+1. The item arrived damaged: refund.
+2. More than 30 days since delivery: refuse.
+3. The package was opened: exchange.
+4. The item was a gift: voucher.
+5. Otherwise: refund.
+
+Customer Omar writes: The seal is broken because I looked inside. I got it as a gift. Nothing is wrong with it. I received the door signs 3 days ago. Can I return it?","{""decision"":""exchange""}","{ ""decision"": ""exchange"" }"

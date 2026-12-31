@@ -78,10 +78,12 @@ test('custom tolerance applies to comparisons, calibration and support', async (
   assert.equal(decide(p).outcome, 'fail');
   assert.equal(judge.audit([p], labels).people.bothFail, 1);
   const good = await one({ ...rule, tolerance:0 }, () => ({ ...reply, criteria:[{ a:true, b:true }] }));
-  // Two labels support nothing yet. Ten accepts make the difference visible.
-  const list = [p, ...Array.from({ length: 10 }, (_, i) => ({ ...good, id:'ok' + i, messages:pair('Triage', i + 1).messages }))];
-  const all = list.map(item => ({ id:item.id, rubric:item.judge.rubric, choice:'same' }));
-  assert.equal(judge.support(list, all)[0].low.toFixed(3), '0.723');
+  // Ten accepts make the difference visible. The judge's rejection cannot help prove it.
+  const pairs = [p, ...Array.from({ length: 10 }, (_, i) => ({ ...good, id:'ok' + i, messages:pair('Triage', i + 1).messages }))];
+  const both = pairs.map(item => ({ id:item.id, rubric:item.judge.rubric, hash:judge.answerHash(item), choice:'same' }));
+  const [support] = judge.support(pairs, both);
+  assert.equal(support.low.toFixed(3), '0.596');
+  assert.equal(support.low, judge.assess(pairs, both).decisions[0].judgeProof.low);
   assert.equal(judge.usageRows([p])[0].passed, 0);
 });
 
@@ -144,7 +146,7 @@ test('A: without --rubrics the general prompt and graded file are byte identical
 
 const notes = { ...rule, task:'Notes', criteria:[{ ...criterion, name:'Lists dates' }] };
 const args = ['--rubrics', 'rubrics'];
-test('E: only the task with 30 labels reaches both CSV and gateway', async t => {
+test('E: only the task with 30 labels enters the CSV and the gateway also gets the incomplete checks', async t => {
   const input = ['Triage', 'Notes'].flatMap(task => Array.from({ length:30 }, (_, i) => pair(task, i)));
   const f = await fixture(t, [...input, { ...pair('Notes', 31), candidate:pair().current }]);
   f.write('rubrics', JSON.stringify([rule, notes]));
@@ -155,7 +157,7 @@ test('E: only the task with 30 labels reaches both CSV and gateway', async t => 
   assert.match(output, /Notes-[\da-f]+.*Not checked yet[^]*5 of 30/);
   assert.match(output, /Skipped.*Notes/);
   assert.deepEqual(parse(f.read('usage')).map(p => [p.task, p.checked]), [['Triage', 30]]);
-  assert.deepEqual(f.sent.map(p => [p.task, p.checked]), [['Triage', 30]]);
+  assert.deepEqual(f.sent.map(p => [p.task, p.checked]).sort(), [['Notes', 31], ['Triage', 30]]);
   const labels = judge.parseLabels(f.read('labels'));
   assert.equal(judge.audit(pairs, labels.map(({ id, choice }) => ({ id, choice }))).usable, false);
   assert.equal(judge.audit(pairs, labels.map(l => ({ ...l, choice:'current' }))).usable, false);

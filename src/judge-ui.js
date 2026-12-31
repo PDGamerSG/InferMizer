@@ -1,12 +1,14 @@
 (() => {
   const $ = id => document.getElementById(id);
-  const { make, percent, plural } = InferUI;
+  const { make, plural } = InferUI;
   const need = InferJudge.defaults.labels;
+  const lead = document.querySelector?.('.intro .lead');
+  if (lead) lead.textContent = 'For answers that another model graded. Each rubric needs at least ' + need + ' answers that you and the judge both accept. You see the judge’s findings only after you choose.';
   const states = { good: ['ready', 'Good'], warn: ['promising', 'Look closer'], bad: ['not-ready', 'Problem'], unknown: ['not-tested', 'Not known'] };
   const advice = {
-    'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here.'],
-    'Not checked yet': ['Not checked yet', 'Label at least ' + need + ' pairs before you rely on these grades.'],
-    'Use with care': ['Use with care', 'The judge is usable, but read the points marked below.'],
+    'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here. Without a judge, use First decision.'],
+    'Not checked yet': ['Not checked yet', 'You and the judge must both accept at least ' + need + ' answers. Checking the rate after each label takes more labels than looking once.'],
+    'Use with care': ['Use with care', 'Read the warnings below. The labels may still fall short of the goal.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
     Checked: ['The judge agrees with you', 'Check it again when the judge, the tasks or the models change.'] };
   let original = InferJudgeSample.pairs(), pairs = original, labels = [], queue = [], shown;
@@ -53,7 +55,7 @@
   }
 
   function showChecks(report, byId) {
-    const visible = report.reports.filter(r => r.people?.labels || !r.graded && (r.failed || !r.usable));
+    const visible = report.reports.filter(r => r.people?.reviewed || !r.graded && (r.failed || !r.usable));
     $('advice').hidden = Boolean(visible.length);
     $('checks').replaceChildren(...visible.map(({ id, tasks, status, checks, usable }) => make('section', {},
       make('h3', {}, (id || tasks.join(', ')) + ' — ' + advice[status][0]),
@@ -61,7 +63,7 @@
       make('dl', { class: 'panel soft checks' }, ...checks.map(({ name, state, text: detail }) => make('div', {}, make('dt', {}, name),
         make('dd', {}, make('span', { class: 'badge ' + states[state][0] }, states[state][1])), make('dd', {}, detail)))))));
 
-    const labelled = visible.filter(r => r.people?.labels);
+    const labelled = visible.filter(r => r.people?.reviewed);
     $('agreement').hidden = !labelled.length;
     $('counts').replaceChildren(...labelled.flatMap(({ id, people }) => {
       const row = (choice, yes, no) => make('tr', {}, make('th', { scope: 'row' }, id), make('td', {}, choice), make('td', {}, yes), make('td', {}, no));
@@ -86,7 +88,7 @@
     shown = queue[0];
     $('task').hidden = !shown && !labels.length;
     $('finished').hidden = Boolean(shown);
-    $('finished').textContent = graded.length ? 'You labelled every pair in this file.' : 'This file has no graded pairs.';
+    $('finished').textContent = graded.length ? 'You labelled every pair in this file.' : 'This file has no graded pairs. This page checks another model that graded them. To decide only from your own reading, open the file in First decision.';
     for (const node of $('task').children) node.hidden = !shown && node !== $('choices');
     for (const button of $('choices').querySelectorAll('[data-choice]')) button.hidden = !shown;
     $('undo').hidden = !labels.length;
@@ -108,18 +110,16 @@
     showChecks(report, byId);
 
     // Even a total can give away the verdict when the task has only one pair.
-    const counts = new Map(report.reports.flatMap(r => r.tasks.map(task => [task, r.people?.labels])));
-    const support = InferJudge.support(pairs, labels);
-    const visible = pairs.filter(pair => !pair.judge || counts.get(pair.task) > 0 || byId.has(pair.id));
-    const { decisions } = InferJudge.assess(visible, labels);
+    const counts = new Map(report.reports.flatMap(r => r.tasks.map(task => [task, r.people?.reviewed])));
+    const hidden = new Set(pairs.filter(p => p.judge && !counts.get(p.task) && !byId.has(p.id)).map(p => p.task));
+    const decisions = InferJudge.assess(pairs, labels).decisions.filter(item => !hidden.has(item.task));
     $('resultTable').hidden = !decisions.length;
     $('results').replaceChildren(...decisions.map(item => {
-      const count = counts.get(item.task) ?? 0;
-      const estimate = support.find(row => row.task === item.task && row.current === item.current && row.candidate === item.candidate);
-      return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, item.passed + ' of ' + item.checked),
-        make('td', {}, item.critical), make('td', {}, percent(item.bound, 1)),
-        make('td', {}, !estimate?.judged ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more label') : percent(estimate.low, 1)),
-        make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : '')));
+      const estimate = item.judgeProof, count = estimate?.labels ?? 0;
+      return make('tr', {}, make('th', { scope: 'row' }, item.task + ' · ' + item.candidate), make('td', {}, InferEngine.showCount(item.passed) + ' of ' + item.checked + (item.repeated ? '. ' + InferEngine.repeats : '')),
+        make('td', {}, item.critical), make('td', {}, InferJudge.supportedRate(item.bound)),
+        make('td', {}, !estimate ? 'Fixed rules' : count < need ? 'Needs ' + plural(need - count, 'more answer') + ' you both accept' : InferJudge.supportedRate(estimate.low)),
+        make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : item.reason === 'recent' ? '. ' + InferEngine.wait(item) : '')));
     }));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
       ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for critical failures. Check each rubric above.' : '';
@@ -127,6 +127,7 @@
     $('legacy').hidden = !legacy;
     $('legacy').textContent = legacy ? legacy + ' old labels have no answer hash. These results are a preview. Confirm only if you opened the original answers you read. Otherwise open the grades alone and label them again.' : '';
     $('saveLabels').textContent = legacy ? 'Confirm original answers and download labels' : 'Download labels';
+    $('saveChecks').textContent = legacy ? 'Confirm original answers and download checks' : 'Download checks';
     $('saveUsage').textContent = legacy ? 'Confirm original answers and download usage CSV' : 'Download usage CSV';
     $('saveLabels').disabled = !labels.length;
     $('saveUsage').disabled = !pairs.length || (!report.usable && !labels.some(label => label.critical) && !pairs.some(pair => pair.review?.critical));
@@ -151,7 +152,7 @@
   $('undo').addEventListener('click', () => {
     const pair = pairs.find(({ id }) => id === labels.at(-1).id);
     labels.pop();
-    pairs = InferJudge.currentPairs(original, undefined, undefined, labels);
+    pairs = original;
     if (pair?.judge?.orders && pairs.some(p => p.id === pair.id)) queue.unshift(pair);
     render();
   });
@@ -171,7 +172,7 @@
       if (answers.length) await InferJudge.verifyGrades(next);
       const tell = note => notes.push(note);
       const nextLabels = InferJudge.matchingLabels(next, answers.length ? incoming : labels.concat(incoming), true, tell);
-      const nextPairs = InferJudge.currentPairs(next, undefined, tell, nextLabels);
+      const nextPairs = next;
       const kept = InferJudge.matchingLabels(nextPairs, nextLabels, true);
       if (kept.some(label => !label.hash)) notes.push('Old labels are a preview. Confirm the original answers before downloading.');
       InferJudge.audit(nextPairs, kept);
@@ -188,12 +189,20 @@
   }
 
   $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', confirmed().map(label => JSON.stringify(label)).join('\n') + '\n'));
+  $('saveChecks').addEventListener('click', () => {
+    try {
+      const content = InferJudge.checksFile(pairs, confirmed());
+      InferChecks.parse(content);
+      save('checks.jsonl', content);
+      $('saveNote').textContent = 'In the workspace, choose Add checks and open this file.';
+    } catch (error) { $('saveNote').textContent = 'Could not save. ' + error.message + '.'; }
+  });
   $('saveUsage').addEventListener('click', () => {
     try {
       const content = InferJudge.csv(InferJudge.exportRows(pairs, confirmed()), InferUsage.header);
       InferUsage.parse(content);
       save('graded-usage.csv', content);
-      $('saveNote').textContent = 'Saved. In the workspace, choose “Add checks” and open this file.';
+      $('saveNote').textContent = 'Saved daily totals for spend. Download checks for approval.';
     } catch (error) { $('saveNote').textContent = 'Could not save. ' + error.message + '.'; }
   });
   $('source').textContent = 'You see invented sample pairs. Real grades come from judge/run.js.';

@@ -7,11 +7,11 @@ This walkthrough scores synthetic paired answers offline, then opens the result 
 From the repository root:
 
 ```sh
-node evaluation/score.js --demo > evaluation.csv
+node evaluation/score.js --demo --checks checks.jsonl > evaluation.csv
 node evaluation/score.js --demo --report
 ```
 
-The first command overwrites any existing `evaluation.csv` in that folder. Git ignores CSV files here. The second prints the paired counts as JSON:
+The first command writes two files: daily totals for the spend, and one line per check for the decision. It overwrites any existing `evaluation.csv` in that folder. Git ignores both. The second prints the paired counts as JSON:
 
 | Task | `passed` / `checked` | `regressions` | `gains` | `bothFail` | `critical` |
 | --- | --- | --- | --- | --- | --- |
@@ -23,10 +23,10 @@ A regression is a case the current model got right and the candidate got wrong.
 
 ## 2. Open the result in the dashboard
 
-Open [app.html](../app.html) directly in a browser. It starts with separate built-in sample data. Choose **Open usage CSV** and select `evaluation.csv`. With the default policy (90% target, 40 checks), expect:
+Open [app.html](../app.html) directly in a browser. It starts with separate built-in sample data. Choose **Open usage CSV** and select `evaluation.csv`. Ticket routing says "Totals only", because daily totals never approve a switch. Then choose **Add checks** and select `checks.jsonl`. With the default policy (90% target, 40 checks), expect:
 
 > **1 workload can move to a smaller model**
-> That would have saved $2.00 of $7.50 on 1 Dec.
+> Estimated saving before retries and checks is $2.00 of $7.50 on 1 Dec.
 
 | Task | Stage shown | Decision in the export | Why |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ Follow the [input format and labeling rules](../evaluation/README.md#use-local-p
 
 ```sh
 node evaluation/score.js --report < local-data/pairs.jsonl
-node evaluation/score.js < local-data/pairs.jsonl > local-data/evaluation.csv
+node evaluation/score.js --checks local-data/checks.jsonl < local-data/pairs.jsonl > local-data/evaluation.csv
 ```
 
 The scorer compares structured answers with an answer key you supply. It does not call models or grade free-form writing.
@@ -58,7 +58,7 @@ The scorer compares structured answers with an answer key you supply. It does no
 ## Privacy
 
 - The scorer and dashboard process files locally and send no data.
-- Scorer output omits answers, expected results and example IDs. It still includes employee, team and task labels, as do dashboard exports. Use pseudonyms and keep request text out of labels.
+- Scorer output omits answers, expected results and example IDs. The checks file holds hashes of them, and a short or guessable text can be guessed from its hash. It still includes employee, team and task labels, as do dashboard exports. Use pseudonyms and keep request text out of labels.
 - `local-data/` is ignored by Git. It is not encrypted or access-controlled.
 - The optional [usage proxy](../proxy/README.md) is different: it sends full requests to OpenAI. This demo does not use it.
 

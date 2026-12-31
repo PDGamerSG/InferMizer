@@ -170,6 +170,8 @@ const InferCompare = (() => {
     return copies === 'each' ? text : text.replace(/\d+([.,:/-]\d+)*/g, '0');
   }
 
-  return { requestKey, independent, empty, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
+  const family = (request, copies) => copies === 'each' ? JSON.stringify(request) : requestKey(request).replace(/[0\s]/g, '');
+
+  return { requestKey, family, independent, empty, decide, passes, tally, toolDifference, sameShape, parseDocument, defaults };
 })();
 if (typeof module !== 'undefined') module.exports = InferCompare;

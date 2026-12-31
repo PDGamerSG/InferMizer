@@ -2,6 +2,29 @@
 const InferEngine = (() => {
   const policy = Object.freeze({ minimum: 40, threshold: 0.90 });
 
+  const showCount = n => (Number.isInteger(n) ? '' : 'about ') + Math.floor(n).toLocaleString('en-US');
+  const wait = item => item.hold.needed === 1 ? 'One good answer would end the wait.' : item.hold.needed + ' good answers in a row would end the wait.';
+  const otherFailure = item => 'This model made ' + item.otherCritical + ' serious mistake' + (item.otherCritical === 1 ? '' : 's') + ' for another person.';
+  const repeats = 'Repeated questions count once, with their average.';
+
+  // "Large", "large " and the same letters in full width are one name. Otherwise a mistake under one would not block the
+  // other. "m²" and "m2" stay apart.
+  const fold = name => name.normalize('NFC').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).trim().toLowerCase().replace(/\s+/g, ' ');
+  /** Gives each name the spelling that was seen first, apart for tasks, models and people. */
+  function names() {
+    const make = () => {
+      const first = new Map(), known = new Map();
+      return name => {
+        if (known.has(name)) return known.get(name);
+        const id = fold(name);
+        if (!first.has(id)) first.set(id, name);
+        known.set(name, first.get(id));
+        return first.get(id);
+      };
+    };
+    return { task: make(), model: make(), person: make() };
+  }
+
   // ln of the gamma function (Lanczos approximation), for positive numbers.
   const lanczos = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953];
   function logGamma(x) {
@@ -34,6 +57,12 @@ const InferEngine = (() => {
     return { low: passed ? end(0) : 0, high: failed ? end(1) : 1 };
   }
 
+  // Whether the whole range lies under the target. The same answer as `sequence(...).high < threshold`, without the search.
+  function misses(passed, total, threshold, alpha = 0.05) {
+    const failed = total - passed;
+    return total > 0 && passed < threshold * total && logBeta(19 + passed, 1 + failed) - logBeta(19, 1) - Math.log(1 / alpha)
+      >= (passed ? passed * Math.log(threshold) : 0) + failed * Math.log(1 - threshold);
+  }
   const supports = (bound, threshold) => bound >= threshold;
   const lowerBound = (passed, total, penalty = 1) => sequence(passed, total, 0.05 / penalty).low;
 
@@ -41,7 +70,9 @@ const InferEngine = (() => {
    * How much stronger the evidence for one candidate must be, so that the chance of any wrong
    * approval for a task stays under 5%, however many candidates come, and whenever they come.
    * `since` is the day of the first check of a candidate. Those of the first day were chosen
-   * together and share the first part of the 5% equally. Each later day gets a part of the rest.
+   * together and share the first part of the 5% equally. With k candidates before a later day and
+   * m on it, that day shares 1/k - 1/(k+m) of the rest equally. The differences telescope
+   * to at most one, and moving an earlier trial to an earlier date buys no extra share.
    *
    * The first part costs less than 5%. The weight Beta(19, 1) lies above the target t only by
    * 1 - t^19. An approval needs a measured rate above t, where every rate below t explains the
@@ -49,14 +80,15 @@ const InferEngine = (() => {
    * "evidence of 20" is really at least (20 - t^19) / (1 - t^19) from the part above t. That part
    * grows on average for no true rate up to t, so Ville's inequality bounds its error by the inverse.
    */
-  function standing(tested, candidate, threshold = policy.threshold) {
-    const days = [...new Set(tested.map(item => item.since))].sort(), own = tested.find(item => item.candidate === candidate);
+  function standing(tested, candidate, threshold = policy.threshold, version) {
+    const days = [...new Set(tested.map(item => item.since))].sort(), own = tested.find(item => item.candidate === candidate && item.version === version);
     const place = own ? days.indexOf(own.since) + 1 : days.length + 1;
     const size = tested.filter(item => item.since === own?.since).length || 1;
     const compared = tested.length + (own ? 0 : 1);
     if (place <= 1) return { compared, place: 1, penalty: size };
     const below = threshold ** 19, rest = 0.05 - (1 - below) / (20 - below);
-    const share = rest / ((place - 1) * place) / size; // 1/2 + 1/6 + 1/12 + ... is 1.
+    const earlier = own ? tested.filter(item => item.since < own.since).length : tested.length;
+    const share = rest / (earlier * (earlier + size));
     return { compared, place, penalty: ((1 - below) / share + below) / 20 };
   }
 
@@ -82,25 +114,135 @@ const InferEngine = (() => {
     return low - checked;
   }
 
+  /** The fewest further answers that could be enough if all of them are good, or null when 500 are not. */
+  function fewest(row, limits = policy) {
+    const { checked, passed, penalty = 1, checkDays } = row;
+    if (row.views || row.dailyTotals || row.pending) return null;
+    for (let more = Math.max(1, limits.minimum - checked); more <= 500; more++) {
+      if (sequence(passed + more, checked + more, (limits.alpha ?? 0.05) / penalty).low < limits.threshold) continue;
+      // New questions on a new day must cover retries and end any recent hold too.
+      const days = checkDays && [...checkDays, { date: '9999-12-31', checked: more, passed: more, critical: 0 }];
+      const result = decide({ ...row, checked: checked + more, passed: passed + more, checkDays: days }, limits);
+      if (result.status === 'Recommend') return more;
+      if (result.reason !== 'retry' && result.reason !== 'recent' && result.status !== 'More samples needed') return null;
+    }
+    return null;
+  }
+
+  // Recent failures. Test every group of newest whole days. Adding a failure can never
+  // push a bad day out of all the groups that included it.
+  function recent(days, threshold) {
+    if (!days) return;
+    const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date)), groups = [];
+    let checked = 0, bad = 0;
+    for (const [i, day] of sorted.entries()) {
+      checked += day.checked;
+      bad += day.checked - day.passed;
+      if (sorted[i + 1]?.date !== day.date) groups.push({ from: day.date, checked, bad });
+    }
+    // `more` good answers in a row join every group. A group below 100 counts only if it proves a rate
+    // under the goal, such as 30 failures in a row. One more failure can only add to each group.
+    const allowed = size => Math.floor((1 - threshold) * size + 1e-9);
+    const holds = ({ checked: size, bad: wrong }, more = 0) => size + more >= 100 ? wrong > allowed(size + more) : misses(size + more - wrong, size + more, threshold);
+    const hold = groups.find(group => holds(group));
+    if (!hold) return;
+    // From 100 more answers on, every group is large, and this many good ones are enough for all of them.
+    const most = Math.max(...groups.map(group => Math.ceil((group.bad - 1e-9) / (1 - threshold)) - group.checked));
+    let needed = 1;
+    while (needed < Math.min(most, 100) && groups.some(group => holds(group, needed))) needed++;
+    return { ...hold, allowed: allowed(hold.checked), needed: needed < 100 ? needed : most };
+  }
+
   // Dates and counts enter here once. A policy sweep can reuse the two windows,
   // but must recalculate the allowance for later candidates at each target.
   function decide(row, limits = policy) {
-    const { checked, passed, candidateCost, cost, tested, people, checkDays, ending } = row;
-    const rank = tested ? standing(tested, row.candidate, limits.threshold) : {};
-    const stated = tested ? tested.reduce((n, item) => Math.max(n, item.stated ?? 1), 1) : row.compared ?? 1;
-    const penalty = tested ? Math.max(rank.penalty, stated) : row.penalty ?? stated;
+    if (row.views) {
+      const answers = row.views.map(view => {
+        const input = { ...view, ending: row.ending, unmatched: row.unmatched, otherCritical: row.otherCritical, critical: Math.max(view.critical, row.critical) };
+        return { ...input, ...decide(input, limits) };
+      });
+      const answer = answers.find(a => a.status !== 'Recommend') ?? answers.reduce((a, b) => a.savings < b.savings ? a : b);
+      return { ...answer, tied: answers.length };
+    }
+    const answer = assess(row, limits);
+    const totals = row.dailyTotals;
+    if (!totals || ['Critical failure', 'Below quality target', 'Model ending'].includes(answer.status)) return answer;
+    const disagree = why => ({ ...answer, newer: undefined, fall: undefined, ...why, status: 'Totals disagree', reason: 'disagree', savings: 0 });
+    const other = one(totals, limits);
+    if (other.status === 'Below quality target') return disagree();
+    // Good single checks do not answer a newer version or a recent fall that only the totals show.
+    if (totals.newer) return disagree({ newer: totals.newer });
+    if (answer.status === 'Recommend' && other.hold) return disagree({ fall: other.hold });
+    return answer;
+  }
+
+  function assess(row, limits) {
+    const all = one(row, limits);
+    if (row.judgeProof) all.judgeProof = judgeSupport(row.judgeProof, row, limits, all.penalty);
+    if (!row.sureView || row.critical || row.otherCritical || row.unmatched || all.reason === 'ending') return all;
+    if (all.judgeProof?.proven) return all;
+    const sure = one({ ...row, ...row.sureView }, limits);
+    if (all.status === 'Recommend' && sure.status === 'Recommend' || all.reason === 'recent' && sure.reason === 'recent') return all;
+    if (['price','free','cost'].includes(all.reason)) return all;
+    if (sure.status === 'Below quality target') return { ...all, status: sure.status, reason: sure.reason, weak: sure.weak, savings: 0 };
+    return { ...all, status: 'Judge not checked', reason: 'judge', savings: 0 };
+  }
+
+  function comparison(row, limits) {
+    const { tested } = row;
+    const rank = tested ? standing(tested, row.candidate, limits.threshold, row.single ? row.version : undefined) : {};
+    const stated = tested ? tested.reduce((n, item) => Math.max(n, item.stated ?? 1), row.planned ?? 1) : row.compared ?? 1;
+    // A backdated failure cannot buy a later candidate the first day's allowance.
+    const later = row.firstPass && rank.compared > 1 ? standing(tested.map(t =>
+      t.candidate === row.candidate && t.version === row.version ? { ...t, since: row.firstPass } : t),
+      row.candidate, limits.threshold, row.version).penalty : 1;
+    const penalty = tested ? Math.max(rank.penalty, stated, later) : row.penalty ?? stated;
     const compared = Math.max(rank.compared ?? 1, stated);
+    return { ...rank, compared, penalty };
+  }
+
+  /**
+   * Lowest pass rate supported once the judge's own mistakes are counted. Each group holds
+   * pairs with the same grade: `size` pairs, of which a person labelled `labels` and accepted
+   * `passed`. Labels must be a random sample within a group. Without labels a group counts as
+   * failed. Each group uses the same allowance as the candidate at this goal.
+   */
+  function stratifiedLower(groups, penalty = 1, bound = lowerBound) {
+    const total = groups.reduce((sum, group) => sum + group.size, 0);
+    if (!total) return { rate: 0, low: 0 };
+    const parts = groups.filter(group => group.size).map(({ size, passed, labels }) => ({ weight: size / total, rate: labels ? passed / labels : 0, low: bound(passed, labels, penalty) }));
+    const sum = f => parts.reduce((value, part) => value + f(part), 0);
+    const rate = sum(part => part.weight * part.rate);
+    const spread = Math.sqrt(sum(part => (part.weight * (part.rate - part.low)) ** 2) + 1.96 ** 2 * sum(part => part.weight * (part.rate - rate) ** 2) / total);
+    return { rate, low: Math.max(0, rate - spread) };
+  }
+
+  // Each calibration builds fresh groups. A sweep can reuse their rate until
+  // the allowance changes, but must compare it with every new goal.
+  const judgeRates = new WeakMap();
+  function judgeSupport(proof, row, limits = policy, penalty = comparison(row, limits).penalty) {
+    const cached = judgeRates.get(proof.groups);
+    const low = cached?.penalty === penalty ? cached.low : stratifiedLower(proof.groups, penalty).low;
+    if (cached?.penalty !== penalty) judgeRates.set(proof.groups, { penalty, low });
+    return { ...proof, low, proven: proof.usable && supports(low, limits.threshold) };
+  }
+
+  function one(row, limits) {
+    const { checked, passed, candidateCost, cost, people, checkDays, ending } = row;
+    const rank = comparison(row, limits), { penalty } = rank;
     const { low, high } = sequence(passed, checked, (limits.alpha ?? 0.05) / penalty);
     const change = row.change ?? (checkDays && drift().detect(checkDays));
     const weak = people && failing(people, limits);
     const rate = checked ? passed / checked : null;
     const price = candidateCost >= cost;
     const retry = candidateCost + redoCost(row) - cost;
-    const evidence = { ...rank, compared, penalty, bound: low, high, rate, change, weak,
+    const hold = recent(checkDays, limits.threshold);
+    const evidence = { hold, ...rank, bound: low, high, rate, change, weak,
       position: rate > limits.threshold ? 'just above' : rate === limits.threshold ? 'exactly' : 'under',
       supported: low >= limits.threshold, cheaper: !price, equal: retry === 0 };
     const result = (status, reason) => ({ ...evidence, status, reason, savings: status === 'Recommend' ? cost - candidateCost : 0 });
     if (row.critical) return result('Critical failure', 'critical');
+    if (row.otherCritical) return result('Critical failure', 'other');
     if (row.unmatched) return result('Critical failure', 'unmatched');
     if (ending?.candidate?.urgent) return result('Model ending', 'ending');
     if (weak) return result('Below quality target', 'person');
@@ -110,12 +252,12 @@ const InferEngine = (() => {
     if (checked >= limits.minimum && retry >= 0) return result('No savings', 'retry');
     if (checked < limits.minimum) return result('More samples needed', checked ? 'minimum' : 'empty');
     if (low < limits.threshold) {
-      const best = row.pending ? sequence(passed + row.pending, checked, (limits.alpha ?? 0.05) / penalty).high : high;
+      const best = row.pending ? sequence(row.possible ?? passed + row.pending, checked, (limits.alpha ?? 0.05) / penalty).high : high;
       return best < limits.threshold ? result('Below quality target', 'low') : result('More samples needed', 'uncertain');
     }
-    if (change?.status === 'Worse') return result('Quality fell', 'drop');
-    if (change?.sensitive) return result('Review recent failures', 'recent');
+    if (hold) return result('Recent failures', 'recent');
     if (row.overlap) return result('Check overlapping totals', 'overlap');
+    if (row.totalsOnly) return result('Totals only', 'totals');
     return result('Recommend', 'ready');
   }
 
@@ -153,10 +295,11 @@ const InferEngine = (() => {
         latest.set(name(row), { date: row.date, id });
       }
     }
-    return row => {
+    const state = row => {
       const id = latest.get(name(row))?.id;
       return !id || version(row) === id ? 'current' : version(row) ? 'older' : 'unknown';
     };
+    return Object.assign(state, { latest: candidate => latest.get(candidate) });
   }
 
   /**
@@ -193,6 +336,18 @@ const InferEngine = (() => {
    * spend to show. Quality always comes from all days: a shorter period could hide a critical failure,
    * and every new period would be another chance to approve a bad model by luck.
    */
+  // Trials from the usage file join the trials of the single checks. A total without a version is the same trial.
+  // The own trial keeps the date of its checks, because a later place needs more of them.
+  function tried({ candidate, tested, planned }, { stated, trials }) {
+    const all = [...tested];
+    for (const trial of trials.values()) {
+      const known = all.findIndex(t => t.candidate === trial.candidate && (!trial.version || t.version === trial.version));
+      if (known < 0) all.push(trial);
+      else if (trial.candidate !== candidate && trial.since < all[known].since) all[known] = { ...all[known], since: trial.since };
+    }
+    return { tested: all, planned: Math.max(planned, stated) };
+  }
+
   function analyze(rows, { days = 0, employee = '', limits = policy, today } = {}) {
     if (!rows.length) throw new Error('No usage records');
     const end = rows.reduce((d, row) => row.date > d ? row.date : d, '');
@@ -203,18 +358,32 @@ const InferEngine = (() => {
     const models = new Map();
     const daily = [];
     // A period or person filter must never select an old version or hide a comparison.
-    const tested = new Map(), quality = new Map();
-    const place = row => JSON.stringify([row.employee, row.team, row.task, row.current]);
+    const tested = new Map(), quality = new Map(), tries = new Map();
+    const place = row => JSON.stringify([row.employee, row.task, row.current]);
+    const reader = rows.records && (typeof InferChecks !== 'undefined' ? InferChecks : require('./checks'));
+    const singles = reader && reader.workspace(rows, limits);
+    const identity = row => JSON.stringify([row.employee, row.task, row.current, row.candidate]);
     const checks = rows.flatMap(row => row.checkDays ?? (row.checked || row.version ? [row] : []));
     const version = versions(checks);
-    const unmatched = rows[0].unmatched ?? [];
+    const unmatched = [...(rows[0].unmatched ?? [])];
+    if (singles) {
+      const known = new Set(rows.map(identity));
+      for (const [id, item] of singles) if (!known.has(id) && item.critical) unmatched.push(item);
+    }
     for (const row of rows) {
       const { employee: name, team, task, current, candidate } = row;
       const key = JSON.stringify([name, team, task, current, candidate]);
-      const evidence = quality.get(key) ?? { checked: 0, passed: 0, critical: 0, checkDays: [], excluded: 0, unknown: 0 };
-      quality.set(key, evidence);
+      const evidence = quality.get(identity(row)) ?? { checked: 0, passed: 0, critical: 0, checkDays: [], excluded: 0, unknown: 0 };
+      quality.set(identity(row), evidence);
+      // The usage file can say how many models were compared, or name others. Single checks must count them too.
+      const seen = tries.get(place(row)) ?? { stated: 1, trials: new Map() };
+      tries.set(place(row), seen);
+      seen.stated = Math.max(seen.stated, row.compared ?? 1);
       for (const day of row.checkDays ?? [row]) {
         if (!day.checked && !day.version) continue;
+        seen.stated = Math.max(seen.stated, day.compared ?? 1);
+        const trial = JSON.stringify([candidate, day.version]), first = seen.trials.get(trial);
+        if (day.checked && !(first?.since <= day.date)) seen.trials.set(trial, { candidate, version: day.version, since: day.date });
         const state = version(day);
         if (state === 'current' && day.version) evidence.version = day.version;
         if (state === 'older') evidence.excluded += day.checked - day.critical;
@@ -238,14 +407,39 @@ const InferEngine = (() => {
       group.candidateCost += row.candidateCost;
       daily.push({ row, group });
     }
+    // Count each person once across teams, before filtering spend or people.
+    const taskKey = row => JSON.stringify([row.task, row.current, row.candidate]);
+    const blocks = new Map();
+    for (const [id, total] of quality) {
+      const count = Math.max(total.critical, singles?.get(id)?.critical ?? 0);
+      if (!count) continue;
+      const key = JSON.stringify(JSON.parse(id).slice(1));
+      blocks.set(key, (blocks.get(key) ?? 0) + count);
+    }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
-      Object.assign(item, quality.get(item.key));
-      item.tested = [...(tested.get(place(item))?.values() ?? [])];
+      const total = quality.get(identity(item)), single = singles?.get(identity(item));
+      const trials = [...(tested.get(place(item))?.values() ?? [])];
+      if (single) {
+        // Keep the original counts and price for a fresh decision at each goal.
+        const last = version.latest(item.candidate), active = (single.views ?? [single]).map(view => view.version);
+        // A usage row can name a newer version before anyone checked it.
+        const newer = last && !active.includes(last.id) && (!single.version || last.date >= single.newest) ? last.id : undefined;
+        const dailyTotals = (total.checked || newer) && { ...item, ...total, tested: trials, totalsOnly: true, ...(newer && { newer }) };
+        const forBill = view => ({ ...view, ...tried(view, tries.get(place(item))), cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
+          critical: Math.max(total.critical, view.critical), totalsCritical: total.critical, dailyTotals });
+        const priced = forBill(single);
+        if (single.views) priced.views = single.views.map(forBill);
+        Object.assign(item, priced);
+      } else {
+        Object.assign(item, total, { totalsOnly: true });
+        item.tested = trials;
+      }
       item.unmatched = unmatched.reduce((count, row) => count + (row.task === item.task && row.current === item.current && row.candidate === item.candidate ? row.critical : 0), 0);
+      item.otherCritical = (blocks.get(taskKey(item)) ?? 0) - item.critical + item.unmatched;
       item.ending = notices(item.current, item.candidate, today);
       Object.assign(item, decide(item, limits));
-      delete item.checkDays;
+
       const person = accumulate(people, item.employee, {
         employee: item.employee, team: item.team, suggested: 0, workloads: 0
       }, item);
@@ -256,9 +450,16 @@ const InferEngine = (() => {
       savings += item.savings;
       requests += item.requests;
     }
+    // Allocate the chosen version's saving. Round cumulative amounts once
+    // so the daily chart agrees with the headline down to the last micro.
+    const spent = new Map();
     for (const { row, group } of daily) {
       const day = accumulate(daysMap, row.date, { date: row.date }, row);
-      if (group.savings) day.savings += row.cost - row.candidateCost;
+      if (!group.savings) continue;
+      const before = spent.get(group) ?? 0, after = before + row.cost;
+      const share = amount => Math.round(amount / group.cost * group.savings);
+      day.savings += share(after) - share(before);
+      spent.set(group, after);
     }
     const workloads = [...groups.values()].sort(bySavings);
     return {
@@ -270,6 +471,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, fold, names, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

@@ -61,7 +61,8 @@ test('download uses the checks of each rubric and never includes an unchecked ta
   const rules = ['Triage', 'Notes'].map(task => ({ task, criteria:[{ name:'Complete', description:'Include all details.', required:true }], critical:[], tolerance:1 }));
   const rubrics = await judge.parseRubrics(JSON.stringify(rules));
   const grades = [];
-  const input = pairs().slice(0, 60).map((p, i) => ({ ...p, task:rules[i % 2].task }));
+  // One Triage answer carries a critical warning, leaving 30 joint accepts.
+  const input = pairs().slice(0, 61).map((p, i) => ({ ...p, task:rules[i % 2].task }));
   const answer = { reason:'Accepted', score_a:9, score_b:9, critical_a:false, critical_b:false, criteria:[{ a:true, b:true }] };
   await grade(input, async () => ({ text:JSON.stringify(answer) }), { model:'grader', rubrics, save:p => grades.push(p) });
   const lines = items => items.map(item => JSON.stringify(item)).join('\n');
@@ -73,7 +74,7 @@ test('download uses the checks of each rubric and never includes an unchecked ta
   assert.equal(get('saveUsage').disabled, false);
   get('saveUsage').events.click();
   const rows = require('../src/usage').parse(await saved[0].text());
-  assert.deepEqual(rows.map(row => [row.task, row.checked]), [['Triage', 30]]);
+  assert.deepEqual(rows.map(row => [row.task, row.checked]), [['Triage', 31]]);
 });
 
 test('repeated labels cannot leave an answer visible after undo', async () => {

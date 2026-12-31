@@ -90,8 +90,8 @@ node cli.js retain --days 180
 
 - An import uses the same CSV as the dashboard. Values replace stored values for the same day, person, task and current model. Importing a file twice changes nothing. Rows that are missing from a new file stay.
 - A row without checks updates the costs and keeps the stored checks. An import that would remove a critical failure is refused. If the failure was recorded by mistake, use `import FILE --replace-critical`. The audit log notes it.
-- Recommendations use the dashboard's own calculation, so the figures are equal.
-- A move needs evidence that passes the default rule. Otherwise give `--reason`, which is stored with the decision. Each decision keeps a copy of its evidence.
+- The team storage keeps daily totals. They can reject and block, and they never approve. Where totals alone would pass, the status is "Totals only".
+- So every move needs `--reason`. It is stored with the decision. Read the checks in the workspace first. Each decision keeps a copy of its evidence.
 - Run `retain` on a schedule. Nothing is deleted automatically.
 
 ## Save gateway results

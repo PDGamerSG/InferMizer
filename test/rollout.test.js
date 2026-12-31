@@ -21,7 +21,8 @@ for (const [name, change, action, share] of [
   ['roll back after a critical failure', { verdict:'Critical failure' }, 'roll back', 0],
   ['roll back when quality fails', { verdict:'Below quality target' }, 'roll back', 0],
   ['hold without enough checks', { verdict:'More samples needed' }, 'hold', 0.1],
-  ['hold when quality is falling', { drift:'Worse' }, 'hold', 0.1]
+  ['a fall within the goal is information', { drift:'Worse' }, 'advance', 0.25],
+  ['hold for recent failures', { verdict:'Recent failures' }, 'hold', 0.1]
 ]) test(name, () => {
   const result = guard({ ...base, ...change });
   assert.equal(result.action, action, result.reason);

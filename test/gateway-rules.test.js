@@ -56,6 +56,7 @@ function machine() {
         case 'copies': for (let i = 0; i < 60; i++) check(true); break;
         case 'good': send(report()); break;
         case 'more': send(report(120)); break;
+        case 'newer': { const today = new Date(time).toISOString().slice(0, 10); send(report(150 + ++number % 50, undefined, { newest: today, oldest: today, digest: number.toString(16).padStart(64, '0') })); break; }
         case 'poor': send(report(80, 20)); break;
         case 'critical': send(report(90, 89, { critical: 1 })); break;
         case 'again': if (sent.length) gate.supply(sent[0]); break;
@@ -105,7 +106,7 @@ let seed = 0x31beef;
 function sequences(extra = '') {
   let value = seed;
   const pick = values => values[((value = (Math.imul(value, 1664525) + 1013904223) >>> 0) / 2 ** 32 * values.length) | 0];
-  const events = ('pass fail copies good more poor critical again clear promote override stop ok error model price day expire back restart ' + extra).trim().split(' ');
+  const events = ('pass fail copies good more newer poor critical again clear promote override stop ok error model price day expire back restart ' + extra).trim().split(' ');
   // Start near useful boundaries too. A uniformly random sequence rarely reaches a live switch.
   const starts = [[], ['good', 'promote'], ['critical', 'override'], ['copies', 'promote'], ['good', 'expire'],
     ['good', 'promote', 'error', 'error'], ['good', 'poor'], ['critical', 'restart'], ['good', 'promote', 'stop']];
@@ -247,7 +248,8 @@ test('equal counts of new checks count again when a digest and a date prove it',
   m.apply('day');
   assert.notEqual(send({ digest: 'c3'.repeat(32) }), 'Recommend', 'no date');
   assert.notEqual(send({ newest: '2026-12-02', digest: 'a1'.repeat(32) }), 'Recommend', 'an old digest');
-  assert.equal(send({ newest: '2026-12-02', digest: 'd4'.repeat(32) }), 'Recommend');
+  assert.notEqual(send({ newest: '2026-12-02', digest: 'd4'.repeat(32) }), 'Recommend', 'older checks may be in it');
+  assert.equal(send({ newest: '2026-12-02', oldest: '2026-12-02', digest: 'd4'.repeat(32) }), 'Recommend');
 });
 
 test('neither delivery nor a new price can extend the age of totals', () => {
@@ -277,6 +279,9 @@ test('automatic rollback retires both sources even with a late scorecard write',
     assert.equal(m.apply('promote'), false);
   }
   m.gate.supply(report(150));
+  assert.equal(m.apply('promote'), false, 'nothing says that these are new');
+  m.apply('day');
+  m.gate.supply(report(150, 150, { newest: '2026-12-02', oldest: '2026-12-02', digest: 'e5'.repeat(32) }));
   assert.ok(m.apply('promote'));
   assert.ok(m.apply('stop'));
   assert.ok(m.apply('promote'));
@@ -388,17 +393,18 @@ rule('6. the log rebuilds the decisions and routes and a full disk stops traffic
 
 rule('7. traffic has checks of this identity or a reason for this switch', events => {
   const m = machine();
-  let pilot = false, latest;
+  let pilot = false, times = [];
   for (const event of events) {
     const accepted = m.apply(event);
     if (accepted && event === 'override') pilot = true;
     if (['id', 'settings', 'drop', 'model', 'critical', 'grade'].includes(event) || (event === 'clear' && accepted)) {
       pilot = false;
-      latest = undefined;
+      times = [];
     }
-    if (accepted && ['copies', 'pass', 'fail', 'good', 'more', 'correct'].includes(event)) latest = m.time;
+    if (accepted && ['copies', 'pass', 'fail', 'good', 'more', 'newer', 'correct'].includes(event)) times.push(m.time);
     if (m.live() && !pilot) {
-      assert.ok(latest !== undefined && m.time >= latest && m.time - latest < policy.evidenceDays * day);
+      // The clock can go back behind the newest checks. Older ones may still carry the switch.
+      assert.ok(times.some(time => m.time >= time && m.time - time < policy.evidenceDays * day));
       assert.equal(m.status(), 'Recommend');
     }
     if (!m.gate.find(place.task, place.current)) pilot = false;
@@ -436,7 +442,7 @@ test('a hold can reject or block, and cannot approve or be lifted by a repeat', 
   assert.notEqual(m.gate.supply(report(200)).status, 'Recommend');
   assert.throws(() => m.gate.supply(report(300, 300, { hold: 'x'.repeat(201) })), /hold/);
   assert.equal(m.gate.supply(report(300, 299, { hold: 'Check', critical: 1 })).status, 'Critical failure');
-  assert.deepEqual(m.log.filter(e => e.report).map(e => e.action), ['decline', 'evidence', 'evidence', 'repeat', 'critical']);
+  assert.deepEqual(m.log.filter(e => e.report).map(e => e.action), ['decline', 'evidence', 'evidence', 'decline', 'critical']);
 });
 
 test('a corrupt complete line stops replay and only the incomplete tail is ignored', t => {
@@ -570,4 +576,24 @@ test('a restored clock uses the last applicable reset and refuses the day of tha
   for (const event of ['return', 'day', 'restart']) m.apply(event);
   assert.match(m.gate.supply(report(200, 200, { newest: '2026-12-01' })).status, /reset/);
   assert.equal(m.gate.supply(report(200, 200, { newest: '2026-12-02' })).status, 'Recommend');
+});
+
+test('old good checks with one new one approve nothing after an automatic rollback', () => {
+  const back = () => { const m = machine(); assert.equal(m.gate.supply(report(100, 100, { newest: '2026-12-01', oldest: '2026-12-01', digest: 'a1'.repeat(32) })).status, 'Recommend'); m.apply('promote'); m.apply('error'); m.apply('error'); assert.equal(m.live(), false); m.apply('day'); return m; };
+  const mixed = { newest: '2026-12-02', digest: 'b2'.repeat(32) };
+  for (const more of [{ ...mixed, oldest: '2026-12-01' }, mixed, {}, { digest: 'c3'.repeat(32) }]) {
+    const m = back(), found = m.gate.supply(report(101, 101, more));
+    assert.match(found.status, /predate the last reset/, JSON.stringify(more));
+    assert.equal(found.after, '2026-12-01');
+    m.restart();
+    assert.equal(m.apply('promote'), false);
+    assert.equal(m.live(), false);
+  }
+  // New checks alone count, and a mixed report with bad news still counts as bad news.
+  const m = back();
+  assert.equal(m.gate.supply(report(110, 110, { ...mixed, oldest: '2026-12-02' })).status, 'Recommend');
+  assert.match(back().gate.supply(report(150, 60, { ...mixed, oldest: '2026-12-01' })).status, /Below quality target/);
+  assert.equal(back().gate.supply(report(101, 100, { ...mixed, oldest: '2026-12-01', critical: 1 })).status, 'Critical failure');
+  assert.throws(() => back().gate.supply(report(101, 101, { ...mixed, oldest: '2026-12-03' })), /oldest/);
+  assert.throws(() => back().gate.supply(report(101, 101, { ...mixed, oldest: 'yesterday' })), /oldest/);
 });

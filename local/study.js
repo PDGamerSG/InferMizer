@@ -7,7 +7,7 @@ const os = require('node:os');
 const { parseArgs } = require('node:util');
 const { runtimes, generate, models: installed } = require('./runtimes');
 const { findSource, underLoad } = require('./power');
-const { readTasks, correct, measure, usageRows } = require('./run');
+const { readTasks, correct, measure, usageRows, records } = require('./run');
 const { analyze, lowerBound } = require('../src/engine');
 
 const help = `Usage: node local/study.js --tasks FILE --models NAME,NAME --out FILE
@@ -40,6 +40,8 @@ async function study(tasks, names, { ask, power, now = () => new Date(), print =
 function decide({ fixed: settings, results }) {
   const rows = results.flatMap(result => usageRows(result, { ...settings, model: result.model, watts: result.watts, date: '2026-12-31' }).map(row => ({ ...row,
     cost: Math.round(Number(row.costUsd) * 1e6), candidateCost: Math.round(Number(row.candidateUsd) * 1e6) })));
+  if (results.every(result => result.examples)) rows.records = results.flatMap(result =>
+    records(result, { ...settings, model: result.model, watts: result.watts, date: '2026-12-31' }));
   const { workloads } = analyze(rows);
   return rows.map(row => {
     const item = workloads.find(other => other.task === row.task && other.candidate === row.candidate);

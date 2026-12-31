@@ -136,7 +136,7 @@ function store(database, { tenant, actor, key }) {
     return result;
   });
 
-  /** Record a decision with a copy of its evidence. A move needs enough evidence or a stated reason. */
+  /** Record a decision with a copy of its evidence. Daily totals always need a reason for a move. */
   const decide = (workload, action, { reason, limits = policy } = {}) => inside('admin', async client => {
     if (!uuid.test(workload)) throw new Error('Invalid workload ID');
     const rows = await usage(client, workload);
@@ -147,12 +147,16 @@ function store(database, { tenant, actor, key }) {
     const { rows: tested } = await client.query(`SELECT o.id AS candidate, min(u.day)::text AS since FROM workloads w
       JOIN workloads o ON o.employee_id = w.employee_id AND o.task_id = w.task_id AND o.current_model = w.current_model
       JOIN usage_daily u ON u.workload_id = o.id AND u.checked > 0 WHERE w.id = $1 GROUP BY o.id`, [workload]);
-    const { compared, bound, status } = assess({ ...total, tested, candidate: workload, checkDays: rows,
+    // A critical failure of anyone with this task and pair of models blocks it for everyone, as in the list.
+    const { rows: [others] } = await client.query(`SELECT coalesce(sum(u.critical), 0)::int AS critical FROM workloads w
+      JOIN workloads o ON o.task_id = w.task_id AND o.current_model = w.current_model AND o.candidate_model = w.candidate_model AND o.id <> w.id
+      JOIN usage_daily u ON u.workload_id = o.id WHERE w.id = $1`, [workload]);
+    const { compared, bound, status } = assess({ ...total, totalsOnly: true, otherCritical: others.critical, tested, candidate: workload, checkDays: rows,
       ending: notices(rows[0].current, rows[0].candidate) }, limits);
     const evidence = { ...total, ...(compared > 1 && { compared }), from: rows[0].date, to: rows.at(-1).date, bound, status,
       policy: { minimum: limits.minimum, threshold: limits.threshold } };
-    const override = action === 'move' && evidence.status !== 'Recommend';
-    if (override && !reason?.trim()) throw new Error('Not enough evidence for a move: ' + evidence.status.toLowerCase() + '. Give a reason to override');
+    const override = action === 'move';
+    if (override && !reason?.trim()) throw new Error('Not enough evidence for a move: ' + evidence.status.toLowerCase() + '. Team storage has daily totals only. Give a reason to override with --reason');
     await client.query('INSERT INTO decisions (tenant_id, workload_id, action, evidence, override_reason, actor) VALUES ($1, $2, $3, $4, $5, $6)',
       [tenant, workload, action, evidence, override ? reason.trim() : null, actor]);
     await queue(client, [workload]);

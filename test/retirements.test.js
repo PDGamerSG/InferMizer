@@ -9,7 +9,7 @@ const { markdown } = require('../src/report');
 const today = '2026-12-31';
 const rows = (current, candidate, passed = 100) => [{ date: '2026-12-20', employee: 'Ana', team: 'Support', task: 'Triage', current, candidate,
   requests: 1000, cost: 50e6, candidateCost: 5e6, checked: 100, passed, critical: 0 }];
-const entry = (...models) => { const data = rows(...models); return list(analyze(data), base, detectAll(data), today)[0]; };
+const entry = (...models) => { const data = require('./checked')(rows(...models)); return list(analyze(data), base, detectAll(data), today)[0]; };
 
 test('the list is well formed and names each model once', () => {
   const ids = entriesOf.flatMap(([, , names]) => names.split(' '));

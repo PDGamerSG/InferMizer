@@ -2,12 +2,12 @@
 
 const fs = require('node:fs');
 const { parseArgs } = require('node:util');
-const engine = require('../src/engine');
 const judge = require('../src/judge');
+const engine = require('../src/engine');
 const { header, parse } = require('../src/usage');
 const { byScript } = require('../src/language');
 const { createHash } = require('node:crypto');
-const { decide, tally } = require('../src/compare');
+const { decide } = require('../src/compare');
 
 const help = `Usage: node judge/run.js --pairs FILE --out FILE --model NAME [options]
 
@@ -24,7 +24,8 @@ Grades pairs of answers with a language model. Each pair is graded in both order
   --max-usd N        Stop before the judge costs more than this. Required with --price
   --parallel N       Pairs graded at the same time, 1 to 16 (default 4)
   --max-tokens N     Longest grade in tokens (default 1000)
-  --csv FILE         Write a usage CSV for the dashboard. Needs --labels if the judge graded any pair
+  --checks FILE      Write private checks for approval with Add checks
+  --csv FILE         Write daily totals for spend only. Needs --labels if the judge graded any pair
   --count-copies     Count requests that differ only in numbers one by one. Use it only if the
                      number is the point of the task. Normally each group counts once
   --candidate NAME   Use only the pairs of this candidate model
@@ -92,7 +93,8 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
   async function one(pair) {
     const { id, definition } = rubrics.get(pair.task) ?? judge.rubric;
     const result = { ...pair, judge: { model, rubric: id } };
-    delete result.review;
+    if (pair.review?.critical) result.review = { decision: 'fail', critical: true };
+    else delete result.review;
     if (!judge.needsJudge(pair)) { delete result.judge; return result; }
     if (definition) result.judge.definition = definition;
     if (judge.addressesJudge(pair)) { result.judge.error = 'The answer speaks to the judge, so a person must decide'; return result; }
@@ -117,6 +119,7 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
     }
     result.judge.orders = orders;
     result.review = judge.combine(orders);
+    if (pair.review?.critical) result.review.critical = true;
     return result;
   }
   await Promise.all(Array.from({ length: parallel }, async () => {
@@ -132,21 +135,22 @@ async function grade(pairs, ask, { model, rubrics = new Map(), money = budget({ 
 // everybody, so a person for whom the candidate clearly fails stands for the whole task.
 const digest = hashes => createHash('sha256').update([...hashes].sort().join('')).digest('hex');
 
-function evidence(rows) {
-  return judge.decisions(rows).map(item => {
+function evidence(decisions) {
+  return decisions.map(item => {
     const { task, current, candidate, checked, passed, critical, cost, candidateCost, penalty, newest, version, hashes, weak } = item;
     // A candidate that started later pays more than one share. The gateway knows only this one number.
     const compared = Math.min(100, Math.max(item.compared ?? 1, Math.ceil((penalty ?? 1) - 1e-9)));
-    const total = { task, current, candidate, checked, passed, critical, cost, candidateCost,
-      ...(compared > 1 && { compared }), ...(newest && { newest }), ...(version && { version }),
+    // The gateway needs whole counts. If there are critical copies, send
+    // the actual answer counts so every critical failure fits in the total.
+    const total = { task, current, candidate, checked, passed: Math.floor(passed), critical, cost, candidateCost,
+      ...(compared > 1 && { compared }), ...(newest && { newest }), ...(newest && item.checkDays?.length && { oldest: item.checkDays.reduce((day, one) => one.date < day ? one.date : day, newest) }), ...(version && { version }),
       ...(hashes.length && { digest: digest(hashes) }) };
-    if (weak) return failingResult(total, weak, 'one person (' + weak.passed + ' of ' + weak.checked + ')');
-    if (['drop', 'recent', 'ending'].includes(item.reason)) {
-      console.log(task + ': ' + item.status + '. Withholding passes from the gateway.');
-      total.passed = 0;
+    if (critical && item.checkDays) {
+      total.checked = item.checkDays.reduce((sum, day) => sum + day.checked, 0);
+      total.passed = item.checkDays.reduce((sum, day) => sum + day.passed, 0);
     }
-    // The report can name at most 100 tries. If these counts alone would pass, the gateway must hear that they do not.
-    else if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status;
+    if (item.status !== 'Recommend' && engine.decide(total).status === 'Recommend') total.hold = item.status.slice(0, 200);
+    if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
     return total;
   });
 }
@@ -164,19 +168,25 @@ function failingResult(total, weak, reason) {
 }
 
 // The gateway answers with a status, or says why the result does not count.
-const answers = /^(On hold|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|(Model changed|Answers got worse)\. Send new checks)/;
+const answers = /^(On hold|Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|Checks predate the last reset|(Model changed|Answers got worse)\. Send new checks)/;
 
-async function sendEvidence(url, token, items, transport = fetch) {
-  const errors = [];
-  for (const item of items) {
+// After an automatic way back only newer checks count. `newer(item, day)` gives the same result from checks after that day.
+async function sendEvidence(url, token, items, transport = fetch, newer) {
+  const errors = [], queue = items.map(item => ({ item }));
+  for (const { item, again } of queue) {
     const name = item.task + ' (' + item.current + ' to ' + item.candidate + ')';
     try {
       const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(item) });
       const reply = await response.json().catch(() => ({}));
       if (!response.ok) errors.push('The gateway refused the result for ' + name + ': status ' + response.status);
+      else if (item.hold && reply?.status === 'Recommend') errors.push('The gateway ignored the hold for ' + name + '. Do not switch. Update the gateway.');
       else if (!answers.test(reply?.status)) {
         errors.push('Unreadable gateway result for ' + name);
+      } else if (reply.after && !again && newer) {
+        const fresh = newer(item, reply.after);
+        console.log('Gateway, ' + item.task + ': only checks from after ' + reply.after + ' count, because the switch was taken back. ' + (fresh ? 'Sending those' : 'There are none yet'));
+        if (fresh) queue.push({ item: fresh, again: true });
       } else if (reply.saved === false) errors.push('The gateway could not save the result for ' + name + '. Free its disk and send it again');
       else console.log('Gateway, ' + item.task + ': ' + reply.status + (reply.status === 'On hold' && item.hold ? '. ' + item.hold : ''));
     } catch { errors.push('Could not reach the gateway for ' + name); }
@@ -204,6 +214,12 @@ async function resume(file, pairs, rubrics, model) {
   for (const pair of saved) {
     const input = now.get(pair.id);
     if (!input) continue;
+    if (input.review?.critical || pair.review?.critical) {
+      for (const item of [input, pair]) if (!item.review?.critical) {
+        item.review = { ...item.review, critical: true };
+        updated = true;
+      }
+    }
     const count = Math.max(input.compared ?? 1, pair.compared ?? 1);
     if (count > 1) {
       updated ||= pair.compared !== count;
@@ -238,7 +254,7 @@ function number(text, name, fallback, low = 0, high = Infinity) {
 }
 
 async function main(args) {
-  const names = ['pairs', 'out', 'model', 'rubrics', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'labels', 'gateway', 'candidate'];
+  const names = ['pairs', 'out', 'model', 'rubrics', 'url', 'key-env', 'price', 'max-usd', 'parallel', 'max-tokens', 'csv', 'checks', 'labels', 'gateway', 'candidate'];
   const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' }, 'count-copies': { type: 'boolean' },
     ...Object.fromEntries(names.map(name => [name, { type: 'string' }])) } });
   if (options.help) return void process.stdout.write(help);
@@ -269,8 +285,9 @@ async function main(args) {
   }
 
   const all = judge.parsePairs(fs.readFileSync(options.pairs, 'utf8'));
-  const pairs = judge.currentPairs(all, options.candidate, console.log, savedLabels);
+  const pairs = judge.select(all, options.candidate);
   if (!pairs.length) throw new Error('No pair has that candidate model');
+  if (options.checks && fs.existsSync(options.checks)) throw new Error('Checks file already exists. Choose a new file');
   if (options.csv) {
     if (fs.existsSync(options.csv)) throw new Error(options.csv + ' already exists. Choose a new file');
     const seen = new Map();
@@ -295,17 +312,14 @@ async function main(args) {
   if (legacy) console.log(legacy + ' old labels have no answer hash. Only critical warnings count. Open the original grades and labels on judge.html to confirm them.');
   const report = judge.audit(results, labels, { copies }), decided = judge.applyLabels(results, labels);
   const scripts = byScript(decided);
-  const tasks = new Map();
-  // A skipped rubric can still have a diagnostic count even if its costs are missing.
-  for (const row of rubrics.size ? tally(decided, { copies }) : judge.usageRows(decided, { copies })) {
-    const total = tasks.get(row.task) || { checked: 0, passed: 0, critical: 0, unscored: 0, repeated: 0 };
-    for (const field of Object.keys(total)) total[field] += row[field];
-    tasks.set(row.task, total);
-  }
-  for (const [task, t] of tasks) console.log(task + ': passed ' + t.passed + ' of ' + t.checked + ', ' + t.critical + ' critical'
-    + (t.unscored ? ', ' + t.unscored + ' without a result' : '') + (t.repeated ? ', ' + t.repeated + ' near copies not counted' : ''));
-  for (const item of judge.support(results, labels, { copies })) {
-    if (item.judged) console.log(item.task + ', ' + item.candidate + ': your labels support at least ' + (item.low * 100).toFixed(1) + '%.' + (item.proven ? '' : ' Until that reaches the target, only the answers that you labelled count, and the same share of the answers that a fixed rule passed'));
+  const assessment = judge.assess(results, labels, { copies });
+  for (const item of assessment.decisions) {
+    const name = item.task + ', ' + item.candidate;
+    console.log(name + ': passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', ' + item.critical + ' critical'
+      + (item.pending ? ', ' + item.pending + ' without a result' : '') + (item.repeated ? '. ' + engine.repeats : ''));
+    const proof = item.judgeProof;
+    if (proof) console.log(name + ': you and the judge both accepted ' + proof.labels + ' answers. Your labels support at least '
+      + judge.supportedRate(proof.low) + '. This allows for repeated looks and other candidates. It takes more labels than looking once.');
   }
   // IDs only. The answers stay in the file.
   const list = (name, ids) => { if (ids.length) console.log(name + ': ' + ids.slice(0, 20).join(', ') + (ids.length > 20 ? ' and ' + (ids.length - 20) + ' more' : '')); };
@@ -325,31 +339,42 @@ async function main(args) {
     const general = report.reports.length === 1 && part.id === judge.rubric.id;
     console.log((general ? 'Judge' : 'Judge for ' + part.id) + ': ' + part.status);
     for (const check of part.checks) console.log('  ' + check.name + ': ' + check.text);
-    if (!part.usable) console.log('Skipped evidence for ' + part.tasks.join(', ') + ' because of the checks above. Critical failures still count.');
+    if (!part.usable) console.log('Skipped usage CSV rows for ' + part.tasks.join(', ') + ' because of the checks above. Critical failures still count.');
   }
   if (stopped) throw new Error(stopped + '. Run the same command again to continue');
-  const { rows, decisions } = judge.assess(results, labels, { copies });
+  const { rows, decisions } = assessment;
   for (const item of decisions) console.log(item.task + ', ' + item.candidate + ': ' + item.status +
-    (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.');
+    (item.reason === 'person' ? ' for one person' : '') + '. ' + item.critical + ' critical.' + (item.reason === 'recent' ? ' ' + engine.wait(item) : ''));
+  if (options.checks) {
+    const text = judge.checksFile(results, labels, { copies });
+    require('../src/checks').parse(text);
+    fs.writeFileSync(options.checks, text, { flag: 'wx', mode: 0o600 });
+    console.log('Open ' + options.checks + ' with Add checks. Keep it private like the usage file.');
+  }
   if (rows.some(row => row.unknownCost && !row.critical)) throw new Error('Some pairs have no cost');
   if (options.csv) {
-    if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 pairs on judge.html and add --labels' : 'See the checks above'));
+    if (!rows.length) throw new Error('No CSV was written. Judge status: ' + report.status.toLowerCase() + '. ' + (report.status === 'Not checked yet' ? 'Label at least 30 answers that you and the judge both accept on judge.html and add --labels' : 'See the checks above'));
     const text = judge.csv(rows, header);
     parse(text);
     fs.writeFileSync(options.csv, text, { flag: 'wx', mode: 0o600 });
-    console.log('Wrote ' + options.csv + '. Open it in the dashboard.');
+    console.log('Wrote ' + options.csv + '. Daily totals show spend. Use --checks for approval.');
   }
   if (options.gateway) {
-    if (!rows.some(row => row.checked)) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
-    const items = evidence(rows).filter(item => item.checked);
-    for (const item of items) {
+    const prepare = (decisions, scripts) => evidence(decisions).filter(item => item.checked).map(item => {
       const weak = scripts.find(other => other.state === 'failing' && !other.critical &&
         other.task === item.task && other.current === item.current && other.candidate === item.candidate);
-      if (!weak) continue;
       // The gateway keeps one result per task, so a script that fails must stand for the whole task.
-      Object.assign(item, failingResult(item, weak, weak.script + ' script'));
-    }
-    await sendEvidence(options.gateway, token, items);
+      return weak ? failingResult(item, weak, weak.script + ' script') : item;
+    });
+    const items = prepare(decisions, scripts);
+    if (!items.length) throw new Error('Nothing was sent to the gateway. Judge status: ' + report.status.toLowerCase());
+    await sendEvidence(options.gateway, token, items, fetch, (item, day) => {
+      // An answer that could do harm counts whatever its day.
+      const critical = new Set(outcomes.filter(one => one.critical).map(one => one.id)), part = results.filter(pair => pair.date > day || critical.has(pair.id));
+      const kept = judge.matchingLabels(part, labels, false, () => {});
+      return prepare(judge.assess(part, kept, { copies }).decisions, byScript(judge.applyLabels(part, kept)))
+        .find(one => one.task === item.task && one.current === item.current && one.candidate === item.candidate);
+    });
   }
 }
 

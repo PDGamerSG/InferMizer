@@ -71,10 +71,14 @@ test('a repeated request counts once, but its critical failure still counts', ()
   const [row] = tally([ask('a'), ask('a'), ask('b'), { ...ask('a'), review:{ critical:true } }]);
   assert.deepEqual([row.checked, row.passed, row.critical, row.repeated], [3, 2, 1, 1]);
 });
-test('counts feed the recommendation engine directly', () => {
-  const [counts] = tally(Array.from({ length:40 }, () => ({ ...info, ...text('ok', 'OK') })));
-  const usage = { requests:400, cost:900, candidateCost:100 };
-  assert.equal(analyze([{ ...counts, ...usage }]).savings, 800);
+test('the same comparisons need individual checks to earn savings', () => {
+  const pairs = Array.from({ length:40 }, (_, i) => ({ ...info, id:String(i),
+    messages:[{ role:'user', content:'Request ' + String.fromCharCode(0x4e00 + i) }],
+    current:{ text:'ok', costMicros:9 }, candidate:{ text:'OK', costMicros:1 } }));
+  const rows = [{ ...tally(pairs)[0], requests:400, cost:900, candidateCost:100 }];
+  assert.equal(analyze(rows).savings, 0);
+  const file = require('../src/judge').checksFile(pairs);
+  assert.equal(analyze(require('../src/usage').addChecks(rows, file).rows).savings, 800);
 });
 
 test('near copies of a request count once, unless the number is the point', () => {

@@ -6,7 +6,10 @@ const { parseArgs, isDeepStrictEqual } = require('node:util');
 const { runtimes, address, detect, models, generate } = require('./runtimes');
 const { findSource, underLoad } = require('./power');
 const { localCost, hostedCost, tokenPrice, usd } = require('./cost');
-const { lowerBound, verdict } = require('../src/engine');
+const engine = require('../src/engine');
+const checks = require('../src/checks');
+const { hash } = require('../src/judge');
+const { family } = require('../src/compare');
 const { header, parse } = require('../src/usage');
 
 const help = `Usage: node local/run.js [options]
@@ -28,7 +31,8 @@ Without --tasks, lists the model runtimes found on this computer.
   --employee, --team     Labels for the usage row
   --context N            Context length in tokens (default 8192)
   --max-tokens N         Longest answer in tokens (default 512)
-  --csv FILE             Write a usage CSV for the dashboard
+  --csv FILE             Write usage totals for spend
+  --checks FILE          Write individual checks for approval
 `;
 
 function readTasks(text) {
@@ -66,7 +70,7 @@ function percentile(values, share) {
  */
 async function measure(tasks, ask, { now = () => performance.now(), progress = () => {} } = {}) {
   const warm = await ask({ prompt: 'Reply with OK.', maxTokens: 5 });
-  const groups = new Map(), times = [], speeds = [], failures = [];
+  const examples = [], groups = new Map(), times = [], speeds = [], failures = [];
   for (const [i, item] of tasks.entries()) {
     if (!groups.has(item.task)) groups.set(item.task, { task: item.task, requests: 0, checked: 0, passed: 0, critical: 0, input: 0, output: 0, seconds: 0 });
     const group = groups.get(item.task), began = now();
@@ -77,6 +81,9 @@ async function measure(tasks, ask, { now = () => performance.now(), progress = (
       else if (!correct(reply.text, item.expected)) reason = 'wrong answer';
     } catch { reason = 'call failed'; }
     const elapsed = now() - began;
+    examples.push({ task: item.task, id: hash(JSON.stringify([item.id, item.prompt, item.expected, reply?.text])),
+      family: hash(family(item.prompt)), outcome: reason ? 'fail' : 'pass',
+      critical: Boolean(reason && item.critical), input: reply?.input ?? 0, output: reply?.output ?? 0, seconds: elapsed / 1000 });
     group.requests++;
     group.checked++;
     group.seconds += elapsed / 1000;
@@ -92,7 +99,7 @@ async function measure(tasks, ask, { now = () => performance.now(), progress = (
     } else group.passed++;
     progress(i + 1, tasks.length);
   }
-  return { groups: [...groups.values()], failures, loading: warm.loading / 1000,
+  return { groups: [...groups.values()], examples, failures, loading: warm.loading / 1000,
     p50: percentile(times, 0.5), p95: percentile(times, 0.95), speed: percentile(speeds, 0.5) };
 }
 
@@ -122,6 +129,24 @@ function usageRows(result, settings) {
   });
 }
 
+// Allocate the measured cost by elapsed time and the hosted estimate by tokens.
+// Round cumulative costs so even a fraction of a micro is counted only once.
+function records(result, settings) {
+  const { date, current, model: candidate, employee, team } = settings, totals = new Map();
+  return result.examples.map(({ task, id, family, outcome, critical, input, output, seconds }) => {
+    const total = totals.get(task) ?? { cost: 0, local: 0 };
+    const add = (key, amount) => {
+      const before = Math.ceil(total[key] - 1e-6);
+      total[key] += amount * 1e6;
+      return Math.ceil(total[key] - 1e-6) - before;
+    };
+    totals.set(task, total);
+    return { type: 'check', v: 1, id: hash(JSON.stringify([task, current, candidate, id])), family, date, employee, team, task, current, candidate,
+      outcome, critical, basis: 'rule', sure: true, costMicros: add('cost', hostedCost({ input, output }, settings.price)),
+      candidateCostMicros: add('local', localCost({ ...settings, seconds }).total) };
+  });
+}
+
 function toCSV(rows) {
   const text = [header, ...rows.map(row => [row.date, row.employee, row.team, row.task, row.current, row.candidate,
     row.requests, row.costUsd, row.candidateUsd, row.checked, row.passed, row.critical].map(value => quote(String(value))).join(','))].join('\n') + '\n';
@@ -133,7 +158,7 @@ async function main(args) {
   const string = { type: 'string' };
   const { values: options } = parseArgs({ args, options: { help: { type: 'boolean' }, 'allow-remote': { type: 'boolean' },
     ...Object.fromEntries(['tasks', 'model', 'runtime', 'url', 'current', 'current-price', 'kwh-price', 'watts', 'hardware-price',
-      'hardware-years', 'busy-hours', 'employee', 'team', 'context', 'max-tokens', 'csv'].map(name => [name, string])) } });
+      'hardware-years', 'busy-hours', 'employee', 'team', 'context', 'max-tokens', 'csv', 'checks'].map(name => [name, string])) } });
   if (options.help) return void process.stdout.write(help);
   const cpu = os.cpus()[0]?.model.trim() || 'unknown processor';
   console.log('Computer: ' + cpu + ', ' + Math.round(os.totalmem() / 2 ** 30) + ' GB memory');
@@ -174,26 +199,34 @@ async function main(args) {
     if (!power) throw new Error('The power could not be measured. Give --watts');
   }
   settings.watts = fixed ?? power.watts;
-  const rows = usageRows(result, settings), { text, parsed } = toCSV(rows);
+  const rows = usageRows(result, settings), { text } = toCSV(rows);
+  const file = checks.file(records(result, settings)), decisions = checks.decide(checks.parse(file));
 
   console.log('Model: ' + settings.model + ' on ' + runtimes[kind].name + ', loaded in ' + result.loading.toFixed(1) + ' s');
   console.log('Response time: median ' + Math.round(result.p50) + ' ms, 95th percentile ' + Math.round(result.p95) + ' ms'
     + (result.speed ? ', ' + result.speed.toFixed(0) + ' tokens a second' : ''));
   console.log('Power: ' + settings.watts.toFixed(1) + ' W, ' + (source ? 'measured (' + source.name + ', ' + power.readings + ' readings, other programs included)' : 'as given'));
   for (const [i, row] of rows.entries()) {
-    console.log('\n' + row.task + ': ' + verdict(parsed[i]));
-    console.log('  Passed ' + row.passed + ' of ' + row.checked + ', at least ' + (lowerBound(row.passed, row.checked) * 100).toFixed(1) + '% supported, ' + row.critical + ' critical');
+    const item = decisions.find(item => item.task === row.task);
+    console.log('\n' + row.task + ': ' + item.status);
+    console.log('  Passed ' + engine.showCount(item.passed) + ' of ' + item.checked + ', at least ' + (item.bound * 100).toFixed(1) + '% supported, ' + row.critical + ' critical');
+    if (item.repeated) console.log('  ' + engine.repeats);
+    if (item.reason === 'recent') console.log('  ' + engine.wait(item));
     console.log('  Cost per 1,000 requests: ' + settings.current + ' $' + (Number(row.costUsd) / row.requests * 1000).toFixed(4)
       + ' (estimated), local $' + (row.local.total / row.requests * 1000).toFixed(4)
       + (settings.hardwarePrice ? ' (electricity $' + (row.local.energy / row.requests * 1000).toFixed(4) + ', hardware $' + (row.local.hardware / row.requests * 1000).toFixed(4) + ')' : ' (electricity only)'));
     console.log('  Price for the gateway: $' + tokenPrice(result.groups[i], row.local.total) + ' per million input or output tokens');
   }
   if (result.failures.length) console.log('\nFailed: ' + result.failures.map(f => f.id + ' (' + f.reason + (f.critical ? ', critical' : '') + ')').join(', '));
+  if (options.checks) {
+    fs.writeFileSync(options.checks, file, { flag: 'wx', mode: 0o600 });
+    console.log('Open ' + options.checks + ' with Add checks.');
+  }
   if (options.csv) {
     fs.writeFileSync(options.csv, text, { flag: 'wx' });
-    console.log('\nWrote ' + options.csv + '. Open it in the dashboard.');
+    console.log('\nWrote ' + options.csv + '. Daily totals show spend only.');
   }
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { readTasks, correct, measure, usageRows, toCSV, price };
+module.exports = { readTasks, correct, measure, usageRows, records, toCSV, price };

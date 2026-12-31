@@ -119,8 +119,8 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       assert.equal((await team.viewer.post('import', csv(), { type: 'text/csv' })).status, 403);
       assert.deepEqual((await team.admin.post('import', csv(), { type: 'text/csv' })).body, { rows: 1, changed: 1, skipped: 0, checksKept: 0, repeated: false });
       const [item] = (await team.viewer.get('recommendations')).body.workloads;
-      assert.equal(item.status, 'Recommend');
-      const decision = { workload: item.id, action: 'move' };
+      assert.equal(item.status, 'Totals only');
+      const decision = { workload: item.id, action: 'move', reason: 'Reviewed' };
       const status = async (method, path, body) => Promise.all(['viewer', 'admin', 'owner'].map(async role => (await team[role][method](path, body)).status));
       assert.deepEqual(await status('post', 'decide', decision), [403, 200, 200]);
       assert.deepEqual(await status('get', 'usage'), [200, 200, 200]);

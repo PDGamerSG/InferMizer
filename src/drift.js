@@ -48,21 +48,18 @@ const InferDrift = (() => {
     if (recent.checked < minimum || before.checked < minimum) return { status: 'Too few checks', recent, before };
     const result = difference(recent, before);
     const status = result.high < 0 ? 'Worse' : result.low > 0 ? 'Better' : 'Steady';
-    // A worse answer in the earlier window must never lift a hold. Check
-    // whether even a perfect earlier window could have triggered one.
-    const held = failures => difference({ checked: recent.checked, passed: recent.checked - failures }, { checked: before.checked, passed: before.checked }).high < 0;
-    const sensitive = held(recent.checked - recent.passed);
-    // How many failures the newest window may have, to tell the reader what ends the hold.
-    let allowed = 0;
-    while (allowed < recent.checked && !held(allowed + 1)) allowed++;
-    return { status, recent, before, sensitive, allowed, ...result };
+    return { status, recent, before, ...result };
   }
 
   // One result per workload, using the same grouping as the engine.
   function detectAll(rows, options) {
     const groups = new Map();
+    const reader = rows.records && (typeof InferChecks !== 'undefined' ? InferChecks : require('./checks'));
+    const singles = reader && reader.workspace(rows);
     for (const row of rows) {
       const key = JSON.stringify([row.employee, row.team, row.task, row.current, row.candidate]);
+      const item = singles?.get(reader.key(row));
+      if (item) { groups.set(key, item.checkDays); continue; }
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(row);
     }

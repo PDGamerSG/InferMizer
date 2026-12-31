@@ -167,11 +167,12 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 Optional fields for supplied evidence are as follows.
 
 - `newest` gives the UTC date of the newest check in YYYY-MM-DD form. The gateway counts from the start of that day. Without it, the first receipt sets the clock.
-- `digest` is SHA-256 in hex over the sorted answer hashes. A repeated digest or pair of checked and passed counts cannot extend the lifetime of a report. Equal counts can count again with a new digest and a date. A refused report can be corrected and sent again.
+- `oldest` gives the UTC date of the oldest check in the same form. It is needed after an automatic rollback or a proven failure.
+- `digest` is SHA-256 in hex over the sorted answer hashes. The judge also marks which answers a person read, so more labels can end its hold. A repeated digest or pair of checked and passed counts cannot extend the lifetime of a report. Equal counts can count again with a new digest and a date. A refused report can be corrected and sent again.
 - `version` must match the candidate version the provider names once known.
 - `hold` gives a reason in 1 to 200 characters. The status shows this text. A held report can reject a model, block it or end a switch. It can never approve a switch. Removing the text and sending the same checks again cannot lift the hold.
 
-An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
+An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. After an automatic rollback or a proven failure, a good report also needs `oldest`, the UTC date of its oldest check, and that day must be later too. One new check can so never bring the old ones back. The reply names the day in `after`, and the judge then sends only the newer checks by itself. Bad news counts in any case. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
 
 The gateway checks permission again before sending traffic. When costs need new measurements, the switch pauses at zero traffic while copies collect prices. The status explains the pause. An override needs a reason and applies only to that switch.
 
@@ -226,12 +227,15 @@ Known limits:
 
 - **The log grows.** A request that a candidate answers adds about three lines and 570 bytes. A log of 100,000 lines was read in 0.1 seconds at the start. Nothing shortens it yet.
 - **A cut at the end is not noticed.** If the last lines are gone, the log looks like one that ended earlier.
+- **Some checks must be made again.** A paused switch that ends drops the copies it had counted. A judge result with fewer labels, sent again after an approval, ends the evidence, and only new answers restore it.
+- **Logs from before December 31, 2026.** Their old lines have no number. The first line that this version writes stores how many there are. A cut before that goes unnoticed.
 - **Two spellings of one task.** `Refund` and `refund` are one task. It has the first name that the gateway saw. Requests, reports and commands under another spelling use its checks, blocks and switch. Model names must match exactly. If a log from before December 31, 2026 holds both, the gateway does not start and says so. Keep that folder, set another `dataDir`, and send new checks and all critical failures there.
 - **A switch approved with fewer than about 40 labels.** Since December 31, 2026, a judge needs more labels. If you send the same labels again, the result is now on hold or too weak, and the switch ends. The old answers then count as seen. Label more answers before you send anything again. If the switch has ended already, collect new answers.
 - **No way back to an older version.** An older gateway writes lines without a number, and then this one refuses the log. Keep a copy of the folder before you upgrade.
 - **A power loss was not tested.** The gateway writes each line at once, but does not force it to the disk. The last lines can be lost.
 - **A block belongs to the pair of names in the config.** The same model under a second name has no block. Do not configure one model twice.
 - **A provider that switches between two version names** starts the checks again each time. Such a model never collects enough evidence. An override works only until the name changes again.
+- **A repeated question counts once here, with its first answer.** The workspace uses the average of all answers. The check for one person sees every answer, and after a complete switch every compared answer counts.
 - **The clock.** A step back of up to 10 minutes changes nothing. A larger one pauses candidate traffic until the time of the last check is reached, or new checks arrive.
 
 ## Limits
