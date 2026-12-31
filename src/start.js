@@ -131,7 +131,9 @@ const InferStart = (() => {
   }
 
   // A fixed but arbitrary order in each table. The answers read so far are then a fair sample of it.
-  const order = pairs => [...pairs].sort((a, b) => (a.batch ?? 1) - (b.batch ?? 1) || (judge.answerHash(a) < judge.answerHash(b) ? -1 : judge.answerHash(a) > judge.answerHash(b) ? 1 : a.id < b.id ? -1 : 1));
+  const order = pairs => pairs.map(pair => ({ pair, hash: judge.answerHash(pair) }))
+    .sort((a, b) => (a.pair.batch ?? 1) - (b.pair.batch ?? 1) || (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : a.pair.id < b.pair.id ? -1 : 1))
+    .map(one => one.pair);
   const swapped = pair => parseInt(judge.answerHash(pair).slice(-1), 16) % 2 === 1;
   // An equal answer passes and a failed call fails without a reader.
   const settled = pair => compare.decide(pair).outcome !== 'unscored';
@@ -175,7 +177,7 @@ const InferStart = (() => {
   /** The answers of the smaller model that a person rejected, serious mistakes first. */
   function rejected(pairs, labels) {
     const known = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label]));
-    return order(pairs).filter(pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current'))
+    return order(pairs.filter(pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current')))
       .map(pair => ({ serious: known.get(pair.id).critical === true, request: request(pair), current: words(pair.current), candidate: words(pair.candidate) }))
       .sort((a, b) => b.serious - a.serious);
   }
