@@ -99,15 +99,15 @@ const InferPairs = (() => {
   const outcomes = { pass: ['Pass', 'ready'], fail: ['Fail', 'not-ready'], unscored: ['No decision', 'not-tested'] };
   const short = { 'call failed': 'The call failed', 'tool choice': 'Different tool', 'JSON structure': 'Different JSON structure', person: 'Decided by a person', review: 'Review scores',
     'exact match': 'Same answer', 'tool arguments': 'Different tool arguments', 'not graded': 'The judge gave no grade', 'no signal': 'Different answer, not reviewed', 'too deep': 'Too deeply nested' };
-  const brief = ({ pair, result }) => pair.current.error && result.basis === 'no signal' ? 'The current model failed' : result.critical ? 'Critical failure' : short[result.basis];
+  const brief = ({ pair, result }) => pair.current.error && result.basis === 'no signal' ? 'The current model failed' : result.critical ? 'Serious mistake' : short[result.basis];
 
   /** Why a pair passed, failed or has no decision, in words. */
   function reason({ pair, result }) {
     if (pair.candidate.cut) return 'The candidate answer was cut short. This counts as a failure.';
     if (pair.current.cut) return 'The reference was cut short. This pair cannot support a pass.';
     const own = {
-      person: () => 'A person ' + (result.outcome === 'pass' ? 'accepted' : 'rejected') + " the smaller model's answer." + (result.critical ? ' It is also marked as a critical failure.' : ''),
-      'not graded': () => 'The judge could not grade this pair, so it counts as a failed check.' + (result.critical ? ' It is also marked as a critical failure.' : ''),
+      person: () => 'A person ' + (result.outcome === 'pass' ? 'accepted' : 'rejected') + " the smaller model's answer." + (result.critical ? ' It is also marked as a serious mistake.' : ''),
+      'not graded': () => 'The judge could not grade this pair, so it counts as a failed check.' + (result.critical ? ' It is also marked as a serious mistake.' : ''),
       'too deep': () => 'This JSON is nested too deeply to compare.',
       'no signal': () => pair.current.error ? "The current model's call failed, so there is nothing to compare against."
         : compare().toolDifference(pair.current, pair.candidate) === 'different wording' ? 'Both models called the same tools with the same values, but they worded a text differently. That does not make either one wrong.' : ''

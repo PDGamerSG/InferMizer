@@ -116,13 +116,13 @@
           </li>
           <li>
             <h3 class="step-title">Prove quality</h3>
-            <p>A task is ready only when it meets all these conditions. One critical failure blocks it, however high the pass rate.</p>
+            <p>A task is ready only when it meets all these conditions. One serious mistake blocks it, however high the pass rate.</p>
             <ul class="conditions">
               <li>At least 40 checked answers</li>
-              <li>No critical failures</li>
+              <li>No serious mistakes</li>
               <li>95% lower bound of 90% or more</li>
-              <li>Lower cost even with estimated retries</li>
-              <li>No hold for recent quality or an ending candidate</li>
+              <li>Lower cost, even if the current model answers each failed request again</li>
+              <li>No fall in the newest answers, and no smaller model that its provider will soon stop</li>
             </ul>
           </li>
           <li>

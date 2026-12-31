@@ -40,7 +40,7 @@
     }
     $('rubric').replaceChildren(title, ...rule.criteria.map(item => make('p', {}, make('strong', {}, item.name),
       item.required ? ' (required) — ' : ' (optional) — ', item.description)),
-      ...rule.critical.map(failure => make('p', {}, make('strong', {}, 'Critical failure. '), failure)),
+      ...rule.critical.map(failure => make('p', {}, make('strong', {}, 'Serious mistake: '), failure)),
       make('p', { class: 'note small' }, 'Allowed score gap: ' + rule.tolerance + '.'));
   }
 
@@ -59,7 +59,7 @@
     $('advice').hidden = Boolean(visible.length);
     $('checks').replaceChildren(...visible.map(({ id, tasks, status, checks, usable }) => make('section', {},
       make('h3', {}, (id || tasks.join(', ')) + ' — ' + advice[status][0]),
-      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + ' except for critical failures.')),
+      make('p', { class: 'note' }, advice[status][1] + (usable ? '' : ' The CSV skips ' + tasks.join(', ') + ' except for serious mistakes.')),
       make('dl', { class: 'panel soft checks' }, ...checks.map(({ name, state, text: detail }) => make('div', {}, make('dt', {}, name),
         make('dd', {}, make('span', { class: 'badge ' + states[state][0] }, states[state][1])), make('dd', {}, detail)))))));
 
@@ -122,7 +122,7 @@
         make('td', {}, item.status + (item.reason === 'person' ? ' for one person' : item.reason === 'recent' ? '. ' + InferEngine.wait(item) : '')));
     }));
     $('saveNote').textContent = (report.usable || labels.some(label => label.critical)) && report.reports.some(r => !r.usable)
-      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for critical failures. Check each rubric above.' : '';
+      ? 'The CSV skips ' + report.reports.filter(r => !r.usable).flatMap(r => r.tasks).join(', ') + ' except for serious mistakes. Check each rubric above.' : '';
     const legacy = labels.filter(label => !label.hash).length;
     $('legacy').hidden = !legacy;
     $('legacy').textContent = legacy ? legacy + ' old labels have no answer hash. These results are a preview. Confirm only if you opened the original answers you read. Otherwise open the grades alone and label them again.' : '';

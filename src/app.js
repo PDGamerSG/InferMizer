@@ -6,7 +6,7 @@
   // The details panel sits beside the table only when both fit.
   const wide = matchMedia('(min-width: 75rem)');
 
-  const dropped = 'The checks you added before are gone, with any critical failure in them. Add them again.';
+  const dropped = 'The checks you added before are gone, with any serious mistake in them. Add them again.';
   let joined = false, rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
   let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
   let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;

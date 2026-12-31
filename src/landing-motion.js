@@ -38,7 +38,7 @@
   const scene = InferScene.start($('scene')), steps = [...$('storySteps').children];
   const words = [
     [InferScene.total + ' requests, one task', 'Each dot is a request that your current model answered.'],
-    [InferScene.checked + ' answers checked', InferScene.passed + ' passed and ' + (InferScene.checked - InferScene.passed) + ' failed. None was critical.'],
+    [InferScene.checked + ' answers checked', InferScene.passed + ' passed and ' + (InferScene.checked - InferScene.passed) + ' failed. None was a serious mistake.'],
     ['At least ' + percent(InferScene.bound, 1) + ' is supported', 'The evidence passes the ' + percent(InferEngine.policy.threshold) + ' target after ' + InferScene.readyFrom + ' checks.'],
     ['', 'Blue requests go to the smaller model.']
   ];

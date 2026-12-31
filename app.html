@@ -47,9 +47,9 @@
       <details class="vendors" id="vendors">
         <summary>No file yet?</summary>
         <p>To decide about one task from a few numbers and answers that you read, use <a href="start.html">First decision</a>. To see all your spend, fetch your usage from Anthropic, OpenAI or LiteLLM.</p>
-        <p>You need Node.js 22 or newer and a copy of <a href="https://github.com/PDGamerSG/InferMizer">InferMizer from GitHub</a>. Set the vendor's key as an environment variable, name your tasks in a map file, then run this in the folder. Replace <code>anthropic</code> with <code>openai</code> or <code>litellm</code>.</p>
+        <p>You need Node.js 22 or newer and a copy of <a href="https://github.com/PDGamerSG/InferMizer">InferMizer from GitHub</a>. Set the provider's key as an environment variable, name your tasks in a map file, then run this in the folder. Replace <code>anthropic</code> with <code>openai</code> or <code>litellm</code>.</p>
         <pre tabindex="0" role="region" aria-label="Command that fetches usage"><code>node connectors/run.js --source anthropic --from 2026-12-01 --to 2026-12-20 --map local-data/map.json --out local-data/usage.csv</code></pre>
-        <p class="note">The <a href="https://github.com/PDGamerSG/InferMizer/blob/main/connectors/README.md">connector guide</a> explains the keys and the map file. A vendor does not know which answers were good, so add checks afterwards.</p>
+        <p class="note">The <a href="https://github.com/PDGamerSG/InferMizer/blob/main/connectors/README.md">connector guide</a> explains the keys and the map file. A provider does not know which answers were good, so add checks afterwards.</p>
       </details>
     </section>
 
@@ -181,7 +181,7 @@
       </section>
     </main>
     <footer>
-      <p>Recommendations use a 95% confidence range for the pass rate that stays valid however often you look. A critical failure blocks a recommendation at any target.</p>
+      <p>Recommendations use a 95% confidence range for the pass rate that stays valid however often you look. A serious mistake blocks a recommendation at any target.</p>
     </footer>
   </div>
   </div>

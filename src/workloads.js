@@ -93,9 +93,9 @@ const InferWorkloads = (() => {
     return [item.tied && 'Every version on the latest day must qualify. Showing one of ' + item.tied + '.',
       item.repeated && engine.repeats,
       item.pending && plural(item.pending, 'ungraded answer') + ' counted as not passed.',
-      item.totalsCritical && 'Critical failures in the daily totals still block this switch.',
+      item.totalsCritical && 'Serious mistakes in the daily totals still block this switch.',
       item.version && 'Candidate version ' + item.version + '.',
-      item.excluded && plural(item.excluded, 'older check') + ' excluded. Critical failures still count.',
+      item.excluded && plural(item.excluded, 'older check') + ' excluded. Serious mistakes still count.',
       item.unknown && plural(item.unknown, 'check') + ' without a version counted as failed.',
       item.unmatched && plural(item.unmatched, 'critical failure') + ' without matching usage for this task and model pair.',
       item.overlap && 'Overlapping daily totals disagree. Open one complete file before switching.'].filter(Boolean).join(' ');
@@ -130,7 +130,7 @@ const InferWorkloads = (() => {
       promising && { entry: promising, title: 'Finish checking ' + promising.item.task,
         reason: 'About ' + plural(promising.proof.needed, 'more check') + ' for ' + promising.item.employee + ' at the same pass rate could clear the target.' },
       critical && { entry: critical, title: 'Review the failure in ' + critical.item.task,
-        reason: critical.item.critical ? plural(critical.item.critical, 'critical failure') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' : engine.otherFailure(critical.item) },
+        reason: critical.item.critical ? plural(critical.item.critical, 'serious mistake') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' : engine.otherFailure(critical.item) },
       untested && { entry: untested, title: 'Start checking ' + untested.item.task,
         reason: 'No answers checked yet for ' + usd(untested.item.cost) + ' of spend.' }
     ].filter(Boolean).slice(0, 4);

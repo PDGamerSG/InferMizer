@@ -68,7 +68,7 @@ test('every result has a reason, also with missing fields', () => {
     [{}, {}, {}, /Both answers are empty/],
     [{ text:'a' }, { error:true }, {}, /returned an error/],
     [{ error:'Timed out' }, { text:'a' }, {}, /current model's call failed/],
-    [{ text:'a' }, { text:'b' }, { review:{ decision:'fail', critical:true } }, /A person rejected.*critical/],
+    [{ text:'a' }, { text:'b' }, { review:{ decision:'fail', critical:true } }, /A person rejected.*serious mistake/],
     [{ text:'a' }, { text:'b' }, { judge:{ error:'x' } }, /could not grade/],
     [{ text:null, tools:tool('{"body":"We sent it."}') }, { tools:tool({ body:'It is on its way.' }) }, {}, /worded a text differently/],
     [{ text:[{ type:'text', text:'a' }] }, { text:'a', tools:'none' }, {}, /same words/],

@@ -46,7 +46,7 @@ test('the reason follows the tolerance, critical marks and missing input', () =>
   assert.match(say(reviewed).reason, /gap of 1, so this is close enough/);
   assert.match(say(reviewed, { tolerance:0 }).reason, /no gap, so this is too far behind/);
   assert.match(say(pair('a', 'b', { review:{ critical:true } })).counts, /blocks the whole workload/);
-  assert.match(say(pair('{"a":1}', 'x', { review:{ critical:true } })).reason, /also marked as a critical failure/);
+  assert.match(say(pair('{"a":1}', 'x', { review:{ critical:true } })).reason, /also marked as a serious mistake/);
   assert.match(say(pair('a', 'b', { review:{ current:9 } })).reason, /only one of them has a score/);
   assert.match(say(pair(' ', '')).reason, /Both answers are empty/);
   assert.match(say(pair('a', '')).reason, /smaller model's answer is empty/);

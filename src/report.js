@@ -59,7 +59,7 @@ const InferReport = (() => {
       '- Checks passed: ' + (item.checked ? engine.showCount(item.passed) + ' of ' + item.checked + ' (' + percent(proof.rate) + ')' : 'none yet'),
       '- Lowest pass rate supported at 95% confidence: ' + (item.checked ? percent(proof.bound) : 'unknown'),
       ...(item.compared > 1 ? ['- Candidates compared for this task: ' + item.compared + '. ' + (item.place > 1 ? 'This one was added after others had been checked, so it needs much stronger evidence than a first choice.' : 'Each one needs stronger evidence, because several candidates have several chances to look good by luck.')] : []),
-      '- Critical failures: ' + item.critical,
+      '- Serious mistakes: ' + item.critical,
       ...((inPage ? InferWorkloads : require('./workloads')).coverage(item) ? ['- ' + safe((inPage ? InferWorkloads : require('./workloads')).coverage(item))] : []),
       '- Change over time: ' + (change.status === 'Too few checks' ? 'too few checks to tell'
         : change.status.toLowerCase() + ' (latest ' + share(change.recent) + ', before ' + share(change.before) + ')')];
@@ -74,7 +74,7 @@ const InferReport = (() => {
         'Move to the next step only while error rate, response time and answer quality stay healthy.');
     }
     lines.push('', '## Method', '',
-      'A switch needs a lower cost, no critical failure, at least ' + count(limits.minimum, 'check') + ' and a supported pass rate of at least '
+      'A switch needs a lower cost, no serious mistake, at least ' + count(limits.minimum, 'check') + ' and a supported pass rate of at least '
       + percent(limits.threshold, 0) + ' at 95% confidence, which stays valid however often you look. Checks that do not represent real use can still mislead. Every group of newest whole days with at least 100 checks must meet the goal. The estimated saving excludes checks and retries. The cost must still be lower if the current model repeats the failed share.');
     return lines.join('\n') + '\n';
   }

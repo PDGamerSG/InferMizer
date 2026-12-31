@@ -358,7 +358,7 @@ const InferStart = (() => {
   const wanted = `Can a smaller AI model do one of our tasks? Please send me:
 
 1. The task, the model we use for it, and a smaller model to test.
-2. How many requests this task had last month, and what they cost. The usage page of our vendor shows both for each model. If several tasks share a model, estimate the part of this task.
+2. How many requests this task had last month, and what they cost. The usage page of our provider shows both for each model. If several tasks share a model, estimate the part of this task.
 3. What the same requests would cost with the smaller model. Multiply the tokens on the invoice by its price list.
 4. A table with at least 60 real requests, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
 
@@ -400,14 +400,14 @@ Remove names, bank details and other private data first, and ask before you give
 
   /** For a switch in the provider's settings or in the own code. This page cannot see such a switch. */
   const checklist = ({ current, candidate, task }) => [
-    'Write down who may order the way back, and who does it when that person is away.',
-    'Find the place where the model name is set for “' + task + '”. Note the old value, ' + current + ', and how long a change takes to work.',
-    'Make sure that both models get the same instruction and the same settings, such as the length limit.',
-    'Try the way back once before real requests move: set the new name, set the old name again, and check that the old model answers.',
-    'Move a small share first, for example one of ten requests, one team, or one day a week. If your system cannot split requests, start with the people who will tell you about a bad answer.',
-    'Write the date and the share beside the name ' + candidate + '. Enter the date below, so that the weekly check can count from it.',
-    'Tell the people who use the answers where to report a bad one.',
-    'Save 25 requests a week at random, with the answers of both models. Ask ' + current + ' the same requests once more. That costs a little.',
+    'Before you start, write down three names: who may order the way back, who does it, and where people report a bad answer.',
+    'Find the place where the model name for “' + task + '” is set. Your provider may use longer names than ' + current + ' and ' + candidate + '. Note the old name, and how long a change takes to work.',
+    'Make sure that both models get the same instruction and the same settings, such as the length limit. If a call to ' + candidate + ' fails, the request must go to ' + current + '.',
+    'Try the way back with an invented request: set the new name, then the old name again, and check that the old model answers.',
+    'Move a small share first, about one of ten requests. A developer can send every tenth request to ' + candidate + ' with one line of code. If that is not possible, move one team or one day a week.',
+    'Write the date and the share where the next person will look for them. Enter the date below, so that the weekly check can count from it.',
+    'Each week, take 25 requests of this task at random, from all of them and not only from the share that moved. Ask the model that did not answer each one, so that you have both answers. Use the empty table of step 3. Its columns are request, current_answer, smaller_answer and date.',
+    'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
     'Go to half and then to all requests only after a full week without “Look closer” or “Go back”.'];
 
   return { checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };

@@ -48,7 +48,7 @@ const InferCompareUI = (() => {
       : "The current answer is JSON, but the smaller model's answer is not valid JSON.",
       'Read the differences below. Describe the exact format in the prompt, then test again.'],
     review: ({ review }, { outcome, critical }, tolerance) => {
-      if (critical) return ["A reviewer marked the smaller model's answer as a critical failure. No score can outweigh that.",
+      if (critical) return ["A reviewer marked the smaller model's answer as a serious mistake. No score can outweigh that.",
         'Fix the cause before you test this workload again.'];
       const scores = `The current model scored ${review.current} and the smaller model scored ${review.candidate}. `;
       if (Array.isArray(review.missing) && review.missing.length) return [scores + 'The smaller model missed a required criterion that the current model met: ' + review.missing.join(', ') + '.',
@@ -81,8 +81,8 @@ const InferCompareUI = (() => {
     const { outcome, basis, critical } = result;
     const [reason, next] = explanations[basis](pair, result, tolerance);
     return { title: titles[outcome], next,
-      reason: reason + (critical && basis !== 'review' ? ' It is also marked as a critical failure.' : ''),
-      counts: critical ? 'One failed check. A critical failure blocks the whole workload at any pass rate.'
+      reason: reason + (critical && basis !== 'review' ? ' It is also marked as a serious mistake.' : ''),
+      counts: critical ? 'One failed check. A serious mistake blocks the whole workload at any pass rate.'
         : outcome === 'pass' ? 'One passed check.' : outcome === 'fail' ? 'One failed check.'
         : 'Not counted. It neither raises nor lowers the pass rate.' };
   }
