@@ -27,14 +27,27 @@ const InferChecks = (() => {
   function parse(text) {
     if (text.length > limit || new TextEncoder().encode(text).length > limit) throw Error('Checks exceed 32 MiB');
     const records = [];
+    let checks = 0, expected = 0, candidates = 0, closed = false;
     for (const [i, line] of text.split('\n').entries()) {
       if (!line.trim()) continue;
       try {
         const record = JSON.parse(line);
+        if (record?.type === 'end') {
+          if (record.v !== 1 || !fields(record, ['type','v','checks','candidates']) ||
+              ![record.checks, record.candidates].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error();
+          expected += record.checks;
+          candidates += record.candidates;
+          closed = true;
+          continue;
+        }
         if (!valid(record)) throw Error();
+        if (record.type === 'check') checks++;
         records.push(record);
       } catch { throw Error('Invalid check record on line ' + (i + 1)); }
     }
+    if (!closed) throw Error('The file is incomplete: missing closing line. Export the checks again.');
+    if (checks !== expected) throw Error('The file is incomplete: ' + checks + ' of ' + expected + ' checks.');
+    if (records.length - checks !== candidates) throw Error('The file is incomplete: ' + (records.length - checks) + ' of ' + candidates + ' candidates lines.');
     if (!records.length) throw Error('No checks in file');
     return records;
   }
@@ -134,6 +147,8 @@ const InferChecks = (() => {
         }
       }
     }
+    const checks = lines.filter(r => r.type === 'check').length;
+    lines.push({ type: 'end', v: 1, checks, candidates: lines.length - checks });
     return lines.map(r => JSON.stringify(r)).join('\n') + '\n';
   }
 

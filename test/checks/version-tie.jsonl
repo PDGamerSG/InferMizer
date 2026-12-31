@@ -160,3 +160,4 @@
 {"type":"check","v":1,"id":"33a3a7ef7131e5bb","family":"05237ceb625e12cb","date":"2026-12-02","employee":"P","team":"T","task":"Triage","current":"large","candidate":"small","outcome":"fail","basis":"rule","sure":true,"critical":false,"costMicros":1000,"candidateCostMicros":100,"version":"v2"}
 {"type":"check","v":1,"id":"5de48c20586babd5","family":"55d2e94f115fc7ee","date":"2026-12-02","employee":"P","team":"T","task":"Triage","current":"large","candidate":"small","outcome":"fail","basis":"rule","sure":true,"critical":false,"costMicros":1000,"candidateCostMicros":100,"version":"v2"}
 {"type":"check","v":1,"id":"a24a66c44dc2be0f","family":"6d992a6ec5d9e811","date":"2026-12-02","employee":"P","team":"T","task":"Triage","current":"large","candidate":"small","outcome":"fail","basis":"rule","sure":true,"critical":false,"costMicros":1000,"candidateCostMicros":100,"version":"v1"}
+{"type":"end","v":1,"checks":161,"candidates":1}

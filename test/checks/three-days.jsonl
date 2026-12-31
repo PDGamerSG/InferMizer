@@ -134,3 +134,4 @@
 {"type":"check","v":1,"id":"8bbe652ef7199634","family":"9fbce47f4a0d8ad4","date":"2026-12-03","employee":"P","team":"T","task":"Triage","current":"large","candidate":"small","outcome":"pass","basis":"rule","sure":true,"critical":false,"costMicros":1000,"candidateCostMicros":100}
 {"type":"check","v":1,"id":"e6ec880cda348120","family":"ab9c21e1274e9670","date":"2026-12-03","employee":"P","team":"T","task":"Triage","current":"large","candidate":"small","outcome":"pass","basis":"rule","sure":true,"critical":false,"costMicros":1000,"candidateCostMicros":100}
 {"type":"check","v":1,"id":"a199d824874bfa41","family":"19ec2bc9cd1c0196","date":"2026-12-03","employee":"P","team":"T","task":"Triage","current":"large","candidate":"small","outcome":"pass","basis":"rule","sure":true,"critical":false,"costMicros":1000,"candidateCostMicros":100}
+{"type":"end","v":1,"checks":135,"candidates":1}

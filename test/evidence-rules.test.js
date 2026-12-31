@@ -343,7 +343,7 @@ test('one ID keeps the worse outcome at equal rank, and a person outranks a rule
   const pending = { ...p, outcome: 'ungraded', basis: undefined, sure: false }, bad = { ...p, outcome: 'fail' };
   for (const [a, b, passed, left] of [[p, pending, 0, 1], [pending, bad, 0, 0], [bad, { ...p, basis: 'person' }, 1, 0]]) {
     for (const order of [[a, b], [b, a, b]]) {
-      const [item] = reader.decide(reader.parse(lines(order)));
+      const [item] = reader.decide(reader.parse(lines([...order, { type: 'end', v: 1, checks: order.length, candidates: 0 }])));
       assert.deepEqual([item.checked, item.passed, item.pending], [1, passed, left]);
     }
   }

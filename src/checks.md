@@ -27,6 +27,12 @@ A second kind of line keeps the order of candidates, also when the file holds on
 | `task`, `current` | The place that the candidates compete for |
 | `tested` | List of `{candidate, version, since}`: each candidate and version that was tested, with the day of its first check |
 
+End each file with a line like `{"type":"end","v":1,"checks":60,"candidates":1}`.
+Count check lines and candidates lines before merging duplicate IDs. When files
+are joined, add their closing counts, wherever those lines appear. Refuse a
+missing closing line or a mismatch. Export older checks again from the original
+answers so that a partial file cannot pass for a complete one.
+
 A record never holds text of a request, an answer or a reason. A hash of a short or guessable request can still be guessed. Keep the file as private as the usage file.
 
 ## Joining files
