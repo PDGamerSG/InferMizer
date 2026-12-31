@@ -9,6 +9,9 @@ const keep = 30; // Days of cost history. Quality counts from the first pair, se
 const remembered = 2000; // Requests per card that are recognized when they come again.
 const fields = ['pairs', 'passed', 'failed', 'unscored', 'cost', 'candidateCost', 'priced', 'answered'];
 
+// Two unfinished answers tell us nothing about which model would have succeeded.
+const outcomeOf = pair => pair.current.cut && pair.candidate.cut && !pair.review?.critical ? 'unscored' : decide(pair).outcome;
+
 // The same question asked again is not new evidence.
 const fingerprint = (messages, copies) => createHash('sha256').update(requestKey(messages, copies)).digest('base64url').slice(0, 12);
 
@@ -20,7 +23,10 @@ function decision(row, limits, prices = row) {
   // A few known prices say nothing about the others, which can be the dear ones.
   if (!missed && prices.priced !== undefined && ['Recommend', 'No savings'].includes(strict) &&
       prices.priced < Math.max(limits.minimum, 0.8 * (prices.answered ?? (prices.pairs - prices.failed)))) return { missed, status: 'Cost unknown' };
-  return { missed, status: missed ? 'Below quality target' : strict === 'Below quality target' ? 'Needs review' : strict };
+  // Without grades nobody knows what repeated answers would cost, so ungraded pairs are no missing saving.
+  const best = strict === 'No savings' && verdict({ cost, candidateCost, checked: pairs, passed: pairs - failed, critical }, limits);
+  const open = strict === 'Below quality target' || (best && best !== 'No savings');
+  return { missed, status: missed ? 'Below quality target' : open ? 'Needs review' : strict };
 }
 
 // Each discarded batch is another chance to approve the same candidate. Count it like an earlier day.
@@ -44,7 +50,7 @@ function penaltyFor(tested, candidate, threshold) {
  * broken JSON and exact matches. They cannot grade other text, so such a pair is "unscored".
  * `targets` names the models behind a pair of names. Results of other models are discarded.
  */
-function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate, changed = () => {}) {
+function scorecards(saved = [], limits, targets = (current, candidate) => current + '\n' + candidate, changed = () => {}, write) {
   const cards = new Map(saved.map(card => card.all ? card : { ...card, people: {}, all: Object.fromEntries(['pairs', 'passed', 'failed'].map(field =>
     [field, Object.values(card.days ?? {}).reduce((sum, day) => sum + day[field], 0)])) }).map(card => [JSON.stringify([card.task, card.current, card.candidate]), card]));
 
@@ -58,7 +64,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     }
   }
 
-  let models, epochOf = () => undefined;
+  let models, penaltyOf, epochOf = () => undefined, before = () => {}, clock = Date.now;
   function reprice(card) {
     const quote = prices(models, card.current, card.candidate);
     if (!models || card.prices === quote) return;
@@ -74,23 +80,28 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
 
   function add(pair) {
     const { task, currentModel: current, candidateModel: candidate, date } = pair;
+    before({ task, current, candidate });
     const key = JSON.stringify([task, current, candidate]);
     if (!cards.has(key)) cards.set(key, { task, current, candidate, epoch: epochOf({ task, current, candidate }), targets: targets(current, candidate), prices: prices(models, current, candidate), since: date, repeated: 0, seen: [], days: {}, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
     const card = cards.get(key), { days, seen } = card;
     reprice(card);
-    const { outcome } = decide(pair);
+    const outcome = outcomeOf(pair);
+    const print = pair.messages && fingerprint(pair.messages, limits.copies);
+    const repeat = print && seen.includes(print);
+    if (write) card.event = write({ task, current, candidate }, { checked: card.all.pairs + (repeat ? 0 : 1),
+      passed: card.all.passed + (!repeat && outcome === 'pass' ? 1 : 0) });
     // Only a code of the person is kept, to notice when the candidate fails for somebody. This check
     // can only stop a switch, so it sees near copies too.
     const id = createHash('sha256').update(task + '\n' + pair.employee).digest('base64url').slice(0, 12), person = card.people[id] ??= [0, 0];
     person[0]++;
     if (outcome === 'fail') person[1]++;
-    if (pair.messages) {
-      const print = fingerprint(pair.messages, limits.copies);
-      if (seen.includes(print)) { card.repeated++; return false; }
+    if (print) {
+      if (repeat) { card.repeated++; return false; }
       seen.push(print);
       if (seen.length > remembered) seen.shift();
     }
     const day = days[date] ??= Object.fromEntries(fields.map(field => [field, 0]));
+    card.newest = clock();
     day.pairs++;
     day[outcome === 'pass' ? 'passed' : outcome === 'fail' ? 'failed' : 'unscored']++;
     card.all.pairs++;
@@ -111,7 +122,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
   // `since` existed fall back to their oldest day.
   const candidates = (task, current) => [...cards.values()].filter(card => card.task === task && card.current === current)
     .map(card => ({ candidate: card.candidate, starts: card.starts, since: card.since ?? Object.keys(card.days).sort()[0] ?? '' }));
-  const own = card => penaltyFor(candidates(card.task, card.current), card.candidate, limits.threshold);
+  const own = card => penaltyOf?.(card) ?? penaltyFor(candidates(card.task, card.current), card.candidate, limits.threshold);
   // The checks already prove that this candidate misses the target.
   const hopeless = (task, current, candidate) => { const card = cards.get(JSON.stringify([task, current, candidate])); return Boolean(card && summary(card, own(card)).missed); };
 
@@ -140,7 +151,7 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
     card.since ??= Object.keys(card.days).sort()[0] ?? '';
     if (card.all.pairs) card.starts = (card.starts ?? 0) + 1;
     changed();
-    Object.assign(card, { targets: targets(current, candidate), epoch, days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
+    Object.assign(card, { targets: targets(current, candidate), epoch, newest: undefined, event: undefined, days: {}, seen: [], repeated: 0, all: { pairs: 0, passed: 0, failed: 0 }, people: {} });
   }
   function forget(model) {
     for (const card of cards.values()) if (card.current === model || card.candidate === model) reset(card);
@@ -148,15 +159,16 @@ function scorecards(saved = [], limits, targets = (current, candidate) => curren
 
   return {
     add, forget, reset, hopeless, configure,
-    candidates, epochs(read) { epochOf = read; },
+    raw: ({ task, current, candidate }) => cards.get(JSON.stringify([task, current, candidate])),
+    candidates, observe(read, expire, now, penalty) { penaltyOf = penalty; epochOf = read; before = expire; clock = now; },
     /** `penalty` comes from a caller that knows of more candidates than the cards show. */
-    get(task, current, candidate, penalty = 1) {
+    get(task, current, candidate, penalty) {
       const card = cards.get(JSON.stringify([task, current, candidate]));
-      return card?.all.pairs ? summary(card, Math.max(penalty, own(card))) : undefined;
+      return card?.all.pairs ? summary(card, penalty ?? own(card)) : undefined;
     },
     list: () => [...cards.values()].filter(card => card.all.pairs).map(card => summary(card, own(card))),
     save: () => [...cards.values()]
   };
 }
 
-module.exports = { scorecards, decision, penaltyFor };
+module.exports = { scorecards, decision, penaltyFor, outcomeOf };

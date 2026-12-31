@@ -22,12 +22,14 @@ const usd = micros => (micros < 0 ? '-$' : '$') + (Math.abs(micros) / 1e6).toFix
 const share = value => Math.round(value * 100) + '%';
 
 const views = {
-  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs }) => [
+  status: ({ requests, failed, fallbacks, writeErrors, openAlerts, shadow, budget, routes, costs, logWritable, decisions = [] }) => [
     `${requests} requests, ${failed} failed, ${fallbacks} answered by the current model after a failure`,
     `Copies: ${shadow.completed} compared, ${usd(budget.spentMicros)} of ${usd(budget.capMicros)} spent today`,
     `${openAlerts} open alerts`,
     ...(shadow.setupErrors ? [`Check the setup: ${shadow.setupErrors} copies refused, last ${shadow.problem}`] : []),
     ...(writeErrors ? [`Check the disk: ${writeErrors} failed writes`] : []),
+    ...(logWritable === false ? ['Cannot write rollouts.jsonl. Candidate traffic is paused.'] : []),
+    ...decisions.filter(item => item.hold).map(item => item.task + ' (' + item.candidate + ') on hold — ' + item.hold),
     ...routes.map(route => `${route.task}: ${share(route.share)} on ${route.candidate} instead of ${route.current}, ${route.state}. ${route.note ?? ''}`.trim()),
     ...costs.filter(row => row.savingMicros !== undefined).map(row => `${row.task}: ${row.requests} answers from ${row.served} cost ${usd(row.costMicros)}, ` +
       (row.savingMicros === null ? 'saving not known yet' : row.savingMicros < 0 ? usd(-row.savingMicros) + ' more than ' + row.asked : usd(row.savingMicros) + ' less than ' + row.asked))],
