@@ -11,3 +11,4 @@ local-data/
 *.jsonl
 .vercel
 !local/tasks/*.jsonl
+!test/checks/*.jsonl
