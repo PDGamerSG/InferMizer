@@ -61,4 +61,4 @@ if (require.main === module) {
   console.log('Approved: right 89.9%, 20 new questions a day, 30 days. One person' + pct(person) + ', someone in a team of ten' + pct(anyone));
 }
 
-module.exports = { repeats, team };
+module.exports = { repeats, team, random };

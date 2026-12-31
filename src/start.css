@@ -34,3 +34,5 @@ progress { width: 8rem; }
 .prototype { padding: .7rem 1rem; border: 1px solid var(--line); border-radius: .6rem; }
 #next details { display: grid; gap: .5rem; }
 #next details h3 { margin-top: 1rem; }
+.ask { max-width: 70ch; padding: 1rem 1.25rem; border-radius: var(--radius-small); background: var(--well); }
+.intro details { display: grid; gap: .75rem; }

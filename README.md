@@ -51,6 +51,7 @@ Four words that the guides use:
 | A small local model got 44 of 48 tickets right at 93% lower cost, and was rejected for two critical mistakes | **Measured** answers, time and power. The tickets are invented, and the cost of the hosted model is estimated | [Local test](local/README.md#a-real-result) |
 | Two small local models tried three office tasks with 150 requests each, and none was approved. One was right in 95% of the meeting requests and still needs more checks | **Measured** answers, time and power, with a plan published before the run. The requests are invented | [Local study](docs/local-study.md#result) |
 | Replaying 48 recorded requests took 19 seconds and sent nothing twice after a restart | **Measured** on the same local model, with invented requests | [Replay](replay/README.md#a-real-run) |
+| On the page First decision, a small local model was rejected for return requests: 105 of 150 right and one serious mistake. 14 answers had to be read before the page said no | **Measured** answers. The requests are invented, and known right answers stand in for today's model | [First case](docs/first-case.md) |
 | The gateway works with a hosted provider | **Measured** with one provider, Sarvam, on invented tasks | [Gateway guide](gateway/README.md#test-an-indian-language-model) |
 | The approval rule lets a model that is right 88% of the time through in 0.9% of cases | **Calculated**, and checked by simulation | [Benchmark](docs/benchmark.md) |
 | Comparing several candidates stays under 5% wrong approvals | **Calculated** for independent errors, **simulated** for shared ones, for candidates added later and for near copies of a question | [Benchmark](docs/benchmark.md#choosing-among-several-candidates) |
@@ -67,6 +68,7 @@ Four words that the guides use:
 - A daily total cannot show the order inside a day. A fall inside one day shows at the end of that day.
 - The 5% limit for wrong approvals holds for one task of one person. In a simulated team of ten people with one task and a model just under the goal, someone got a wrong approval in about 20% of runs (`node evaluation/repeats.js`). More tasks add to this.
 - A judge that agrees with 30 of your labels can still be wrong on rare cases.
+- A small team cannot prove "9 of 10 good" with a few checks. Without any bad answer it takes 40, and no method can do it with fewer than 29. With one bad answer in 20 it takes more than 100. See [how few checks can be enough](docs/benchmark.md#how-few-checks-can-be-enough).
 - A good model waits sometimes. With 20 checks a day, one that is right 95% of the time was on hold in about 1% of looks. A second candidate or a new version needs more checks than the first.
 
 **Files**

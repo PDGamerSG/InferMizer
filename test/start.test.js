@@ -143,3 +143,30 @@ test('a typed month covers thirty days and keeps its totals', () => {
   assert.deepEqual([item.requests, item.cost, item.candidateCost], [2000, 40e6, 5e6]);
   assert.equal(usage.parse(start.typed({ ...fields, requests: 7 }, today)).length, 7);
 });
+
+test('equal answers alone never end the reading', () => {
+  const rows = typed(), [item] = start.tasks(rows), lines = Array.from({ length: 160 }, (_, i) => i < 140 ? `Queue for ${word(i)}?,Billing,Billing` : `Queue for ${word(i)}?,Billing,The billing team`);
+  const pairs = start.answers('request,current_answer,smaller_answer\n' + lines.join('\n'), item, today), list = start.order(pairs);
+  let labels = [], shown = [];
+  for (;;) {
+    const found = start.decide(rows, item, pairs, labels);
+    shown.push([found.read, found.item.status, start.say(found).tone]);
+    if (!found.next) break;
+    labels = [...labels, label(found.next)];
+  }
+  assert.equal(shown.length, 21);
+  assert.ok(shown.some(([read, status]) => read < 10 && status === 'Recommend'), 'the rule alone would say yes before ten answers are read');
+  assert.ok(shown.every(([read, , tone]) => tone !== 'go' || read >= 10));
+  assert.equal(shown.at(-1)[2], 'go');
+  const all = start.answers('request,current_answer,smaller_answer\n' + lines.slice(0, 140).join('\n'), item, today);
+  assert.equal(start.say(start.decide(rows, item, all, [])).tone, 'go', 'nothing is left to read');
+});
+
+test('a colleague is asked for everything that the page needs', () => {
+  for (const part of ['request, current_answer and smaller_answer', 'at random', 'usage page', 'price list', 'private data']) assert.ok(start.wanted.includes(part), part);
+});
+
+test('the spaces in a JSON answer do not give away the model', () => {
+  assert.equal(start.words({ text: '{"queue":"billing"}' }), start.words({ text: '{ "queue" :  "billing" }\n' }));
+  assert.equal(start.words({ text: '{ not JSON' }), '{ not JSON');
+});

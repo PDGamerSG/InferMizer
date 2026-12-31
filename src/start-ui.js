@@ -91,12 +91,12 @@
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
     $('bar').hidden = !pairs.length;
-    $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? '. ' + result.settled + ' needed no reading, because both answers are equal or one is broken' : '') : '';
+    $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? '. ' + result.settled + ' needed no reading, because both answers are equal or one is missing' : '') : '';
     $('bar').max = Math.max(1, result ? result.read + result.left : 1);
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
     // The decision is further down. One line here says how far it is.
-    const words = result.item.checked ? InferExplain.explain(result.item, limits) : undefined;
+    const words = result.item.checked ? InferStart.say(result, limits) : undefined;
     $('soFar').textContent = !words ? 'At least ' + limits.minimum + ' answers are needed for a decision.'
       : 'So far: ' + words.decision + '.' + (result.shortest ? ' ' + plural(result.shortest, 'more good answer') + ' in a row would be enough.' : '');
     const flip = InferStart.swapped(shown);
@@ -113,6 +113,7 @@
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
       make('li', {}, 'Go on reading a few answers every week. A model can change without notice.'));
+    else if (words.tone === 'wait' && item.status === 'Recommend') steps.push(make('li', {}, 'Read on. ' + plural(left, 'answer') + ' left in this file.'));
     else if (item.reason === 'recent' || item.status === 'More samples needed') steps.push(
       make('li', {}, left ? 'Read on. ' + plural(left, 'answer') + ' left in this file.' : 'Add new requests at the end of your table and open it again. Your labels stay.'),
       ...(shortest ? [make('li', {}, 'If the next ' + (shortest === 1 ? 'answer is' : shortest + ' answers are all') + ' good, that is enough. Each bad one adds more.')] : []));
@@ -139,7 +140,7 @@
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
     if (!ready) return;
-    const { item } = result, words = InferExplain.explain(item, limits);
+    const { item } = result, words = InferStart.say(result, limits);
     $('decision').replaceChildren(make('div', { class: 'decision ' + words.tone },
       make('p', { class: 'decision-title' }, words.decision),
       make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
@@ -190,7 +191,15 @@
     if (state !== current) return problem(where, 'The task changed. Open the file again.');
     await attempt(where, () => work(content));
   });
-  picked('usage', 'costProblem', costs);
+  picked('usage', 'costProblem', content => {
+    try { costs(content); }
+    catch (error) { throw /column order/.test(error.message) ? Error('This is not a usage CSV of InferMizer. An invoice does not work here. Type its numbers above instead') : error; }
+  });
+  $('wanted').textContent = InferStart.wanted;
+  $('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(InferStart.wanted); $('copied').textContent = 'Copied.'; }
+    catch { $('copied').textContent = 'The browser blocked copying. Select the text instead.'; }
+  });
   picked('saved', 'costProblem', content => {
     const { works: others, ...loaded } = InferStart.open(content);
     if ((works.size || state.pairs.length && !state.example) && !globalThis.confirm?.('Replace the work on this page? Cancel to save it first.')) throw Error('Save your work before replacing it');

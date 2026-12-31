@@ -6,6 +6,7 @@ const InferStart = (() => {
   const judge = load(typeof InferJudge !== 'undefined' ? InferJudge : undefined, './judge');
   const usage = load(typeof InferUsage !== 'undefined' ? InferUsage : undefined, './usage');
   const compare = load(typeof InferCompare !== 'undefined' ? InferCompare : undefined, './compare');
+  const { explain } = load(typeof InferExplain !== 'undefined' ? InferExplain : undefined, './explain');
   const checks = load(typeof InferChecks !== 'undefined' ? InferChecks : undefined, './checks');
   const limit = 16 * 1024 * 1024;
   const template = 'request,current_answer,smaller_answer,person,date\n'
@@ -278,7 +279,34 @@ const InferStart = (() => {
     return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? engine.fewest(result, limits) : null };
   }
 
-  const words = answer => [answer.text, ...(answer.tools || []).map(call => 'Tool call: ' + call.name + ' ' + (typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments)))]
+  const first = 10;
+  /**
+   * The decision in words. Equal answers need no reader, so a table can look good before anybody read a line.
+   * As long as answers that differ are waiting, a person reads some of them first. This can only delay a yes.
+   */
+  function say({ item, read, left, settled }, limits = engine.policy) {
+    const text = explain(item, limits), more = Math.min(first - read, left);
+    if (text.tone !== 'go' || more <= 0) return text;
+    return { ...text, tone: 'wait', decision: 'Read ' + (more === 1 ? 'one more answer' : more + ' more answers') + ' first', reason: settled + ' of the ' + item.checked + ' answers so far are good because both models said the same. '
+      + left + ' that differ are still unread, and a mistake would be there.', changes: 'Read on in step 3.' };
+  }
+
+  /** What to ask a colleague for, when the cost or the answers are missing. */
+  const wanted = `Can a smaller AI model do one of our tasks? Please send me:
+
+1. The task, the model we use for it, and a smaller model to test.
+2. How many requests this task had last month, and what they cost. The usage page of our vendor shows both for each model. If several tasks share a model, estimate the part of this task.
+3. What the same requests would cost with the smaller model. Multiply the tokens on the invoice by its price list.
+4. A table with at least 60 real requests, taken at random from different days. Do not leave out the hard ones. The columns are request, current_answer and smaller_answer. Give both models the same instruction.
+
+Remove names, bank details and other private data first, and ask before you give company text to another model.`;
+
+  // The spaces in a JSON answer can give away the model, so both sides are written in one way.
+  function tidy(text) {
+    if (!/^\s*[{[]/.test(text ?? '')) return text;
+    try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+  }
+  const words = answer => [tidy(answer.text), ...(answer.tools || []).map(call => 'Tool call: ' + call.name + ' ' + (typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments)))]
     .filter(Boolean).join('\n') || '(empty answer)';
   const request = pair => (pair.messages || []).map(({ content }) => typeof content === 'string' ? content : JSON.stringify(content)).join('\n\n') || '(not stored)';
 
@@ -296,7 +324,7 @@ const InferStart = (() => {
     const quote = value => value.split('\n').map(line => '> ' + safe(line)).join('\n'), dates = pairs.map(pair => pair.date).sort();
     return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
       '- What would change it: ' + safe(text.changes), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
-      '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal or one was broken: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
+      '- Somebody typed these costs or took them from a usage file. The saving is only as right as they are.', '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal, or one was missing: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
       ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They still count, because a person had read them.'] : []),
       ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate)).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
       'The person did not see which model wrote which answer. “Good enough” means at least as good as the answer of ' + safe(item.current) + '. InferMizer is a prototype. A person must decide.', '',
@@ -305,6 +333,6 @@ const InferStart = (() => {
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
   }
 
-  return { words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, prepare, swapped, progress, decide, limit };
+  return { say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

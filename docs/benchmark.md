@@ -464,3 +464,24 @@ The product uses D4. [The guide of the workspace](../src/README.md#recent-failur
 - The guarantee applies to one chosen workload and rule. Pick the margin, model pair and scoring method before testing. Trying many and keeping the first success changes the risk. Repeated or changing traffic can break the assumptions.
 - These are comparisons of methods. They do not measure which methods other teams use. They do not measure actual savings, speed or any vendor.
 - [Replay recorded questions](../evaluation/README.md#replay-recorded-questions) to study a particular file. Shuffling a finite file without replacement measures sensitivity to order. It cannot prove a guarantee for future traffic.
+
+## How few checks can be enough
+
+31 December 2026. `node evaluation/capped.js`, 4,000 runs for each line, a look after every check.
+
+The rule in use has no end: a team can always add checks. A stronger table is possible if the team fixes the last check before it starts. Then nobody may go on after it. Both keep wrong approvals under 5%.
+
+| A model that is right | Rule in use, 200 checks | Checks until a yes | Fixed end at 200 | Checks until a yes |
+|---|---|---|---|---|
+| 88% | 0.7% | 56 | 1.4% | 60 |
+| 89.9% | 2.5% | 71 | 4.5% | 87 |
+| 95% | 53.5% | 100 | 70.7% | 105 |
+| 98% | 99.1% | 67 | 99.9% | 61 |
+| 100% | 100% | 40 | 100% | 37 |
+
+- With 0, 1, 2 or 3 bad answers, the rule in use needs 40, 64, 84 or 103 checks. The fixed end needs 37, 61, 80 or 97.
+- **We keep the rule in use.** The table saves three to six checks, and a team that reaches the end without an answer would have to start again.
+- **There is a floor.** A test that is wrong in at most 5% of cases needs at least ln(20) / ln(1 / 0.9), which is 29 checks, even if every answer is good. For a model that is right 95% of the time, the average cannot be below 179 for a test that approves in the end.
+- Choosing which answers to check helps little here. The answers that a judge likes are the ones that can hide a mistake. See [Optimal labelling designs](https://arxiv.org/abs/2611.29416) for a case where it helps more: finding small changes between two versions.
+
+**What a small team can do:** take the task with the most requests, let several people read, and start with a model that you expect to be very good. A lower goal needs far fewer checks: for "8 of 10 good" a fixed end at 40 allows a yes after 16 checks without a bad answer. That is another promise, and InferMizer does not use it by itself.
