@@ -8,7 +8,7 @@ const visible = entry => ['promote', 'advance', 'complete', 'roll back', 'refuse
 
 function state() {
   return { active: new Map(), evidence: new Map(), checks: new Map(), resets: new Map(), windows: new Map(), sequence: 0,
-    versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0 };
+    versions: new Map(), costs: new Map(), copies: new Map(), history: [], legacy: new Map(), lines: 0, unnumbered: 0, sealed: false };
 }
 
 // The same changes run on receipt and on restart. Keep only the latest state of each workload.
@@ -122,8 +122,11 @@ function readLog(file) {
     // Every line has the number of the line before plus one. So a missing beginning, a missing line,
     // a copied line and a second writer all show. Only lines from before the numbers may lack one.
     if (s.lines ? entry.n !== s.lines + 1 : entry.n !== undefined && entry.n !== 1) throw new Error('order');
-    // The first number says how many lines without one came before, so nobody can cut them away unnoticed.
-    if (entry.n === 1 && entry.before !== undefined && entry.before !== s.unnumbered) throw new Error('order');
+    // One numbered line says how many lines without a number came before, so nobody can cut them away unnoticed.
+    if (entry.n && entry.before !== undefined) {
+      if (entry.before !== s.unnumbered) throw new Error('order');
+      s.sealed = true;
+    }
     if (entry.n) s.lines = entry.n; else s.unnumbered++;
     if (entry.format !== undefined && entry.format !== 1) throw new Error();
     if (!visible(entry) && !['critical', 'import', 'evidence', 'repeat', 'decline', 'reset', 'expire', 'price', 'copy',

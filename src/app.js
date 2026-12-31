@@ -6,6 +6,7 @@
   // The details panel sits beside the table only when both fit.
   const wide = matchMedia('(min-width: 75rem)');
 
+  const dropped = 'The checks you added before are gone, with any critical failure in them. Add them again.';
   let joined = false, rows = [], drift = new Map(), route = { view: 'overview', number: 0 };
   let stage = '', sorting = { column: 'saving', descending: true }, shownRows = page, shownPeople = page;
   let result, entries, options, analyzed = '', swept = '', detailed = '', drawnShare;
@@ -259,14 +260,18 @@
     if (route.number && !sameWorkloads) history.replaceState(null, '', '#workloads');
     navigate(false);
   }
-  const loadSample = () => load(InferSample.rows(), 'Sample data', true);
+  function loadSample() {
+    const lost = joined;
+    load(InferSample.rows(), 'Sample data', true);
+    if (lost) $('source').lastChild.textContent = dropped;
+  }
 
   async function openFile(file) {
     if (!file) return;
     try {
       if (file.size > InferUsage.limit) throw Error('File exceeds 8 MiB');
       const next = InferUsage.parse(await file.text()), lost = joined;
-      load(next, file.name, false, lost ? 'The checks you added before are gone, with any critical failure in them. Add them again.' : undefined);
+      load(next, file.name, false, lost ? dropped : undefined);
     } catch (error) {
       $('problem').textContent = 'Could not open ' + file.name + '. ' + error.message + '. The previous data is still shown.';
       $('problem').hidden = false;

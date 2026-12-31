@@ -236,3 +236,21 @@ test('12. an old part of the log without numbers cannot be cut away', async t =>
   fs.writeFileSync(log, whole);
   await g.open();
 });
+
+test('12b. a log that already mixes both kinds of lines is protected from the next line on', async t => {
+  const g = await start(t), log = g.file('rollouts.jsonl');
+  await g.evidence(report(90, 89, { critical: 1 }));
+  await g.evidence(report(1, 1, { candidate: 'tiny' }));
+  // As an earlier version left it: old lines without a number, then numbers from 1 without the count of old lines.
+  let n = 0;
+  const mixed = () => fs.writeFileSync(log, g.lines().map((line, i, all) => { const { n: _, before, ...entry } = JSON.parse(line); return JSON.stringify(i < all.length - 1 ? entry : { n: ++n, ...entry }); }).join('\n') + '\n');
+  await g.restart(mixed);
+  await g.evidence(report(2, 2, { candidate: 'tiny' }));
+  await g.restart();
+  const numbered = g.lines().filter(line => JSON.parse(line).n), whole = fs.readFileSync(log, 'utf8');
+  assert.ok(numbered.length >= 2 && numbered.length < g.lines().length);
+  assert.equal(numbered.filter(line => JSON.parse(line).before !== undefined).length, 1, 'the count is written once');
+  await assert.rejects(g.restart(() => fs.writeFileSync(log, numbered.join('\n') + '\n')), /rollouts\.jsonl/);
+  fs.writeFileSync(log, whole);
+  await g.open();
+});
