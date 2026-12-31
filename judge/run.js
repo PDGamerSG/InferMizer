@@ -149,10 +149,12 @@ function evidence(decisions) {
       total.checked = item.checkDays.reduce((sum, day) => sum + day.checked, 0);
       total.passed = item.checkDays.reduce((sum, day) => sum + day.passed, 0);
     }
-    // Without prices both would only say that the cost is unknown. The gateway can learn the prices later, so ask as if
-    // the switch paid. A fall that the totals do not show must stay visible.
-    const priced = row => engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }).status, status = item.status === 'Cost unknown' ? priced(item) : item.status;
-    if (status !== 'Recommend' && (engine.decide(total).status === 'Recommend' || item.status === 'Cost unknown' && priced(total) === 'Recommend')) total.hold = status.slice(0, 200);
+    // The gateway cannot see that a price is missing, so every no of the checks goes along as a hold. If no price is known at
+    // all, the totals alone would only say that the switch saves nothing. The gateway can learn prices later, so a fall that
+    // the totals do not show must stay visible too.
+    const priced = row => engine.decide({ ...row, views: undefined, unknownCost: false, cost: 1e6, candidateCost: 0 }).status;
+    const hidden = item.status === 'Cost unknown' && priced(item) !== 'Recommend' ? priced(item) : undefined;
+    if (item.status !== 'Recommend' && (engine.decide(total).status === 'Recommend' || hidden && priced(total) === 'Recommend')) total.hold = (hidden ?? item.status).slice(0, 200);
     if (weak) console.log(task + ' fails for one person (' + weak.passed + ' of ' + weak.checked + '). Sending the full counts.');
     return total;
   });
