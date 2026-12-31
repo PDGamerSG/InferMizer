@@ -296,7 +296,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     let refusal = expired({ ...batch, candidate });
     // A reset seen while the clock was ahead cannot set a limit in the future.
     const through = journal.resets.get(workload(item))?.findLast(day => day <= today());
-    if (newest && newest <= through) refusal = 'Checks predate the last reset. Send newer checks';
+    if (newest && newest <= through) refusal = 'Checks predate the last reset. Send new checks from a later day';
     const repeated = !refusal && remember(item, batch);
     if (!refusal) item.compared = Math.max(tried, item.compared ?? 1);
     if (critical) {

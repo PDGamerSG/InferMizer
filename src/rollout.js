@@ -3,6 +3,9 @@
 const InferRollout = (() => {
   const defaults = Object.freeze({ steps: Object.freeze([0.1, 0.25, 0.5, 1]), requests: 50, errorRate: 0.05, latencyRatio: 1.5 });
 
+  // Nobody notices a smaller difference. Without this, 6 instead of 2 milliseconds would end a good switch.
+  const noticed = 200;
+
   function settings(options) {
     const result = { ...defaults, ...options };
     const { steps, requests, errorRate, latencyRatio } = result;
@@ -81,7 +84,7 @@ const InferRollout = (() => {
     if (small.requests < requests) {
       return result('hold', small.requests + ' of ' + requests + ' requests seen at this step.');
     }
-    if (latencyRatio && large.p95 && large.requests >= requests && small.p95 > latencyRatio * large.p95) {
+    if (latencyRatio && large.p95 && large.requests >= requests && small.p95 > latencyRatio * large.p95 && small.p95 - large.p95 > noticed) {
       return result('roll back', 'Slow responses: p95 is ' + (small.p95 / large.p95).toFixed(1) + ' times that of the current model.');
     }
     if (verdict && verdict !== 'Recommend') return result('hold', 'The workload is not recommended right now: ' + verdict.toLowerCase() + '.');
