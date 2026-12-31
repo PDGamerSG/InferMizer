@@ -45,7 +45,9 @@ const InferEngine = (() => {
    * How much stronger the evidence for one candidate must be, so that the chance of any wrong
    * approval for a task stays under 5%, however many candidates come, and whenever they come.
    * `since` is the day of the first check of a candidate. Those of the first day were chosen
-   * together and share the first part of the 5% equally. Each later day gets a part of the rest.
+   * together and share the first part of the 5% equally. With k candidates before a later day and
+   * m on it, that day shares 1/k - 1/(k+m) of the rest equally. The differences telescope
+   * to at most one, and moving an earlier trial to an earlier date buys no extra share.
    *
    * The first part costs less than 5%. The weight Beta(19, 1) lies above the target t only by
    * 1 - t^19. An approval needs a measured rate above t, where every rate below t explains the
@@ -60,7 +62,8 @@ const InferEngine = (() => {
     const compared = tested.length + (own ? 0 : 1);
     if (place <= 1) return { compared, place: 1, penalty: size };
     const below = threshold ** 19, rest = 0.05 - (1 - below) / (20 - below);
-    const share = rest / ((place - 1) * place) / size; // 1/2 + 1/6 + 1/12 + ... is 1.
+    const earlier = own ? tested.filter(item => item.since < own.since).length : tested.length;
+    const share = rest / (earlier * (earlier + size));
     return { compared, place, penalty: ((1 - below) / share + below) / 20 };
   }
 

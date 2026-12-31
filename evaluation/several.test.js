@@ -35,7 +35,9 @@ test('the parts of the 5% never add up to more, at any target', () => {
       const list = Array.from({ length: 30 }, (_, i) => ({ candidate: 'm' + i, since: day(Math.floor(i / size)) }));
       const total = list.reduce((sum, item) => sum + level(standing(list, item.candidate, threshold).penalty), 0);
       assert.ok(total <= 0.05 + 1e-12, threshold + ' gives ' + total);
-      assert.ok(total > 0.045);
+      // After a first group of three, later groups can spend at most a third of the rest.
+      const expected = size * level(size) + (0.05 - level(1)) * (1 / size - 1 / list.length);
+      assert.ok(Math.abs(total - expected) < 1e-12);
     }
   }
 });
