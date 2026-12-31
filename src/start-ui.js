@@ -181,7 +181,7 @@
         make('p', {}, 'InferMizer cannot see this switch. It only knows the answers that you open here, and it cannot go back for you.'))] : []),
       ...(many ? [make('details', {}, make('summary', {}, plural(many, 'accepted answer') + ' with other numbers'), ...doubt.slice(0, 50).flatMap(one => [make('h3', {}, one.note),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]),
-        make('p', { class: 'note' }, 'A label cannot be changed after the decision was shown. If one of these is wrong, the answer to the switch is no.'))] : []),
+        make('p', { class: 'note' }, 'A label cannot be changed after the decision was shown. If one of these is a serious mistake, do not switch, whatever this page says.' + (many > 50 ? ' The first 50 are shown.' : '')))] : []),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
@@ -384,7 +384,7 @@
 
   // Invented answers. Thirty are read already, so that a visitor soon sees how a decision changes.
   $('example').addEventListener('click', async () => {
-    if (state.pairs.length && !state.example && !globalThis.confirm?.('The example takes the place of your answers on this page. Choose Cancel to save them first.')) return;
+    if (unsaved && state.pairs.length && !state.example && !globalThis.confirm?.('The example takes the place of your answers on this page. Choose Cancel to save them first.')) return;
     await attempt('costProblem', () => {
       remember();
       state = empty();

@@ -135,11 +135,13 @@ test('the example asks before it takes the place of own work', async () => {
   const at = page(), fields = { task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' };
   await at.enter(fields);
   await at.open('answers', 'request,current_answer,smaller_answer\n' + Array.from({ length: 45 }, (_, i) => `Question ${String.fromCharCode(97 + i % 26)}${i > 25 ? 'x' : ''},Yes,No`).join('\n'));
+  // Nothing is read yet, so nothing is lost. After one answer the page asks.
+  at.choose('same');
   const asked = [];
   at.confirm(text => { asked.push(text); return false; });
   await at.raw('example').events.click();
   assert.match(asked[0], /takes the place of your answers.*Cancel to save them first/);
-  assert.match(at.raw('columns').textContent + at.raw('count').textContent, /45 left/);
+  assert.match(at.raw('columns').textContent + at.raw('count').textContent, /1 read, 44 left/);
   at.confirm(() => true);
   await at.raw('example').events.click();
   assert.match(at.raw('exampleNote').textContent, /invented/);

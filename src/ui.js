@@ -57,15 +57,17 @@ const InferUI = (() => {
   function addMenu() {
     const side = document.querySelector('.side'), nav = side?.querySelector('nav');
     if (!nav) return;
-    const name = make('span'), button = make('button', { class: 'menu', type: 'button', 'aria-expanded': 'false', 'aria-label': 'All pages' }, name);
+    const name = make('span'), button = make('button', { class: 'menu', type: 'button', 'aria-expanded': 'false' }, name);
     const show = open => { side.classList.toggle('is-open', open); button.setAttribute('aria-expanded', String(open)); };
-    const current = () => { name.textContent = (nav.querySelector('[aria-current]')?.firstChild?.textContent ?? 'Menu').trim(); };
+    const current = () => { name.textContent = (nav.querySelector('[aria-current]')?.firstChild?.textContent ?? 'Menu').trim(); button.setAttribute('aria-label', name.textContent + ', all pages'); };
     side.classList.add('has-menu');
     nav.before(button);
     current();
     button.addEventListener('click', () => show(!side.classList.contains('is-open')));
     // In the workspace a link only changes the view, and its script marks the new one a moment later.
-    nav.addEventListener('click', () => { show(false); setTimeout(current); });
+    nav.addEventListener('click', () => { if (side.classList.contains('is-open')) button.focus(); show(false); setTimeout(current); });
+    // Going on with the keyboard closes it, so it covers nothing that has the focus.
+    side.addEventListener('focusout', event => { if (event.relatedTarget && !side.contains(event.relatedTarget)) show(false); });
     addEventListener('hashchange', () => setTimeout(current));
     addEventListener('keydown', event => { if (event.key === 'Escape' && side.classList.contains('is-open')) { show(false); button.focus(); } });
     addEventListener('click', event => { if (!side.contains(event.target)) show(false); });

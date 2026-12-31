@@ -8,11 +8,11 @@ const kind = (a, b) => { const found = compare(a, b); return found.a.length || f
 test('pairs of numbers and what the page says about them', () => {
   for (const [a, b, expected] of [
     ['We sent $4460.', 'We sent $446.', 'differs'], ['$4,460.50', '$446', 'differs'], ['It costs $20', 'It costs a lot', 'differs'], ['$446', '€446', 'differs'], ['Rs 500', '$500', 'differs'], ['-5 degrees', '5 degrees', 'differs'], ['−5', '5', 'differs'],
-    ['12:30', '12:45', 'differs'], ['3/5/2026', '5/3/2026', 'differs'], ['03.05.2026', '05.03.2026', 'differs'], ['version 1.10.2', 'version 1.1.2', 'differs'], ['order 5142', 'order 5124', 'differs'], ['10-15 days', '10-20 days', 'differs'], ['₹1,00,000', '₹1,000,000', 'differs'],
+    ['12:30', '12:45', 'differs'], ['3/5/2026', '5/3/2026', 'differs'], ['03.05.2026', '05.03.2026', 'differs'], ['version 1.10.2', 'version 1.1.2', 'differs'], ['order 5142', 'order 5124', 'differs'], ['15. March', '16. March', 'differs'], ['10.000 €', '10 €', 'may differ'], ['10.10.', '10.1.', 'may differ'], ['5%', '5 days', 'may differ'], ['10-15 days', '10-20 days', 'differs'], ['₹1,00,000', '₹1,000,000', 'differs'],
     ['1.000 €', '1 €', 'may differ'], ['4.460 €', '4.46 €', 'may differ'], ['1.000 €', '1000 €', 'may differ'], ['version 1.10', 'version 1.1', 'may differ'], ['5%', '5', 'may differ'],
     ['₹1,00,000', '₹100000', 'no note'], ['₹12,34,567.50', '₹1234567.5', 'no note'], ['1 000 km', '1000 km', 'no note'], ['1\u00a0000 €', '1000 €', 'no note'], ["1'000", '1000', 'no note'], ['0,5', '0.5', 'no note'], ['1,000 units', '1000 units', 'no note'], ['1.234,50 €', '€1,234.50', 'no note'],
     ['$20.00', '$20', 'no note'], ['It costs $20.00.', 'It costs $20', 'no note'], ['5 %', '5%', 'no note'], ['$446', '446', 'no note'], ['Rs. 500', '₹500', 'no note'], ['٣ days', '3 days', 'no note'], ['१२ दिन', '12 दिन', 'no note'], ['１２ days', '12 days', 'no note'],
-    ['1. Wait\n2. Go', '- Wait\n- Go', 'no note'], ['1) Wait', 'Wait', 'no note'], ['none', 'nothing', 'no note'], ['', '', 'no note'], ['1.000 €', '1.000 €', 'no note'], ['A4 paper, GPT4', 'paper', 'no note'], ['-5', '-5', 'no note']
+    ['1. Wait\n2. Go', '- Wait\n- Go', 'no note'], ['1) Wait', 'Wait', 'no note'], ['1. A\n2. B\n3. C', 'A, B, C', 'no note'], ['1. A\n\n1. B', 'A B', 'no note'], ['none', 'nothing', 'no note'], ['', '', 'no note'], ['1.000 €', '1.000 €', 'no note'], ['A4 paper, GPT4', 'paper', 'no note'], ['-5', '-5', 'no note']
   ]) {
     assert.equal(kind(a, b), expected, a + ' | ' + b);
     assert.equal(kind(b, a), expected, 'the other way: ' + b + ' | ' + a);
@@ -24,7 +24,7 @@ test('the note names both sides, never says that numbers are equal, and is short
   assert.ok(words(compare(Array.from({ length: 200 }, (_, i) => 'x ' + (i + 1000)).join(' '), ''), 'A', 'B').length < 120);
 });
 test('long and strange text stays fast', () => {
-  for (const text of ['1'.repeat(200000), '1,'.repeat(100000), '1 000 '.repeat(50000), '$ '.repeat(100000), '-'.repeat(100000), '٣'.repeat(100000), Array.from({ length: 60000 }, (_, i) => i).join(' ')]) {
+  for (const text of ['1'.repeat(200000), '1,'.repeat(100000), '1 000 '.repeat(50000), '$ '.repeat(100000), '-'.repeat(100000), '٣'.repeat(100000), '0.' + '0'.repeat(90000) + '1', Array.from({ length: 5000 }, (_, i) => '$' + (i * 7 + 0.5)).join(' '), Array.from({ length: 60000 }, (_, i) => i).join(' ')]) {
     const began = performance.now();
     compare(text, text + ' 7');
     assert.ok(performance.now() - began < 400, text.slice(0, 10) + ' took ' + (performance.now() - began));

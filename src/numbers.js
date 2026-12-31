@@ -13,6 +13,7 @@ const InferNumbers = (() => {
 
   /** Every way to read the digits, the likely one first. Dates, times and versions stay as they are written. */
   function readings(digits) {
+    if (digits.length > 40) return [digits]; // No amount is so long.
     const joined = digits.replace(/[ \u00a0\u202f\u2009'’]/g, ''), kinds = new Set(joined.match(/[^\d]/g) ?? []), text = [joined];
     if (!kinds.size) return [tidy(joined)];
     if (/[:/-]/.test(joined)) return text;
@@ -30,8 +31,9 @@ const InferNumbers = (() => {
   }
 
   function find(text) {
-    // The numbers of a list say nothing about the answer.
-    const body = String(text ?? '').slice(0, longest).normalize('NFKC').replace(/^[ \t]*\p{Nd}{1,3}[.)](?=\s)/gmu, ''), found = new Map();
+    // The numbers of a list say nothing about the answer: 1, 2, 3 at the start of lines. “15. March” is no list.
+    let due = 1;
+    const body = String(text ?? '').slice(0, longest).normalize('NFKC').replace(/^([ \t]*)(\p{Nd}{1,3})[.)](?=\s)/gmu, (whole, space, digits) => { const value = Number(plain(digits)); if (value !== 1 && value !== due) return whole; due = value + 1; return space; }), found = new Map();
     for (const [whole, first, minus, second, digits, after] of body.matchAll(pattern)) {
       const unit = signs[(first ?? second ?? after ?? '').toLowerCase()] ?? '', written = plain(digits), values = readings(written).map(value => (minus ? '-' : '') + value), shown = whole.trim();
       // Without a currency, 1.10 can also be a version, and then it is not 1.1.
