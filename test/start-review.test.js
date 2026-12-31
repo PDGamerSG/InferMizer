@@ -332,3 +332,44 @@ test('the exported checks match a fresh judge decision after undo and relabellin
   const expected = judge.assess(start.order(back.pairs).slice(0, 45), back.labels).decisions[0];
   assert.deepEqual(actual, expected);
 });
+
+test('renew keeps evidence of other candidates added to the gateway file', () => {
+  const list = gateway(pairs(45)), labels = start.order(list).map(label);
+  const other = { ...list[0], id: 'earlier', candidateModel: 'Other', date: '2026-01-01' };
+  const updated = start.answers(lines([...list, other]), item, date);
+  const renewed = start.renew(list, labels, updated);
+  assert.equal(start.decide(rows, item, renewed.pairs, labels).item.status, 'More samples needed');
+});
+
+test('a warning on an empty gateway pair still counts and appears in the report', () => {
+  const [blank] = gateway(pairs(1));
+  Object.assign(blank, { current: {}, candidate: {}, review: { critical: true } });
+  const imported = start.answers(lines([blank]), item, date);
+  assert.equal(start.decide(rows, item, imported, []).item.status, 'Critical failure');
+  assert.equal(start.rejected(imported, [])[0].serious, true);
+});
+
+test('usage warnings appear before the first label and give the right count', async () => {
+  const { open, get, choose } = page();
+  await open('usage', usage.header + ',compared,version\n' + daily('Ana', '100,97,3'));
+  assert.equal(get('decision').hidden, false);
+  assert.match(get('decision').text, /3 serious mistakes/);
+  await open('answers', sheet(2));
+  choose('same');
+  assert.doesNotMatch(get('decision').text, /3 serious mistakes in 1 checked answer/);
+});
+
+test('a later table cannot hide a newer version behind a gap', () => {
+  const list = gateway(pairs(80)), labels = start.order(list).map(label);
+  const next = gateway(pairs(3)).map((pair, i) => ({ ...pair, id: 'next-' + i, batch: 2 }));
+  const newest = { ...next[0], id: 'newest', batch: 3, date: '2026-12-21', candidate: { ...next[0].candidate, version: 'new' } };
+  const renewed = start.renew([...list, ...next, newest], labels, list);
+  assert.notEqual(start.decide(rows, item, renewed.pairs, labels).item.status, 'Recommend');
+});
+
+test('new gateway prices cannot silently leave a stale approval', () => {
+  const list = gateway(pairs(50)), labels = list.map(label);
+  const changed = list.map(pair => ({ ...pair, candidate: { ...pair.candidate, costMicros: pair.current.costMicros * 2 } }));
+  const next = start.renew(list, labels, changed);
+  assert.equal(start.decide(rows, item, next.pairs, labels).item.status, 'No savings');
+});

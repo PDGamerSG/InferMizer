@@ -72,6 +72,12 @@
       one.task + ': ' + one.current + ' to ' + one.candidate + (one.cost > one.candidateCost ? ', could save up to ' + usd(one.cost - one.candidateCost) : ', saves nothing'))));
   }
 
+  function explain(item) {
+    const words = InferExplain.explain(item, limits);
+    if (item.totalsCritical) words.reason = 'The usage file records ' + plural(item.totalsCritical, 'serious mistake') + ' for this task.';
+    return words;
+  }
+
   function showReading(result) {
     const { item, pairs, labels } = state;
     $('readWait').hidden = Boolean(item);
@@ -86,7 +92,7 @@
     $('read').hidden = !shown;
     $('readFiles').hidden = !pairs.length;
     $('kept').hidden = !state.kept;
-    $('kept').textContent = plural(state.kept, 'answer') + ' that you read before ' + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
+    $('kept').textContent = plural(state.kept, 'answer') + (state.kept <= labels.length ? ' that you read before ' : ' from the previous file ') + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
     $('undo').disabled = !labels.length;
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
@@ -96,7 +102,7 @@
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
     // The decision is further down. One line here says how far it is.
-    const words = result.item.checked ? InferExplain.explain(result.item, limits) : undefined;
+    const words = result.item.checked || result.item.critical ? explain(result.item) : undefined;
     $('soFar').textContent = !words ? 'At least ' + limits.minimum + ' answers are needed for a decision.'
       : 'So far: ' + words.decision + '.' + (result.shortest ? ' ' + plural(result.shortest, 'more good answer') + ' in a row could be enough. Each must answer a new question.' : '');
     const flip = InferStart.swapped(shown);
@@ -120,7 +126,7 @@
     else steps.push(
       make('li', {}, 'Stay with ' + item.current + ' for this task.'),
       make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),
-      make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The old result stays in the report.'));
+      make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
@@ -135,17 +141,17 @@
   }
 
   function showDecision(result) {
-    const ready = Boolean(result && result.item.checked);
+    const ready = Boolean(result && (result.item.checked || result.item.critical));
     $('decisionWait').hidden = ready;
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
     if (!ready) return;
-    const { item } = result, words = InferExplain.explain(item, limits);
+    const { item } = result, words = explain(item);
     $('decision').replaceChildren(make('div', { class: 'decision ' + words.tone },
       make('p', { class: 'decision-title' }, words.decision),
       make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
         .map(([name, value]) => make('div', {}, make('dt', {}, name), make('dd', {}, value))))));
-    showNext(result, words);
+    if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
 
   let prepared, previous;
@@ -155,7 +161,7 @@
       previous = state.pairs;
       prepared = InferStart.prepare(previous);
     }
-    const result = state.pairs.length ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
+    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
     showReading(result);
     showDecision(result);
   }
