@@ -161,3 +161,16 @@ test('missing prices keep the hold, also when the judge prefers the answer that 
   assert.equal(reply.status, 'On hold', decisions[0].status + ' ' + JSON.stringify(reply));
   assert.match((await call('/api/promote', { task:'Replies', current:'large', candidate:'small' })).error.message, /Not enough evidence/);
 });
+
+test('a fall of one of two versions is a hold, also without prices', () => {
+  const checks = require('../src/checks'), hex = n => n.toString(16).padStart(16, '0');
+  const line = (i, version, outcome) => ({ type:'check', v:1, date:'2026-12-01', employee:'E', team:'S', task:'Replies', current:'large', candidate:'small', version, id:hex(i + 1), family:hex(i + 1), outcome, critical:false, basis:'person', sure:true, costMicros:null, candidateCostMicros:null });
+  const list = [...Array.from({ length:100 }, (_, i) => line(i, 'v1', 'pass')), ...Array.from({ length:100 }, (_, i) => line(100 + i, 'v2', i < 50 ? 'pass' : 'fail'))];
+  for (const records of [list, [...list].reverse()]) {
+    const [sent] = evidence(checks.decide(records));
+    assert.match(sent.hold ?? '', /Below quality target|Recent failures/, JSON.stringify(sent));
+  }
+  // Two good versions without prices stay without a hold. The gateway learns the prices from its own copies.
+  const [good] = evidence(checks.decide(list.map(one => ({ ...one, outcome:'pass' }))));
+  assert.equal(good.hold, undefined);
+});
