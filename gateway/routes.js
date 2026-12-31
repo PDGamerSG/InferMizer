@@ -13,6 +13,10 @@ class Refused extends Error {
 
 const { state, apply, workload, imported } = require('./log');
 
+// "Refund", "refund " and a full-width spelling are one task. A block under one name holds for all of them.
+const { fold } = engine;
+const sameTask = (a, b) => a.current === b.current && a.candidate === b.candidate && fold(a.task) === fold(b.task);
+
 function percentile95(values) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
@@ -163,13 +167,14 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (reason && reason !== future) retire(recordFor(place), reason, false, reason.startsWith('Candidate version') ? 'reset' : 'expire');
   }
 
+  const blocksOf = item => [...evidence.values()].filter(other => other.blocked && sameTask(other, item));
   function status(item, override = 0) {
     expire(item);
     let supplied = evidence.get(workload(item));
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
     if (supplied) { checkPrices(supplied); supplied = evidence.get(workload(item)); }
     // A block applies again when the switch that covered it ends.
-    if (supplied?.blocked && (supplied.blocked > override || supplied.cancelled > override)) return 'Critical failure';
+    if (blocksOf(item).some(other => other.blocked > override || other.cancelled > override)) return 'Critical failure';
     const fresh = supplied?.checked !== undefined && !supplied.forgotten;
     // Only the checks already known when the operator gave the reason are covered.
     if (override && !(supplied?.cancelled > override)) {
@@ -301,8 +306,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       } else item = update('evidence', item, { report: batch }, Boolean(hold));
     }
     const result = item.blocked ? 'Critical failure' : refusal ?? status(item);
-    const route = find(task, current);
-    if (route?.candidate === candidate) review(route);
+    for (const route of [...active.values()]) if (sameTask(route, item)) review(route);
     // Bad news acts at once. If it could not be written, a restart forgets it, so the sender must know.
     return { status: result, ...(hold && { hold }), ...(repeated && { repeated: true }), ...(broken && { saved: false }) };
   }
@@ -359,12 +363,12 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */
   function clear({ task, current, candidate, reason }) {
     if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
-    const item = evidence.get(workload({ task, current, candidate }));
-    if (!item?.blocked) throw new Refused('No critical failure for this task and these models', 404);
-    retire({ ...item, blocked: undefined, critical: undefined }, 'More samples needed', false, 'clear', { by: 'operator', reason, share: 0 });
+    const place = { task, current, candidate }, blocks = typeof task === 'string' ? blocksOf(place) : [];
+    if (!blocks.length) throw new Refused('No critical failure for this task and these models', 404);
+    for (const item of blocks) retire({ ...item, blocked: undefined, critical: undefined }, 'More samples needed', false, 'clear', { by: 'operator', reason, share: 0 });
     const route = find(task, current);
     if (route?.candidate === candidate) allowed(route);
-    return { status: status(item) };
+    return { status: status(place) };
   }
 
   function promote({ task, current, candidate, evidence: given, override, split = settings.split }) {
