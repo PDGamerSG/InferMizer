@@ -53,7 +53,10 @@ const InferWatch = (() => {
     }
     if (state === 'back') {
       const reason = hold ? hold.bad + ' of the newest ' + hold.checked + ' answers were bad, and your goal allows ' + hold.allowed + '.' : explain(item, limits).reason;
-      return { state: 'back', title: 'Go back to ' + current, text: reason + ' The approval from before does not hold any more. Move the requests back first, and look for the cause then.' };
+      // A serious mistake is never put down to chance.
+      const chance = hold && !item.critical && item.status !== 'Critical failure';
+      return { state: 'back', title: 'Go back to ' + current, text: reason + ' The approval from before does not hold any more. Move the requests back first, and look for the cause then.'
+        + (chance ? ' This is a safe step, not a verdict. A model that stays right in 95% of answers gets this message by chance in about one of six half years. Read a new sample and decide again.' : '') };
     }
     if (state === 'cost') return { state: 'cost', title: 'Go back to ' + current + ', or correct the costs', text: explain(item, limits).reason + ' So the switch saves nothing now. Check the numbers in step 1. If they are right, move the requests back.' };
     // Weeks count from the switch. A copy of an older question tells nothing new, so it does not fill a week.

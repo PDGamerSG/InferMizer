@@ -123,3 +123,12 @@ test('C. a smaller model that costs more is no reason to go on', () => {
   assert.match(found.text, /\$50(\.00)? instead of \$40/);
   assert.doesNotMatch(found.text, /few answers|may go on/);
 });
+test('a way back can be chance, and the message says so with a measured number', () => {
+  const { back } = states({ from: 0.95, weeks: 26, runs: 600 });
+  assert.ok(back > 0.12 && back < 0.22, back);
+  const fall = after([['2026-12-03', 25, 5], ['2026-12-10', 25, 5], ['2026-12-17', 25, 4], ['2026-12-24', 25, 4]]);
+  assert.match(watch({ ...fall, today: '2026-12-25' }).text, /by chance in about one of six half years\. Read a new sample and decide again/);
+  const row = { ...fall.item, critical: 1 }, serious = watch({ ...fall, item: { ...row, ...decide(row, policy) }, today: '2026-12-25' });
+  assert.equal(serious.state, 'back');
+  assert.doesNotMatch(serious.text, /chance|verdict/);
+});

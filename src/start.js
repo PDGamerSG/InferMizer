@@ -413,12 +413,13 @@ Remove names, bank details and other private data first, and ask before you give
     'Before you start, write down three names: who may order the way back, who does it, and where people report a bad answer.',
     'Find the place where the model name for “' + task + '” is set. Your provider may use longer names than ' + current + ' and ' + candidate + '. Note the old name, and how long a change takes to work.',
     'Make sure that both models get the same instruction and the same settings, such as the length limit. If a call to ' + candidate + ' fails, the request must go to ' + current + '.',
-    'Try the way back with an invented request: set the new name, then the old name again, and check that the old model answers.',
-    'Move a small share first, about one of ten requests. A developer can send every tenth request to ' + candidate + ' with one line of code. If that is not possible, move one team or one day a week.',
+    'In a copy of your system, away from real requests, send every tenth request to ' + candidate + '. A developer can do that with one line of code. If that is not possible, plan to move one team or one day a week. Keep a note of which model gave each answer.',
+    'Try the way back in the same copy: undo the share, and check that ' + current + ' answers every request again.',
+    'Now start the share for real requests, and read the first answers of ' + candidate + ' on the same day.',
     'Write the date and the share where the next person will look for them. Enter the date below, so that the weekly check can count from it.',
     'Each week, take 25 requests of this task at random, from all of them and not only from the share that moved. Ask the model that did not answer each one, so that you have both answers. Use the empty table of step 3. Its columns are request, current_answer, smaller_answer and date.',
     'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
-    'Go to half and then to all requests only after a full week without “Look closer” or “Go back”.'];
+    'Go to half and then to all requests only after a full week in which step 5 did not say “Look closer” or “Go back”. It says so when too many new answers are bad.'];
 
   return { checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();
