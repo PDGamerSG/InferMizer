@@ -48,6 +48,8 @@ const InferExplain = (() => {
     if (proof.reason === 'disagree') return { tone: 'stop', decision: 'Totals disagree',
       reason: 'The usage totals show ' + count(item.dailyTotals.passed) + ' of ' + count(item.dailyTotals.checked) + ' passed, below your goal. The single checks show ' + engine.showCount(passed) + ' of ' + count(checked) + '.',
       changes: 'Check the failed answers and correct any errors in the usage file.', more: null };
+    if (proof.reason === 'veto' && item.veto.status === 'On hold') return { tone: 'wait', decision: 'Not yet', reason: 'The checks look good so far, but the person who wrote the checks file was not ready. ' + (item.veto.reason ?? ''),
+      changes: 'Finish there, export the checks again and add the new file.', more: null };
     if (proof.reason === 'veto') return { tone: 'stop', decision: keep, reason: 'The checks alone look good, but the checks file says no. ' + (item.veto.reason ?? item.veto.status) + (/[.!?]$/.test(item.veto.reason ?? '') ? '' : '.'),
       changes: 'Solve the cause and export the checks again. Then open only the new file.', more: null };
     if (proof.reason === 'totals') return { tone: 'wait', decision: 'Totals only', reason: 'These are daily totals. To approve a switch, open the checks file from the judge.',

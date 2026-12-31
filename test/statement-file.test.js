@@ -136,3 +136,12 @@ test('the log names what a person lifted', async t => {
   assert.match(text, /lift First decision/);
   assert.match(text, /statement no/);
 });
+test('the log says what a yes did', async t => {
+  const g = await gateway(t);
+  await g.start();
+  await g.send(checks.file(many(100), [{ ...place, status: 'Totals disagree', reason: 'x', veto: true }], page(1)));
+  await g.send(checks.file(many(100), [], page(2)));
+  const { text } = await g.run('log');
+  assert.match(text, /statement yes {2}Refund {2}First decision has no objection\. This starts nothing/);
+  assert.doesNotMatch(text, /undefined/);
+});

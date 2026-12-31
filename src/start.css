@@ -37,3 +37,17 @@ progress { width: 8rem; }
 .ask { max-width: 70ch; padding: 1rem 1.25rem; border-radius: var(--radius-small); background: var(--well); }
 .intro details { display: grid; gap: .75rem; }
 .day { max-width: 14rem; }
+/* A long line wraps beside its arrow, not under it. */
+.panel summary { flex-wrap: nowrap; align-items: flex-start; padding-block: .6rem; }
+.panel summary::before { margin-top: .2rem; }
+#prompt { padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 10px; }
+/* The note about numbers stands with the choices, so that nobody chooses without seeing it. */
+#numbers { flex: 1 1 100%; grid-column: 1 / -1; margin: 0; }
+/* On a phone the three choices stay in reach while the answers scroll. */
+@media (max-width: 40rem) {
+  #choices { position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; margin-inline: -.25rem; padding: .6rem .25rem; border-top: 1px solid var(--line); background: var(--sheet); }
+  /* What gets the focus must not end up under them. */
+  html { scroll-padding-bottom: 13rem; }
+  #numbers { max-height: 6rem; overflow-y: auto; font-size: .9375rem; }
+  #choices .button { width: auto; padding-inline: .3rem; font-size: .9375rem; }
+}
