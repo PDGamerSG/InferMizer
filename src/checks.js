@@ -263,13 +263,22 @@ const InferChecks = (() => {
     const spell = engine.names();
     for (const r of [...rows, ...old]) { spell.task(r.task); spell.model(r.current); if (r.candidate) spell.model(r.candidate); if (r.employee) spell.person(r.employee); }
     const records = respell(typeof incoming === 'string' ? parse(incoming) : incoming, spell);
-    const unique = new Map(old.map(r => [JSON.stringify(r), r]));
+    // Two lines can only be equal if they have the same id, so most lines need no comparison.
+    const lines = new Map(), kept = [];
+    const seen = r => {
+      const id = r.id ?? '', same = lines.get(id);
+      if (!same) { lines.set(id, [r]); kept.push(r); return false; }
+      const text = JSON.stringify(r);
+      if (same.some(other => JSON.stringify(other) === text)) return true;
+      same.push(r);
+      kept.push(r);
+      return false;
+    };
+    old.forEach(seen);
     const added = { rows: next, workloads: 0, checks: 0, already: 0, critical: 0, unknown: 0, estimate: 0, measured: 0 };
     const changed = new Set(), repeated = new Set();
     for (const r of records) {
-      const line = JSON.stringify(r);
-      if (unique.has(line)) { if (r.type === 'check') repeated.add(key(r)); continue; }
-      unique.set(line, r);
+      if (seen(r)) { if (r.type === 'check') repeated.add(key(r)); continue; }
       if (r.type !== 'check') continue;
       if (usage.has(key(r))) {
         changed.add(key(r));
@@ -280,10 +289,10 @@ const InferChecks = (() => {
         if (r.critical) added.unmatched = (added.unmatched ?? 0) + 1;
       }
     }
-    added.history = unique.size > old.length && !added.checks;
+    added.history = kept.length > old.length && !added.checks;
     added.workloads = changed.size;
     added.already = repeated.size;
-    next.records = [...unique.values()];
+    next.records = kept;
     const evidence = workspace(next);
     for (const row of rows) if (changed.has(key(row))) {
       added.estimate += row.candidateCost;
@@ -299,8 +308,13 @@ const InferChecks = (() => {
     return cost;
   }
 
-  function workspace(rows, limits) {
-    return new Map(inputs(rows.records, limits, true).map(input => [key(input), input]));
+  // Adding a file and drawing the page ask for the same result. The records of a workspace never change in place.
+  const known = new WeakMap();
+  function workspace(rows, limits = engine.policy) {
+    const id = JSON.stringify(limits), results = known.get(rows.records) ?? new Map();
+    known.set(rows.records, results);
+    if (!results.has(id)) results.set(id, new Map(inputs(rows.records, limits, true).map(input => [key(input), input])));
+    return results.get(id);
   }
 
   return { parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price };

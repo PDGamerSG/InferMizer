@@ -131,15 +131,24 @@ const InferEngine = (() => {
 
   // Recent failures. Test every group of newest whole days. Adding a failure can never
   // push a bad day out of all the groups that included it.
-  function recent(days, threshold) {
-    if (!days) return;
-    const sorted = [...days].sort((a, b) => b.date.localeCompare(a.date)), groups = [];
+  // The groups do not depend on the goal, and one view asks for twenty goals.
+  const grouped = new WeakMap();
+  function newest(days) {
+    const known = grouped.get(days);
+    if (known?.size === days.length) return known.groups;
+    const sorted = [...days].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0), groups = [];
     let checked = 0, bad = 0;
     for (const [i, day] of sorted.entries()) {
       checked += day.checked;
       bad += day.checked - day.passed;
       if (sorted[i + 1]?.date !== day.date) groups.push({ from: day.date, checked, bad });
     }
+    grouped.set(days, { size: days.length, groups });
+    return groups;
+  }
+  function recent(days, threshold) {
+    if (!days) return;
+    const groups = newest(days);
     // `more` good answers in a row join every group. A group below 100 counts only if it proves a rate
     // under the goal, such as 30 failures in a row. One more failure can only add to each group.
     const allowed = size => Math.floor((1 - threshold) * size + 1e-9);
