@@ -424,3 +424,193 @@ test('the daily chart uses the saving of the more expensive tied version', () =>
   assert.equal(result.savings, 10);
   assert.equal(result.series.reduce((sum, d) => sum + d.savings, 0), result.savings);
 });
+
+// Keep the seed and the added answers fixed while shrinking the original file.
+function repeatRule(name, make, check) {
+  test(name, async () => {
+    for (let seed = 1; seed <= runs; seed++) {
+      const original = make(random(seed));
+      const run = items => check(items, random(seed));
+      try { run(original); } catch (error) { await shrink(seed, original, run, error); }
+    }
+  });
+}
+
+const records = (n, d = 1) => examples(n, d).map((pair, i) => ({
+  type: 'check', v: 1, date: pair.date, task: pair.task, current: 'big', candidate: 'small', employee: 'P', team: 'T',
+  id: (d * 10000 + i).toString(16).padStart(16, '0'), family: i.toString(16).padStart(16, '0'),
+  outcome: 'pass', basis: 'rule', sure: true, critical: false, costMicros: 100, candidateCostMicros: 10
+}));
+const resultOf = items => reader.decide(items).find(item => item.candidate === 'small');
+const miss = (item, pending) => pending ? { ...item, outcome: 'ungraded', basis: undefined, sure: false } : { ...item, outcome: 'fail' };
+const usageFor = (counts, person = 'P') => day(1) + ',' + person + ',T,Sort,big,small,5000,5,0.5,' + counts;
+
+repeatRule('a failed or ungraded copy on any date cannot lift a hold', r => {
+  const n = 100 + r.below(5) * 10;
+  return records(400, 2).map((item, i) => i >= n ? item : { ...item, date: day(10), outcome: i <= n / 10 ? 'fail' : 'pass' });
+}, (items, r) => {
+  const before = resultOf(items);
+  if (before.reason !== 'recent') return;
+  const bad = r.pick(items.filter(item => item.outcome === 'fail'));
+  for (const date of [day(1), day(1 + r.below(30))]) for (const pending of [false, true]) {
+    const after = resultOf([...items, miss({ ...bad, id: 'f'.repeat(16), date }, pending)]);
+    assert.notEqual(after.status, 'Recommend');
+    assert.ok(after.hold.bad >= before.hold.bad);
+  }
+});
+
+repeatRule('a partially failed repeat of fixed questions still counts every failure', r => {
+  const n = 100 + r.below(51);
+  return records(n).map((item, i) => i < 6 ? miss(item) : item);
+}, (items, r) => {
+  if (items.length < 100) return;
+  const n = items.length;
+  const bad = Math.floor(n * (1 - engine.policy.threshold) + 1e-9) + 1 + r.below(4);
+  const again = r.shuffle(items).map((item, i) => ({ ...item, id: 'a' + item.id.slice(1), date: day(9), outcome: i < bad ? 'fail' : 'pass' }));
+  for (const first of [items, items.map(item => ({ ...item, outcome: 'pass' }))]) {
+    const before = resultOf(first), after = resultOf([...first, ...again]);
+    assert.notEqual(after.status, 'Recommend', before.status + ' before the repeat');
+    assert.equal(after.checked, n);
+    assert.equal(after.passed, (before.passed + n - bad) / 2);
+    assert.equal(after.hold.bad, bad);
+  }
+});
+
+repeatRule('a failure of any candidate on any day cannot earn a recommendation', r => [
+  { ...records(1, 1)[0], candidate: 'first' }, { ...records(1, 2)[0], candidate: 'second' }, ...records(68 + r.below(12), 3)
+], (items, r) => {
+  const before = resultOf(items);
+  if (!before || before.status === 'Recommend') return;
+  for (const candidate of ['second', 'small', r.pick(['new', 'first'])]) for (const date of [day(1), day(1 + r.below(5))]) {
+    const after = resultOf([...items, { ...records(1, 7)[0], candidate, date, outcome: 'fail' }]);
+    assert.ok(after.penalty >= before.penalty);
+    assert.notEqual(after.status, 'Recommend');
+  }
+});
+
+repeatRule('a rejected label cannot prove a judge or increase the share of fixed rules', r => {
+  const n = 60 + r.below(20);
+  return examples(n + 40).map((pair, i) => {
+    if (i >= n) return pair;
+    const orders = [false, true].map(candidateFirst => ({ candidateFirst, current: 9, candidate: i === 0 ? 4 : 9, critical: false, reason: '' }));
+    return { ...pair, candidate: { text: 'maybe', costMicros: 10 }, judge: { model: 'grader', rubric: 'general-1', orders }, review: judge.combine(orders) };
+  });
+}, (pairs, r) => {
+  const graded = pairs.filter(p => p.judge);
+  if (graded.length < 31) return;
+  const label = (p, choice) => ({ id: p.id, hash: judge.answerHash(p), choice });
+  const labels = r.shuffle(graded.slice(1)).slice(0, 29).map(p => label(p, 'same'));
+  const decide = labels => judge.assess(pairs, labels, { planned: 15 }).decisions[0];
+  const before = decide(labels);
+  assert.notEqual(before.status, 'Recommend');
+  for (const item of [graded[0], graded.find(p => !labels.some(l => l.id === p.id) && p !== graded[0])]) {
+    const more = labels.concat(label(item, 'current'));
+    const after = decide(more);
+    assert.notEqual(after.status, 'Recommend');
+    assert.equal(after.judgeProof.labels, 29);
+    assert.equal(after.sureView.passed, before.sureView.passed);
+    assert.equal(judge.audit(pairs, more).usable, false);
+  }
+});
+
+repeatRule('missing lines stop a file even after shuffling', r => records(1 + r.below(60)), (items, r) => {
+  const file = reader.file(items).trim().split('\n');
+  for (const at of [0, 1 + r.below(items.length), file.length - 1]) {
+    assert.throws(() => reader.parse(r.shuffle(file.toSpliced(at, 1)).join('\n')), /incomplete/i);
+  }
+});
+
+repeatRule('a proven miss in totals survives checks and changes of goal', r => records(45 + r.below(30)), (items, r) => {
+  if (items.length < 40) return;
+  const passed = 100 + r.below(20);
+  const bill = usage.parse(usage.header + '\n' + usageFor([200, passed, 0]));
+  const rows = open(bill, [items]), [item] = engine.analyze(rows).workloads;
+  assert.equal(item.status, 'Totals disagree');
+  const report = markdown(rows, item.key);
+  assert.ok(report.includes(passed + ' of 200') && report.includes(items.length + ' of ' + items.length));
+  assert.deepEqual(sweep([item], [0.4, 0.9]), sweep(rows, [0.4, 0.9]));
+  assert.equal(engine.analyze(open(bill, [items.map(p => miss(p))])).workloads[0].status, 'Below quality target');
+});
+
+repeatRule('a filtered report blocks the same task without naming the other person', r => records(40 + r.below(30)), (items, r) => {
+  const name = 'Private' + r.below(1000), counts = '0,0,0';
+  const bill = usage.parse([usage.header, usageFor(counts), usageFor(counts, name)].join('\n'));
+  const failure = { ...miss(records(1, 2)[0]), critical: true, employee: name };
+  const rows = open(bill, [items.concat(failure)]), options = { employee: 'P' };
+  const [item] = engine.analyze(rows, options).workloads;
+  assert.equal(item.status, 'Critical failure');
+  const text = markdown(rows, item.key, options);
+  assert.ok(text.includes('This model made 1 serious mistake for another person.') && !text.includes(name));
+});
+
+test('a shorter group may reach 100 during the wait for consecutive passes', () => {
+  const items = records(500).map((p, i) => i >= 100 ? p : { ...p, date: day(i < 95 ? 3 : 2), outcome: i < 11 ? 'fail' : 'pass' });
+  const item = resultOf(items);
+  assert.equal(item.hold.needed, 15);
+  assert.equal(resultOf(items.concat(records(14, 4))).status, 'Recent failures');
+  assert.equal(resultOf(items.concat(records(15, 4))).status, 'Recommend');
+});
+
+test('a family averages only its sure answers in the sure view', () => {
+  const [a, b] = records(2), [c, d] = records(2, 2);
+  const unsure = item => ({ ...item, basis: 'judge', sure: false });
+  const item = resultOf([unsure(a), unsure(b), { ...miss(c), basis: 'person' }, miss(d, true), { ...records(1, 3)[0], basis: 'person' }]);
+  assert.deepEqual([item.sureView.checked, item.sureView.passed], [1, 0.5]);
+  assert.equal(item.checkDays.reduce((n, d) => n + d.checked, 0), 5);
+  assert.equal(item.pending, 1);
+  assert.ok(Math.abs(item.passed - 7 / 6) < 1e-12);
+  assert.equal(engine.showCount(item.passed), 'about 1');
+});
+
+// With equally many answers per family the sum of means is simply total passes
+// divided by days. Cache the support boundary, then run every possible approval
+// through the engine with the actual daily counts.
+test('60 fixed questions at 89.9% over 100 days and five repeats at 95%', () => {
+  const seed = 31122026, r = random(seed), trials = 2000, checked = 60;
+  const days = Array.from({ length: 100 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 0, i + 1)).toISOString().slice(0, 10), checked, passed: 0, critical: 0
+  }));
+  let allowed = 0;
+  const boundary = days.map((_, i) => {
+    while (engine.lowerBound(checked - (allowed + 1) / (i + 1), checked) >= engine.policy.threshold) allowed++;
+    return allowed;
+  });
+  let wrong = 0;
+  for (let run = 0; run < trials; run++) {
+    let failures = 0, approved = false;
+    for (const [i, d] of days.entries()) {
+      d.passed = 0;
+      for (let q = 0; q < checked; q++) if (r.next() < 0.899) d.passed++;
+      failures += checked - d.passed;
+      if (failures > boundary[i] || approved) continue;
+      const row = { checked, passed: checked - failures / (i + 1), checkDays: days.slice(0, i + 1), cost: 100, candidateCost: 10, critical: 0 };
+      approved = engine.verdict(row) === 'Recommend';
+    }
+    if (approved) wrong++;
+  }
+  const good = Array.from({ length: 5 }, (_, i) => records(1000, i + 1).map(p => r.next() < 0.95 ? p : miss(p))).flat();
+  const item = resultOf(good);
+  const result = 'seed ' + seed + ', 100 days: ' + wrong + '/' + trials + ' wrong approvals, five repeats: ' + (100 * item.rate).toFixed(2) + '%';
+  console.log(result);
+  assert.ok(wrong / trials < 0.05, result);
+  assert.ok(item.checked === 1000 && item.rate >= 0.94 && item.rate <= 0.96, result);
+});
+
+test('a rejected grade or label does not offset four grading errors among 35 accepts', () => {
+  const pairs = examples(40), labels = [];
+  for (const [i, p] of pairs.entries()) {
+    p.candidate.text = 'maybe';
+    p.judge = { model: 'grader', rubric: 'general-1' };
+    if (i < 4) { p.judge.error = 'Unreadable'; continue; }
+    p.judge.orders = [false, true].map(candidateFirst => ({ candidateFirst, current: 9, candidate: 9, critical: false }));
+    p.review = judge.combine(p.judge.orders);
+    labels.push({ id: p.id, choice: i === 39 ? 'current' : 'same', hash: judge.answerHash(p) });
+  }
+  for (const score of [9, 4]) {
+    const last = pairs.at(-1);
+    for (const order of last.judge.orders) order.candidate = score;
+    last.review = judge.combine(last.judge.orders);
+    assert.equal(judge.audit(pairs, labels).usable, false);
+    assert.equal(judge.assess(pairs, labels).decisions[0].judgeProof.usable, false);
+  }
+});
