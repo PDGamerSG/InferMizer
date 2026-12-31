@@ -41,7 +41,7 @@ const InferDecisionPage = (() => {
       : no ? `You keep the current model for this task. The smaller model may be tested again after a change, as a new test.`
       : shortest ? `You do not allow a switch now. The current model stays, and the test goes on. At best ${plural(shortest, 'more good answer')} ${shortest === 1 ? 'is' : 'are'} enough. Each bad one adds more.` : 'You do not allow a switch now. The current model stays, and the test may go on.';
     const worse = rejected + failed;
-    const why = stands === 'asked' ? safe(words.reason) : switched?.back ? safe(switched.back.text) : serious ? `The smaller model made ${plural(serious, 'serious mistake')}. The rule for this test: one is enough for a no.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) ? safe(words.reason)
+    const why = stands === 'asked' ? safe(words.reason) : switched?.back ? safe(switched.back.text) : serious ? `The smaller model made ${plural(serious, 'serious mistake')}. The rule for this test: one is enough for a no.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) || !stands && !yes && !no && item.status === 'Recommend' ? safe(words.reason)
       : `${count(worse)} of ${count(answers.length)} answers ${worse === 1 ? 'was' : 'were'} worse than today. That can be luck. Allowing for luck, it could be up to ${most} of 100. The rule for this test: a switch needs at most ${allowed} of 100.`;
     const same = shared(bad.slice(0, shown).map(one => one.request));
     const cases = bad.slice(0, shown).map((one, i) => `<div class="case"><p><strong>${i + 1}. ${one.serious ? 'Serious mistake' : 'Worse than the current answer'}</strong></p>`

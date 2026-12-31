@@ -101,12 +101,13 @@
   }
 
   // While somebody reads, the page says nothing that depends on which model won. The reader stops first.
+  // Missing answers count without a reader, so this holds before the first choice too.
   const reads = result => Boolean(result && (result.next || state.last)) && !state.stopped;
   function showReading(result) {
     const { item, pairs, labels } = state;
     $('readWait').hidden = Boolean(item);
     $('open').hidden = !item;
-    $('stop').hidden = !reads(result) || !result.read;
+    $('stop').hidden = !reads(result) || !(result.item.checked || result.item.critical);
     $('more').hidden = !result?.next || !state.stopped;
     if (!item) { for (const id of ['read', 'finished', 'readFiles', 'bar', 'copies', 'soFar']) $(id).hidden = true; $('count').textContent = ''; return; }
     $('columns').textContent = 'The first line names the columns: request, current_answer, smaller_answer.' + (item.people.length > 1 ? ' Add person, because ' + item.people.length + ' people do this task: ' + item.people.slice(0, 5).join(', ') + (item.people.length > 5 ? ' and others' : '') + '.' : '') + ' A date column is optional. A pairs file of the gateway works too.';
@@ -131,20 +132,22 @@
     $('finished').textContent = 'You read every answer in this file.';
     $('bar').hidden = !pairs.length;
     $('soFar').hidden = !shown || state.stopped;
-    $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? '. ' + result.settled + ' needed no reading, because both answers are equal or one is missing' : '') : '';
+    $('count').textContent = pairs.length ? result.read + ' read, ' + result.left + ' left' + (result.settled ? '. ' + result.settled + ' needed no reading, because both answers are equal, or one is missing or has a wrong form' : '') : '';
     $('bar').max = Math.max(1, result ? result.read + result.left : 1);
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
     // One line says if it is worth stopping. It does not say in whose favour. It looks at full tens of answers and
     // leaves the newest one out, so choosing, looking and undoing tells nothing about that choice.
     const tens = Math.max(0, Math.floor((labels.length - 1) / 10) * 10);
-    if (hint.pairs !== pairs || hint.tens !== tens) {
-      const then = tens ? InferStart.decide(state.rows, item, pairs, labels.slice(0, tens), limits, state.earlier, undefined, state.assumed || undefined, state.switched) : undefined;
-      hint = { pairs, tens, enough: Boolean(then?.item.checked) && InferStart.say(then, limits).tone !== 'wait' };
+    if (hint.pairs !== pairs || hint.item !== item || hint.tens !== tens) {
+      // A serious mark can only hit the smaller model. So it may not change this line.
+      const plain = labels.slice(0, tens).map(label => label.critical ? { ...label, critical: false } : label);
+      const then = tens ? InferStart.decide(state.rows, item, pairs, plain, limits, state.earlier, prepared, state.assumed || undefined, state.switched) : undefined;
+      hint = { pairs, item, tens, few: !then || then.read + then.settled < limits.minimum, enough: Boolean(then?.item.checked) && InferStart.say(then, limits).tone !== 'wait' };
     }
-    const { enough } = hint;
-    $('soFar').textContent = result.read + result.settled < limits.minimum ? 'At least ' + limits.minimum + ' different answers are needed for a yes. You can stop at any time.'
-      : enough ? 'There is enough for an answer. Stop to see it, or read on.' : 'Not enough for an answer yet. Read on.';
+    const { enough, few } = hint;
+    $('soFar').textContent = few ? 'At least ' + limits.minimum + ' different answers are needed for a yes. You can stop at any time.'
+      : enough ? 'There is enough for an answer. Stop to see it, or read on.' : 'Not enough answers for a comparison yet. Read on, or stop at any time.';
     const flip = InferStart.swapped(shown);
     $('request').textContent = request(shown);
     $('a').textContent = text(flip ? shown.candidate : shown.current);
@@ -171,8 +174,9 @@
       ...(shortest ? [make('li', {}, 'If the next ' + (shortest === 1 ? 'answer is' : shortest + ' answers are all') + ' good and each question is new, that could be enough.')] : []));
     else steps.push(
       make('li', {}, 'Stay with ' + item.current + ' for this task.'),
-      make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),
-      make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
+      ...(bad.length ? [make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.')]
+        : result.broken ? [make('li', {}, plural(result.broken, 'time') + ', ' + item.candidate + ' gave no answer or one in a wrong form. Look for the cause first. The calls may have failed.')] : []),
+      make('li', {}, 'To test a new instruction or another model, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     const doubt = InferStart.doubtful(state.pairs, state.labels, prepared), many = doubt.length;
     if (many) steps.unshift(make('li', {}, 'In ' + plural(many, 'answer') + ' that you accepted, the numbers are not the same as in today’s answer, or may differ. Look at ' + (many === 1 ? 'it' : 'them') + ' again before anybody signs. The list is below.'));
     $('next').hidden = false;
@@ -195,9 +199,9 @@
   }
 
   function showDecision(result) {
-    const ready = Boolean(result && !(reads(result) && state.labels.length) && (result.item.checked || result.item.critical));
+    const ready = Boolean(result && !reads(result) && (result.item.checked || result.item.critical));
     $('decisionWait').hidden = ready;
-    $('decisionWait').textContent = reads(result) && state.labels.length ? 'Hidden while you read, so that you judge without knowing who is ahead. Choose “Stop and see the decision” in step 3.' : 'Read some answers first.';
+    $('decisionWait').textContent = reads(result) && !$('stop').hidden ? 'Hidden while you read, so that you judge without knowing who is ahead. Choose “Stop and see the decision” in step 3.' : 'Read some answers first.';
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
     if (!ready) return;
@@ -213,7 +217,7 @@
   // After a switch. A new message can name a winner, so it waits until the reader stops. A warning from before stays on
   // the page, also while somebody reads, until a person confirms that the requests are back.
   function showWatch(result) {
-    const { switched } = state, open = reads(result) && state.labels.length, yes = result && !open && result.item.checked && InferStart.say(result, limits).tone === 'go';
+    const { switched } = state, open = reads(result), yes = result && !open && result.item.checked && InferStart.say(result, limits).tone === 'go';
     $('switch').hidden = !(switched ? state.redate : yes);
     $('switchButton').textContent = switched ? 'Save the day' : 'Start the weekly check';
     $('watch').hidden = !switched;
@@ -235,11 +239,14 @@
     $('redate').hidden = Boolean(switched.back);
   }
 
-  let prepared, previous, lastItem;
+  let prepared, previous, priced, lastItem;
   function render() {
     showCosts();
-    if (previous !== state.pairs) {
+    if (!state.example) $('exampleNote').textContent = '';
+    if (previous !== state.pairs || priced !== state.item) {
+      if (state.item) state.pairs = InferStart.price(state.pairs, state.item);
       previous = state.pairs;
+      priced = state.item;
       prepared = InferStart.prepare(previous);
     }
     const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared, state.assumed || undefined, state.switched) : undefined;
@@ -317,7 +324,9 @@
     $('exampleNote').textContent = state.example ? 'These answers are invented.' : '';
   });
   picked('answers', 'readProblem', content => {
-    const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()), state.switched && local());
+    // The costs are invented too. Step 1 also brings back what somebody read before under the same names.
+    if (state.example) throw Error('The task and the costs on this page belong to the example. Enter your own in step 1 first, then open your answers');
+    const { pairs, kept } = InferStart.renew(state.pairs, state.labels, InferStart.answers(content, state.item, local()), state.switched && local());
     Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false, last: undefined, stopped: false });
   });
   $('tasks').addEventListener('change', event => attempt('readProblem', () => {
@@ -377,7 +386,7 @@
   addEventListener('beforeunload', event => { if (unsaved) event.preventDefault(); });
   $('save').addEventListener('click', () => {
     remember();
-    download('first-decision.json', InferStart.save(state, [...works.values()].filter(work => place(work.item) !== place(state.item))), 'application/json');
+    download('first-decision.json', InferStart.save(state, [...works.values()].filter(work => state.example || place(work.item) !== place(state.item))), 'application/json');
     unsaved = false;
   });
   $('template').addEventListener('click', () => download('answers.csv', InferStart.template));
@@ -392,7 +401,7 @@
       state.rows = InferUsage.parse(state.csv);
       [state.item] = InferStart.tasks(state.rows);
       const sample = InferJudgeSample.pairs(), bad = new Set(sample.filter(pair => !InferJudge.passes(pair.review)).map(pair => pair.id));
-      state.pairs = sample.map(({ judge, review, ...pair }) => ({ ...pair, date: local(), task: state.item.task, employee: 'Team', team: 'Team' }));
+      state.pairs = sample.map(({ judge, review, ...pair }) => ({ ...pair, date: local(), task: state.item.task, employee: state.item.people[0], team: state.item.rows[0].team }));
       state.labels = InferStart.order(state.pairs).slice(0, 30).map(pair => ({ id: pair.id, hash: InferJudge.answerHash(pair), choice: bad.has(pair.id) ? 'current' : 'same', critical: false }));
       state.example = true;
       fill();
