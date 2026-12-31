@@ -130,8 +130,12 @@ const InferStart = (() => {
   }
 
   // One file holds the whole state, so that a person can go on another day.
-  function save({ csv, item, pairs, labels, earlier = [], kept = 0, example = false }) {
-    const data = { type: 'infermizer-first-decision', v: 2, csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false }) {
+    return { csv, earlier, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
+  }
+  function save(state, others = []) {
+    const works = others.map(work => ({ ...pack(work), csv: work.csv === state.csv ? undefined : work.csv }));
+    const data = { type: 'infermizer-first-decision', v: 2, ...pack(state), works };
     return JSON.stringify({ ...data, checksum: judge.hash(JSON.stringify(data)) });
   }
   function open(text) {
@@ -140,6 +144,10 @@ const InferStart = (() => {
     if (state?.type !== 'infermizer-first-decision' || ![1, 2].includes(state.v) || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels) || !Array.isArray(state.earlier ?? []) || !(state.earlier ?? []).every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since))) throw Error('This is not a file that this page saved');
     const { checksum, ...data } = state;
     if (state.v === 2 ? checksum !== judge.hash(JSON.stringify(data)) : checksum !== undefined) throw Error('The saved file changed or is incomplete. Open the original file');
+    const works = (state.works ?? []).map(work => unpack({ ...work, csv: work.csv ?? state.csv }));
+    return { ...unpack(state), works };
+  }
+  function unpack(state) {
     const rows = usage.parse(state.csv), item = tasks(rows).find(found => same(state, found));
     if (!item) throw Error('The saved task is not in its usage data');
     const lines = list => list.map(value => JSON.stringify(value)).join('\n');
@@ -165,16 +173,18 @@ const InferStart = (() => {
   // An equal answer passes and a failed call fails without a reader.
   const settled = pair => compare.decide(pair).outcome !== 'unscored';
 
+  // The page replaces the whole list on each import. Between clicks only labels change.
+  const prepare = pairs => order(pairs).map(pair => ({ pair, outcome: compare.decide(pair).outcome }));
+
   /** Only the fixed order can add passes. A known failure counts even beyond a gap. */
-  function progress(pairs, labels) {
+  function progress(pairs, labels, list = prepare(pairs)) {
     const read = new Map(judge.matchingLabels(pairs, labels).map(label => [label.id, label])), taken = [];
     let next, left = 0, count = 0;
-    for (const pair of order(pairs)) {
+    for (const { pair, outcome } of list) {
       const label = read.get(pair.id);
       if (label) {
         if (!next || label.critical || label.choice === 'current') { taken.push(pair); count++; }
       } else {
-        const { outcome } = compare.decide(pair);
         if (outcome === 'unscored') { next ??= pair; left++; }
         else if (!next || outcome === 'fail') taken.push(pair);
       }
@@ -236,8 +246,8 @@ const InferStart = (() => {
   }
 
   /** Decide once for all people, with the same single checks as the judge. */
-  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = []) {
-    const { taken, next, ...counts } = progress(pairs, labels);
+  function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], list) {
+    const { taken, next, ...counts } = progress(pairs, labels, list);
     const base = { task: item.task, current: item.current, candidate: item.candidate, cost: item.cost, candidateCost: item.candidateCost, requests: item.requests,
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
@@ -286,6 +296,6 @@ const InferStart = (() => {
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
   }
 
-  return { words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, swapped, progress, decide, limit };
+  return { words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

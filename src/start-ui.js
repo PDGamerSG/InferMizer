@@ -17,24 +17,39 @@
     make('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  const reading = file => { if (file.size > InferStart.limit) throw Error('The file is larger than 16 MB'); return file.text(); };
+  const reading = (file, id) => { if (id !== 'saved' && file.size > InferStart.limit) throw Error('The file is larger than 16 MB'); return file.text(); };
 
   // Each task and model pair keeps its own answers. A candidate that somebody read before counts as a try.
   const place = item => JSON.stringify([item.task, item.current, item.candidate]);
-  const start = pairs => pairs.reduce((first, pair) => pair.date < first ? pair.date : first, pairs[0].date);
+  function remember() {
+    if (!state.example && state.pairs.length) works.set(place(state.item), { ...state });
+  }
   function choose(item) {
-    const old = state.item, change = old && place(old) !== place(item);
-    if (change && !state.example) works.set(place(old), { pairs: state.pairs, labels: state.labels, kept: state.kept });
-    if (change) {
-      const related = old.task === item.task && old.current === item.current && !state.example, tries = related ? [...state.earlier] : [];
-      if (related && state.labels.length && !tries.some(one => one.candidate === old.candidate)) tries.push({ candidate: old.candidate, since: start(state.pairs) });
-      Object.assign(state, { pairs: [], labels: [], kept: 0, example: false, ...works.get(place(item)), earlier: tries.filter(one => one.candidate !== item.candidate) });
+    const prior = works.get(place(item));
+    const sameTask = one => one.task === item.task && one.current === item.current;
+    if (prior && prior.csv !== state.csv) {
+      const evidence = rows => rows.filter(row => sameTask(row) && (row.checked || row.compared || row.version))
+        .map(({ requests, cost, candidateCost, ...row }) => JSON.stringify(row));
+      const current = new Set(evidence(state.rows));
+      if (evidence(prior.rows).some(row => !current.has(row))) throw Error('This would remove earlier checks. Keep them in the usage CSV when changing costs');
     }
-    state.item = item;
+    const earlier = new Map();
+    if (!prior) for (const work of works.values()) {
+      if (!sameTask(work.item)) continue;
+      for (const one of work.earlier) earlier.set(one.candidate, one);
+      const { taken } = InferStart.progress(work.pairs, work.labels);
+      if (taken.length) {
+        const candidate = work.item.candidate, since = taken.reduce((day, pair) => pair.date < day ? pair.date : day, taken[0].date);
+        earlier.set(candidate, { candidate, since });
+      }
+    }
+    earlier.delete(item.candidate);
+    state = { ...empty(), earlier: [...earlier.values()], ...prior, csv: state.csv, rows: state.rows, item };
   }
   function costs(csv) {
     const rows = InferUsage.parse(csv), [first] = InferStart.tasks(rows);
-    Object.assign(state, { csv, rows });
+    remember();
+    state = { ...state, csv, rows };
     choose(first);
   }
 
@@ -132,18 +147,23 @@
     showNext(result, words);
   }
 
+  let prepared, previous;
   function render() {
     showCosts();
-    const result = state.pairs.length ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier) : undefined;
+    if (previous !== state.pairs) {
+      previous = state.pairs;
+      prepared = InferStart.prepare(previous);
+    }
+    const result = state.pairs.length ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
     showReading(result);
     showDecision(result);
   }
 
   // Say what went wrong beside its step, and leave the page as it was.
   async function attempt(id, work) {
-    const before = { ...state };
+    const before = { ...state }, saved = new Map(works);
     try { await work(); problem(id); render(); return true; }
-    catch (error) { state = before; problem(id, error.message.replace(/\.$/, '') + '.'); return false; }
+    catch (error) { state = before; works = saved; problem(id, error.message.replace(/\.$/, '') + '.'); return false; }
   }
 
   $('typed').addEventListener('submit', async event => {
@@ -162,15 +182,31 @@
   const picked = (id, where, work) => $(id).addEventListener('change', async event => {
     const [file] = event.target.files;
     event.target.value = '';
-    if (file) await attempt(where, async () => work(await reading(file)));
+    if (!file) return;
+    const current = state;
+    let content;
+    try { content = await reading(file, id); }
+    catch (error) { problem(where, error.message); return; }
+    if (state !== current) return problem(where, 'The task changed. Open the file again.');
+    await attempt(where, () => work(content));
   });
   picked('usage', 'costProblem', costs);
-  picked('saved', 'costProblem', content => { state = { ...empty(), ...InferStart.open(content) }; works = new Map(); fill(); $('exampleNote').textContent = ''; });
+  picked('saved', 'costProblem', content => {
+    const { works: others, ...loaded } = InferStart.open(content);
+    if ((works.size || state.pairs.length && !state.example) && !globalThis.confirm?.('Replace the work on this page? Cancel to save it first.')) throw Error('Save your work before replacing it');
+    works = new Map(others.map(one => [place(one.item), one]));
+    state = loaded;
+    fill();
+    $('exampleNote').textContent = state.example ? 'These answers are invented.' : '';
+  });
   picked('answers', 'readProblem', content => {
     const old = state.example ? [] : state.pairs, { pairs, kept } = InferStart.renew(old, state.labels, InferStart.answers(content, state.item, local()));
     Object.assign(state, { pairs, kept, labels: InferJudge.matchingLabels(pairs, state.labels), example: false });
   });
-  $('tasks').addEventListener('change', event => { choose(InferStart.tasks(state.rows)[event.target.value]); problem('readProblem'); render(); });
+  $('tasks').addEventListener('change', event => attempt('readProblem', () => {
+    remember();
+    choose(InferStart.tasks(state.rows)[event.target.value]);
+  }));
 
   $('choices').addEventListener('click', event => {
     const { choice } = event.target.dataset;
@@ -181,15 +217,17 @@
     $(shown ? 'request' : 'decisionTitle').focus();
   });
   $('undo').addEventListener('click', () => { state.labels = state.labels.slice(0, -1); render(); });
-  $('save').addEventListener('click', () => download('first-decision.json', InferStart.save(state), 'application/json'));
+  $('save').addEventListener('click', () => download('first-decision.json', InferStart.save(state, [...works.values()].filter(work => place(work.item) !== place(state.item))), 'application/json'));
   $('template').addEventListener('click', () => download('answers.csv', InferStart.template));
 
   // Invented answers. Thirty are read already, so that a visitor soon sees how a decision changes.
   $('example').addEventListener('click', async () => {
     await attempt('costProblem', () => {
-      if (state.item && !state.example) works.set(place(state.item), { pairs: state.pairs, labels: state.labels, kept: state.kept });
+      remember();
       state = empty();
-      costs(InferStart.typed({ task: 'Short team texts', current: 'Large', candidate: 'Small', requests: 2000, cost: 18, candidateCost: 1.8 }, local()));
+      state.csv = InferStart.typed({ task: 'Short team texts', current: 'Large', candidate: 'Small', requests: 2000, cost: 18, candidateCost: 1.8 }, local());
+      state.rows = InferUsage.parse(state.csv);
+      [state.item] = InferStart.tasks(state.rows);
       const sample = InferJudgeSample.pairs(), bad = new Set(sample.filter(pair => !InferJudge.passes(pair.review)).map(pair => pair.id));
       state.pairs = sample.map(({ judge, review, ...pair }) => ({ ...pair, date: local(), task: state.item.task, employee: 'Team', team: 'Team' }));
       state.labels = InferStart.order(state.pairs).slice(0, 30).map(pair => ({ id: pair.id, hash: InferJudge.answerHash(pair), choice: bad.has(pair.id) ? 'current' : 'same', critical: false }));

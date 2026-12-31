@@ -170,3 +170,87 @@ test('measured gateway costs cannot be replaced by a cheaper estimate', () => {
   const result = start.decide(rows, item, list, list.map(label));
   assert.equal(result.item.status, judge.assess(list, list.map(label)).decisions[0].status);
 });
+
+const page = require('./start-page');
+const equal = n => sheet(n).replaceAll(',Inbox', ',Desk');
+
+test('a rule-only trial counts even after visiting a different task', async () => {
+  const { enter, open, get } = page();
+  await enter(fields);
+  await open('answers', equal(50));
+  assert.match(get('decision').text, /Switch/);
+  await enter({ ...fields, task: 'Other' });
+  await enter({ ...fields, candidate: 'Second' });
+  await open('answers', equal(50));
+  assert.doesNotMatch(get('decision').text, /Switch/);
+});
+
+test('returning to the first candidate after saving keeps its serious mistake', async () => {
+  const { enter, open, get, saved, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(2));
+  get('seriousA').checked = get('seriousB').checked = true;
+  choose('same');
+  await enter({ ...fields, candidate: 'Second' });
+  await open('answers', equal(50));
+  get('save').events.click();
+  const back = page();
+  await back.open('saved', saved.at(-1));
+  await back.enter(fields);
+  assert.match(back.get('decision').text, /serious mistake/);
+});
+
+test('changing prices cannot remove a critical failure from usage', async () => {
+  const { enter, open, get } = page();
+  await open('usage', usage.header + ',compared,version\n' + daily('Ana', '10,9,1'));
+  await open('answers', equal(50));
+  assert.match(get('decision').text, /serious mistake/);
+  await enter(fields);
+  assert.doesNotMatch(get('decision').text, /Switch/);
+});
+
+test('a file read that fails late cannot undo a click', async () => {
+  const { enter, open, get, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(2));
+  const reading = open('answers', 'bad file');
+  get('seriousA').checked = get('seriousB').checked = true;
+  choose('same');
+  await reading;
+  await enter(fields);
+  assert.equal(get('decision').hidden, false);
+  assert.match(get('decision').text, /serious mistake/);
+});
+
+test('the page handles a click with 2000 open answers in under 100 ms', async t => {
+  const { enter, open, get, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(2000));
+  const before = performance.now();
+  choose('same');
+  const ms = performance.now() - before;
+  t.diagnostic('Page click ' + ms.toFixed(2) + ' ms');
+  assert.match(get('count').textContent, /1 read, 1999 left/);
+  assert.ok(ms < 100, ms + ' ms');
+});
+
+test('a saved file can exceed the size of the original table', async () => {
+  const { get, enter, open, choose, saved } = page();
+  await enter(fields);
+  await open('answers', sheet(2));
+  choose('same');
+  get('save').events.click();
+  const back = page();
+  await back.get('saved').events.change({ target: { files: [{ size: start.limit + 1, text: async () => saved.at(-1) }] } });
+  assert.equal(back.get('count').textContent, '1 read, 1 left');
+});
+
+test('opening a different saved file warns before replacing current labels', async () => {
+  const { get, enter, open, choose } = page();
+  await enter(fields);
+  await open('answers', sheet(2));
+  choose('same');
+  await open('saved', start.save({ item, csv, pairs: pairs(3), labels: [] }));
+  assert.equal(get('count').textContent, '1 read, 1 left');
+  assert.match(get('costProblem').textContent, /save|replace/i);
+});
