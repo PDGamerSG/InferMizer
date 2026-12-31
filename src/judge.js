@@ -450,16 +450,10 @@ Reply with one JSON object and nothing else:
       if (pair.judge?.orders) { const { review, ...rest } = pair; return { ...rest, unresolved: true }; }
       const total = judged.get(workload(pair));
       // Known failures always count. The choice depends only on the ID, never on the answer.
-      return total && compare.decide(pair).outcome === 'pass' && draw(pair.id) >= total.known / total.all ? { ...pair, unresolved: true } : pair;
+      return total && compare.decide(pair).outcome === 'pass' && parseInt(checkId(pair).slice(0, 8), 16) / 2 ** 32 >= total.known / total.all ? { ...pair, unresolved: true } : pair;
     });
   }
-  function draw(id) {
-    let value = 2166136261;
-    for (const c of id) value = Math.imul(value ^ c.codePointAt(0), 16777619);
-    value = Math.imul(value ^ value >>> 15, 2246822507);
-    value = Math.imul(value ^ value >>> 13, 3266489909);
-    return ((value ^ value >>> 16) >>> 0) / 2 ** 32;
-  }
+  const checkId = pair => hash(JSON.stringify([pair.id, answerHash(pair)]));
 
   // Keep the answers exactly as the person read them. A missing version
   // affects scoring, never the hash. An old critical warning still applies.
@@ -579,9 +573,8 @@ Reply with one JSON object and nothing else:
       const { date, employee, team, task, currentModel: current, candidateModel: candidate, judge, messages } = pair;
       const score = compare.decide(pair, options), outcome = score.outcome === 'unscored' ? 'ungraded' : score.outcome;
       const basis = outcome === 'ungraded' ? undefined : read.has(pair.id) ? 'person' : score.basis === 'review' ? 'judge' : 'rule';
-      const id = hash(JSON.stringify([pair.id, answerHash(pair)]));
-      const request = !messages?.length ? pair.id : options.copies === 'each' ? JSON.stringify(messages) :
-        compare.requestKey(messages).replace(/\s/g, '');
+      const id = checkId(pair);
+      const request = !messages?.length ? pair.id : compare.family(messages, options.copies);
       const amount = side => side.costMicros ?? (side.error || side.cut ? 0 : null);
       const grade = judge?.error ? 'error' : judge?.orders ? passes(pairs[i].review, options.tolerance) ? 'pass' : 'fail' : undefined;
       const grader = grade && ([current, candidate].includes(judge.model) ? 'self' : hash(JSON.stringify([judge.model, judge.rubric])));

@@ -395,3 +395,32 @@ test('wrong approvals at 89.9% stay below 5% across days, candidates and version
     assert.ok(wrong / trials < 0.05, result);
   }
 });
+
+test('independent label files can prove the judge, and a stricter goal rechecks that proof', () => {
+  const pairs = examples(150), labels = [];
+  for (const [i, pair] of pairs.entries()) {
+    pair.candidate.text = 'another answer';
+    const orders = [false, true].map(candidateFirst => ({ candidateFirst, current: 9, candidate: 9, critical: false, reason: '' }));
+    pair.judge = { model: 'grader', rubric: 'general-1', orders };
+    pair.review = judge.combine(orders);
+    if (i % 75 < 20) labels.push({ id: pair.id, choice: 'same', hash: judge.answerHash(pair) });
+  }
+  const files = [pairs.slice(0, 75), pairs.slice(75)].map(part => judge.checksFile(part, labels));
+  for (const file of files) assert.equal(reader.decide(reader.parse(file))[0].status, 'Judge not checked');
+  const bill = usage.parse(usage.header + '\n2026-12-01,P,T,Sort,big,small,500,5,0.5,0,0,0');
+  const rows = open(bill, files), result = engine.analyze(rows);
+  assert.equal(result.workloads[0].status, 'Recommend');
+  assert.equal(engine.analyze(rows, { limits: { minimum: 40, threshold: 0.95 } }).workloads[0].status, 'Judge not checked');
+  assert.deepEqual(sweep(totals(result), [0.9, 0.95]), sweep(rows, [0.9, 0.95]));
+});
+
+test('the daily chart uses the saving of the more expensive tied version', () => {
+  const pairs = ['a', 'b'].flatMap(version => examples(100).map(p => ({
+    ...p, id: version + p.id, candidate: { ...p.candidate, version, costMicros: version === 'a' ? 10 : 33 }
+  })));
+  const bill = usage.parse([usage.header, ...[1, 2, 3].map(d => day(d) + ',P,T,Sort,big,small,5,0.000005,0.000001,0,0,0')].join('\n'));
+  const result = engine.analyze(open(bill, [file(pairs)]));
+  assert.equal(result.workloads[0].version, 'b');
+  assert.equal(result.savings, 10);
+  assert.equal(result.series.reduce((sum, d) => sum + d.savings, 0), result.savings);
+});

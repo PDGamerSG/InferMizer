@@ -89,13 +89,14 @@ const InferChecks = (() => {
 
   // The grade before a person read the answer lets two files prove the same
   // judge together. Never borrow labels from another candidate or version.
-  function calibrate(list, threshold) {
+  function calibrate(list) {
     const graders = new Set(), seen = new Set();
     const counts = () => ({ size: 0, labels: 0, passed: 0 });
     const groups = { pass: counts(), fail: counts(), rule: counts() };
     let errors = 0;
     for (const r of list) {
       if (r.grader) graders.add(r.grader);
+      else if (r.basis === 'judge') graders.add('unknown');
       if (seen.has(r.family)) continue;
       seen.add(r.family);
       if (r.grade === 'error') errors++;
@@ -107,27 +108,29 @@ const InferChecks = (() => {
         if (r.outcome === 'pass') part.passed++;
       }
     }
-    if (!graders.size) return r => r.sure;
+    if (!graders.size || graders.size === 1 && graders.has('unknown')) return { sure: r => r.sure };
     const { pass, fail } = groups, labels = pass.labels + fail.labels, judged = pass.size + fail.size;
     const usable = graders.size === 1 && !graders.has('self') && labels >= 30 && pass.labels &&
       pass.labels - pass.passed <= 0.15 * pass.labels && errors <= 0.1 * (judged + errors);
-    const proven = usable && engine.supports(stratifiedLower(Object.values(groups)).low, threshold);
-    return r => r.basis === 'person' || r.basis === 'judge' && Boolean(r.grade && proven) ||
-      r.basis === 'rule' && (r.outcome === 'fail' || proven || judged > 0 && parseInt(r.id.slice(0, 8), 16) / 2 ** 32 < labels / judged);
+    const low = stratifiedLower(Object.values(groups)).low;
+    const sure = r => r.basis === 'person' || r.basis === 'rule' && (r.outcome === 'fail' ||
+      judged > 0 && parseInt(r.id.slice(0, 8), 16) / 2 ** 32 < labels / judged);
+    return { sure, proof: { labels, low, usable: Boolean(usable) } };
   }
 
   // Set the flag on export and recompute it after joining, with the same rule.
   function file(records) {
     const lines = [];
-    for (const { models, tested, planned } of collect(records).values()) {
-      const { task, current } = models.values().next().value[0];
+    for (const [id, { models, tested, planned }] of collect(records)) {
+      const [task, current] = JSON.parse(id);
       lines.push({ type: 'candidates', v: 1, task, current, tested: [...tested.values()], ...(planned > 1 && { planned }) });
       for (const list of models.values()) {
         const versions = new Map();
         for (const r of list) group(versions, r.version, () => []).push(r);
         for (const part of versions.values()) {
-          const sure = calibrate(part, engine.policy.threshold);
-          for (const r of part) lines.push({ ...r, sure: sure(r) });
+          const { sure, proof } = calibrate(part);
+          const proven = proof?.usable && engine.supports(proof.low, engine.policy.threshold);
+          for (const r of part) lines.push({ ...r, sure: sure(r) || Boolean(proven && r.outcome !== 'ungraded') });
         }
       }
     }
@@ -174,7 +177,9 @@ const InferChecks = (() => {
         // A failed retry of an old version on a later day cannot retire a
         // newer test. Keep the intervening versions until a pass confirms it.
         const lastPass = (known ? named : list).findLast(r => r.outcome === 'pass');
-        if (lastPass && lastPass.date < newest) for (const r of named) if (r.date >= lastPass.date) active.add(r.version);
+        if (lastPass && lastPass.date < newest && named.some(r => active.has(r.version) && r.outcome === 'pass')) {
+          for (const r of named) if (r.date >= lastPass.date) active.add(r.version);
+        }
         const groups = new Map();
         for (const r of list) group(groups, byPerson ? r.employee : undefined, () => []).push(r);
         for (const [employee, rows] of groups) {
@@ -182,7 +187,7 @@ const InferChecks = (() => {
           for (const version of [...active].sort()) {
             const part = rows.filter(r => r.version === version || !r.version || r.critical);
             const own = part.filter(r => r.version === version);
-            const sure = calibrate(own, limits.threshold);
+            const { sure, proof } = calibrate(own);
             const firstPass = own.find(r => r.outcome === 'pass')?.date;
             const all = view(part, null, known);
             const total = field => part.reduce((n, r) => n + r[field], 0);
@@ -192,6 +197,7 @@ const InferChecks = (() => {
               requests: part.length, excluded: rows.length - part.length, unknown: known ? part.filter(r => !r.version).length : 0,
               unknownCost: part.some(r => r.costMicros === null || r.candidateCostMicros === null),
               tested: trials, planned: floor, firstPass, single: true };
+            if (proof) input.judgeProof = proof;
             if (part.some(r => !sure(r) && r.outcome !== 'ungraded')) input.sureView = view(part, sure, known);
             views.push(input);
           }

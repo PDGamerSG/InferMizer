@@ -110,9 +110,11 @@ const InferEngine = (() => {
     }
     const all = one(row, limits);
     if (!row.sureView || row.critical || row.unmatched || all.reason === 'ending') return all;
+    if (row.judgeProof?.usable && supports(row.judgeProof.low, limits.threshold)) return all;
     const sure = one({ ...row, ...row.sureView }, limits);
     if (all.status === 'Recommend' && sure.status === 'Recommend') return all;
-    if (['price','free','cost'].includes(all.reason) || sure.status === 'Below quality target') return all.status === 'Recommend' ? sure : all;
+    if (['price','free','cost'].includes(all.reason)) return all;
+    if (sure.status === 'Below quality target') return { ...all, status: sure.status, reason: sure.reason, weak: sure.weak, savings: 0 };
     return { ...all, status: 'Judge not checked', reason: 'judge', savings: 0 };
   }
 
@@ -279,10 +281,8 @@ const InferEngine = (() => {
       }
       if (row.date < start || employee && employee !== name) continue;
       const group = accumulate(groups, key, { key, employee: name, team, task, current, candidate, candidateCost: 0 }, row);
-      const single = singles?.get(identity(row));
-      const amount = single ? reader.price(row, single) : row.candidateCost;
-      group.candidateCost += amount;
-      daily.push({ row, group, amount });
+      group.candidateCost += row.candidateCost;
+      daily.push({ row, group });
     }
     let cost = 0, savings = 0, requests = 0;
     for (const item of groups.values()) {
@@ -291,7 +291,6 @@ const InferEngine = (() => {
         const forBill = view => ({ ...view, cost: item.cost, requests: item.requests, candidateCost: reader.price(item, view),
           critical: Math.max(total.critical, view.critical), totalsCritical: total.critical });
         const priced = forBill(single);
-        priced.candidateCost = item.candidateCost;
         if (single.views) priced.views = single.views.map(forBill);
         Object.assign(item, priced);
       } else {
@@ -312,9 +311,16 @@ const InferEngine = (() => {
       savings += item.savings;
       requests += item.requests;
     }
-    for (const { row, group, amount } of daily) {
+    // Allocate the chosen version's saving. Round cumulative amounts once
+    // so the daily chart agrees with the headline down to the last micro.
+    const spent = new Map();
+    for (const { row, group } of daily) {
       const day = accumulate(daysMap, row.date, { date: row.date }, row);
-      if (group.savings) day.savings += row.cost - amount;
+      if (!group.savings) continue;
+      const before = spent.get(group) ?? 0, after = before + row.cost;
+      const share = amount => Math.round(amount / group.cost * group.savings);
+      day.savings += share(after) - share(before);
+      spent.set(group, after);
     }
     const workloads = [...groups.values()].sort(bySavings);
     return {

@@ -7,7 +7,7 @@ const { writeFileSync } = require('node:fs');
 const { parseArgs } = require('node:util');
 const checks = require('../src/checks');
 const { hash } = require('../src/judge');
-const { requestKey } = require('../src/compare');
+const { family } = require('../src/compare');
 const { assess } = require('../src/parity');
 
 const header = 'date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checked,passed,critical';
@@ -101,7 +101,7 @@ async function evaluate(lines, records) {
         const request = pair.messages ?? pair.prompt ?? pair.request;
         records.push({ type: 'check', v: 1, date, employee, team, task, current, candidate,
           id: hash(JSON.stringify([id, task, current, candidate, request, pair.current_result, pair.candidate_result])),
-          family: hash(request === undefined ? id : requestKey(request).replace(/\s/g, '')),
+          family: hash(request === undefined ? id : family(request)),
           outcome: candidateOK ? 'pass' : 'fail', critical: !candidateOK && critical, basis: 'rule', sure: true,
           costMicros: Number(baselineCost), candidateCostMicros: Number(trialCost) });
       }

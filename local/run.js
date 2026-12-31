@@ -8,7 +8,7 @@ const { findSource, underLoad } = require('./power');
 const { localCost, hostedCost, tokenPrice, usd } = require('./cost');
 const checks = require('../src/checks');
 const { hash } = require('../src/judge');
-const { requestKey } = require('../src/compare');
+const { family } = require('../src/compare');
 const { header, parse } = require('../src/usage');
 
 const help = `Usage: node local/run.js [options]
@@ -81,7 +81,7 @@ async function measure(tasks, ask, { now = () => performance.now(), progress = (
     } catch { reason = 'call failed'; }
     const elapsed = now() - began;
     examples.push({ task: item.task, id: hash(JSON.stringify([item.id, item.prompt, item.expected, reply?.text])),
-      family: hash(requestKey(item.prompt).replace(/\s/g, '')), outcome: reason ? 'fail' : 'pass',
+      family: hash(family(item.prompt)), outcome: reason ? 'fail' : 'pass',
       critical: Boolean(reason && item.critical), input: reply?.input ?? 0, output: reply?.output ?? 0, seconds: elapsed / 1000 });
     group.requests++;
     group.checked++;
