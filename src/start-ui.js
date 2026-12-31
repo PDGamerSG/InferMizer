@@ -98,7 +98,7 @@
     // The decision is further down. One line here says how far it is.
     const words = result.item.checked ? InferExplain.explain(result.item, limits) : undefined;
     $('soFar').textContent = !words ? 'At least ' + limits.minimum + ' answers are needed for a decision.'
-      : 'So far: ' + words.decision + '.' + (result.shortest ? ' ' + plural(result.shortest, 'more good answer') + ' in a row would be enough.' : '');
+      : 'So far: ' + words.decision + '.' + (result.shortest ? ' ' + plural(result.shortest, 'more good answer') + ' in a row could be enough. Each must answer a new question.' : '');
     const flip = InferStart.swapped(shown);
     $('request').textContent = request(shown);
     $('a').textContent = text(flip ? shown.candidate : shown.current);
@@ -115,7 +115,7 @@
       make('li', {}, 'Go on reading a few answers every week. A model can change without notice.'));
     else if (item.reason === 'recent' || item.status === 'More samples needed') steps.push(
       make('li', {}, left ? 'Read on. ' + plural(left, 'answer') + ' left in this file.' : 'Add new requests at the end of your table and open it again. Your labels stay.'),
-      ...(shortest ? [make('li', {}, 'If the next ' + (shortest === 1 ? 'answer is' : shortest + ' answers are all') + ' good, that is enough. Each bad one adds more.')] : []));
+      ...(shortest ? [make('li', {}, 'If the next ' + (shortest === 1 ? 'answer is' : shortest + ' answers are all') + ' good and each question is new, that could be enough.')] : []));
     else steps.push(
       make('li', {}, 'Stay with ' + item.current + ' for this task.'),
       make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),

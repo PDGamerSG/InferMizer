@@ -275,7 +275,9 @@ const InferStart = (() => {
     const result = priced(input);
     if (input.views) result.views = input.views.map(priced);
     Object.assign(result, engine.decide(result, limits));
-    return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? engine.fewest(result, limits) : null };
+    const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
+      new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
+    return { item: result, file, next, ...counts, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const words = answer => [answer.text, ...(answer.tools || []).map(call => 'Tool call: ' + call.name + ' ' + (typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments)))]
