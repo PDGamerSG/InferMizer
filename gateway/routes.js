@@ -11,10 +11,8 @@ class Refused extends Error {
   constructor(message, status = 409) { super(message); this.status = status; }
 }
 
-const { state, apply, workload, imported } = require('./log');
+const { state, apply, workload, imported, fold, oneName } = require('./log');
 
-// "Refund", "refund" and the same letters in full width are one task. "m²" and "m2" stay apart.
-const fold = name => name.normalize('NFC').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).trim().toLowerCase().replace(/\s+/g, ' ');
 const sameTask = (a, b) => a.current === b.current && a.candidate === b.candidate && fold(a.task) === fold(b.task);
 
 function percentile95(values) {
@@ -44,8 +42,9 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   const size = Math.max(200, settings.requests * 2);
 
   const find = (task, current) => [...active.values()].find(route => route.task === task && route.current === current);
-  // Each task has one name here, the first one in the log. Requests, reports and commands use it, so no spelling has
-  // checks, a hold or a switch of its own.
+  // Each task has one name here, the first one in the log or else in a request. Requests, reports and commands use it,
+  // so no spelling has checks, a hold or a switch of its own. The name is fixed at once: a second request can arrive
+  // before the first one has written anything.
   const known = new Map();
   let counted = '';
   function named(task) {
@@ -55,20 +54,10 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       counted = size;
       for (const item of [...evidence.values(), ...active.values()]) if (item.task && !known.has(fold(item.task))) known.set(fold(item.task), item.task);
     }
-    return known.get(fold(task)) ?? task;
+    if (!known.has(fold(task))) known.set(fold(task), task);
+    return known.get(fold(task));
   }
   const naming = work => input => work(input && typeof input === 'object' ? { ...input, task: named(input.task) } : input);
-  // An older version could write two spellings of one task to the log. Their checks, blocks and switches were counted
-  // apart, and nobody can join them safely afterwards.
-  function oneName() {
-    const first = new Map();
-    for (const { task } of [...evidence.values(), ...active.values()]) {
-      const old = first.get(fold(task));
-      if (old !== undefined && old !== task) throw new Error('The log holds two names for one task: “' + old + '” and “' + task + '”. Keep this folder, set another dataDir, '
-        + 'and send new checks there. Send critical failures again too, because the new folder does not know them.');
-      first.set(fold(task), task);
-    }
-  }
   const windowOf = id => {
     if (!windows.has(id)) windows.set(id, { candidate: [], current: [] });
     return windows.get(id);
@@ -115,9 +104,11 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       for (const entry of past) apply(journal, entry);
     } else if (past.length || saved.evidence?.some(item => item.blocked)) {
       for (const entry of past) apply(journal, entry);
-      commit(event('import', {}, { evidence: imported(journal, saved) }), true);
+      const old = imported(journal, saved);
+      oneName(old); // Before anything is written.
+      commit(event('import', {}, { evidence: old }), true);
     }
-    oneName(); // Before anything is written.
+    oneName([...evidence.values(), ...active.values()]);
     cards.configure(models);
     for (const item of evidence.values()) {
       const card = cards.raw(item);
