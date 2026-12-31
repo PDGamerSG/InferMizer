@@ -65,3 +65,13 @@ test('a version 1 file still opens and old sure flags cannot qualify a judge', (
   lines.push('{"type":"end","v":1,"checks":100,"candidates":0}');
   assert.equal(checks.decide(checks.parse(lines.join('\n')))[0].status, 'Judge not checked');
 });
+
+test('looking after every five labels used to approve too many models just below the goal', () => {
+  const { labels } = require('../evaluation/labels');
+  const result = labels({ rate: 0.899, passBad: 1, answers: 300, runs: 500 });
+  assert.ok(result.old > 0.07 && result.now > 0 && result.now <= 0.05, JSON.stringify(result));
+  const several = labels({ rate: 0.899, passBad: 1, answers: 300, candidates: 5, runs: 200 });
+  assert.ok(several.old > 0.25 && several.now <= 0.05, JSON.stringify(several));
+  const good = labels({ rate: 0.95, passBad: 0.3, answers: 300, runs: 100 });
+  assert.ok(good.now > 0.7 && good.now <= good.old, JSON.stringify(good));
+});
