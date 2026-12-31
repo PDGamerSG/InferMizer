@@ -208,7 +208,7 @@
     }
     const shown = switched.back ? { state: 'back', title: switched.back.title, text: switched.back.text + ' Found on ' + switched.back.date + '.' }
       : open ? { state: 'read', title: 'Hidden while you read', text: 'Stop in step 3 to see how the smaller model does.' } : switched.now;
-    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', done: 'go' }[shown.state] ?? 'wait') }, make('p', { class: 'decision-title' }, shown.title), make('p', {}, shown.text)));
+    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', done: 'go' }[shown.state] ?? 'wait') }, make('p', { class: 'decision-title' }, shown.title), ...(shown.parts ?? [shown.text]).map(part => make('p', {}, part))));
     $('returned').hidden = !switched.back;
     $('redate').hidden = Boolean(switched.back);
   }
