@@ -50,8 +50,12 @@ const InferDrift = (() => {
     const status = result.high < 0 ? 'Worse' : result.low > 0 ? 'Better' : 'Steady';
     // A worse answer in the earlier window must never lift a hold. Check
     // whether even a perfect earlier window could have triggered one.
-    const sensitive = difference(recent, { ...before, passed: before.checked }).high < 0;
-    return { status, recent, before, sensitive, ...result };
+    const held = failures => difference({ checked: recent.checked, passed: recent.checked - failures }, { checked: before.checked, passed: before.checked }).high < 0;
+    const sensitive = held(recent.checked - recent.passed);
+    // How many failures the newest window may have, to tell the reader what ends the hold.
+    let allowed = 0;
+    while (allowed < recent.checked && !held(allowed + 1)) allowed++;
+    return { status, recent, before, sensitive, allowed, ...result };
   }
 
   // One result per workload, using the same grouping as the engine.

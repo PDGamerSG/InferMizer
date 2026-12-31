@@ -5,55 +5,38 @@ const { prices } = require('./config');
 const { guard } = require('../src/rollout');
 const engine = require('../src/engine');
 const { verdict } = engine;
-const { penaltyFor } = require('./scorecards');
-const { decide } = require('../src/compare');
+const { penaltyFor, outcomeOf } = require('./scorecards');
 
 class Refused extends Error {
   constructor(message, status = 409) { super(message); this.status = status; }
 }
 
-const workload = ({ task, current, candidate }) => JSON.stringify([task, current, candidate]);
+const { state, apply, workload, imported } = require('./log');
 
 function percentile95(values) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
 }
 
-/**
- * Live routes: each gives a candidate a share of one task's traffic on one model. Every
- * result on live traffic is judged at once. `log` and `save` throw when they cannot write.
- * `targets` names the models behind a pair of names. Evidence about other models is discarded.
- */
-function routes({ settings, policy, cards, saved = {}, log, save, targets, currentVersion = () => true, now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
-  const active = new Map((saved.routes ?? []).map(route => [route.id, route]));
-  let unsaved = false, configured;
-  const evidence = new Map((saved.evidence ?? []).map(item => [workload(item), item]));
-  cards.epochs(item => evidence.get(workload(item))?.epoch);
+// The running maps are a projection of the log. Embedded callers may also request a snapshot.
+function routes({ settings, policy, cards, saved = {}, journal = state(), log, save, targets, currentVersion = () => true,
+  now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
+  const { active, evidence, checks, windows } = journal;
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const modelChanged = 'Model changed. Send new checks';
-  const unlogged = [], checks = new Map();
-  for (const [id, results] of saved.checks ?? []) {
-    if (!active.has(id) || !Array.isArray(results)) continue;
-    checks.set(id, results.slice(-200).filter(value => ['pass', 'fail', 'unscored'].includes(value)));
-  }
-  // Orders evidence and overrides. A clock can move back, or give two events the same time.
-  let sequence = Math.max(0, ...[...evidence.values(), ...active.values()].flatMap(item => [item.sequence ?? 0, item.blocked ?? 0, item.override ?? 0]));
-  for (const item of evidence.values()) if (item.critical && !item.blocked) item.blocked = item.sequence = ++sequence;
-  for (const item of evidence.values()) {
-    // Import the current batch and the one discarded batch remembered by older files.
-    item.starts ??= 0;
+  const unlogged = [];
+  let configured, broken = false;
+  cards.observe(item => evidence.get(workload(item))?.epoch, expire, now, penaltyOf);
+  for (const item of saved.evidence ?? []) {
     item.seen ??= [];
+    item.starts ??= 0;
     for (const old of [item, item.discarded]) if (old?.checked !== undefined) remember(item, old);
-    if (item.targets !== targets(item.current, item.candidate) || (item.at === 0 && !item.forgotten)) {
-      retire(item, modelChanged);
-    }
+    if (item.critical && !item.blocked) item.blocked = 1;
+    journal.sequence = Math.max(journal.sequence, item.sequence ?? 0, item.blocked ?? 0);
+    evidence.set(workload(item), item);
   }
-  // The two files are written separately. A late scorecard write must not undo a reset.
-  for (const card of cards.save()) {
-    const item = evidence.get(workload(card));
-    if (item?.epoch && card.epoch !== item.epoch) cards.reset(item);
-  }
-  const windows = new Map(); // Live results of the current step. A restart begins the step again.
+  for (const route of saved.routes ?? []) active.set(route.id, route);
+  for (const [id, list] of saved.checks ?? []) checks.set(id, list);
   const size = Math.max(200, settings.requests * 2);
 
   const find = (task, current) => [...active.values()].find(route => route.task === task && route.current === current);
@@ -64,61 +47,83 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   const totals = list => ({ requests: list.length, errors: list.filter(item => !item.ok).length,
     p95: percentile95(list.filter(item => item.ok).map(item => item.milliseconds)) });
 
-  /**
-   * Run once at the start. A route saved under another configuration could point to a missing
-   * or a different model, or to a wrong step. `logged` maps a route to its last logged action:
-   * a rollback that was logged but not saved must not come back to life.
-   */
-  function check(models, logged, past = []) {
+  const event = (action, route, fields) => ({ at: new Date(now()).toISOString(), action, id: route.id, task: route.task,
+    current: route.current, candidate: route.candidate, ...fields });
+  const snapshot = () => save?.({ routes: [...active.values()], evidence: [...evidence.values()], checks: [...checks] });
+
+  function retry() {
+    try {
+      while (unlogged.length) { log(unlogged[0]); unlogged.shift(); }
+      if (broken) log({ ...event('resume', {}), format: 1 });
+      broken = false;
+    } catch { broken = true; }
+    return !broken;
+  }
+
+  // Only a stop or a block may take effect before its record is durable.
+  function commit(entry, stop = false) {
+    entry.format = 1;
+    if (stop) apply(journal, entry);
+    try {
+      if (broken && !retry()) throw new Error();
+      log(entry);
+    } catch {
+      broken = true;
+      if (!stop) throw new Refused('Cannot write rollouts.jsonl. Candidate traffic is paused.', 500);
+      unlogged.push(entry);
+    }
+    if (!stop) apply(journal, entry);
+    if (!broken) snapshot();
+  }
+
+  // Use the same log reader for embedded gateways that supply past entries in memory.
+  function check(models, _logged, past = []) {
     configured = models;
+    if (past.some(entry => entry.format)) {
+      evidence.clear();
+      active.clear();
+      checks.clear();
+      for (const entry of past) apply(journal, entry);
+    } else if (past.length || saved.evidence?.some(item => item.blocked)) {
+      for (const entry of past) apply(journal, entry);
+      commit(event('import', {}, { evidence: imported(journal, saved) }), true);
+    }
     cards.configure(models);
-    for (const item of evidence.values()) checkPrices(item);
-    // The log can be newer than the state, or the only copy left. Never recover a positive verdict from it.
-    const last = new Map();
-    for (const entry of past) {
-      if (!['critical', 'clear'].includes(entry.action) || !entry.sequence) continue;
-      sequence = Math.max(sequence, entry.sequence);
-      const key = workload(entry);
-      if (entry.sequence > (last.get(key)?.sequence ?? 0)) last.set(key, entry);
-    }
-    for (const [key, entry] of last) {
-      const item = evidence.get(key);
-      if (entry.sequence <= (item?.sequence ?? 0)) continue;
-      const { task, current, candidate, since, starts, compared } = entry;
-      evidence.set(key, { task, current, candidate, since, starts, compared, sequence: entry.sequence,
-        seen: [...(entry.seen ?? item?.seen ?? [])], epoch: entry.sequence, through: entry.at.slice(0, 10), prices: prices(models, current, candidate),
-        targets: targets(current, candidate), forgotten: 'More samples needed',
-        ...(entry.action === 'critical' && { blocked: entry.sequence }) });
-      cards.reset(evidence.get(key));
-      unsaved = true;
-    }
-    // Back up blocks from older files or from a failed log write.
-    for (const [key, item] of evidence) if (item.blocked && last.get(key)?.sequence !== item.blocked) logCritical(item);
-    for (const route of [...active.values()]) {
-      if (logged.get(route.id) === 'roll back') {
-        const rollback = past.findLast(entry => entry.id === route.id && entry.action === 'roll back');
-        if (rollback?.by !== 'operator') retire(route, rollback?.reason ?? 'Switch rolled back');
-        active.delete(route.id);
-        checks.delete(route.id);
-        safely(persist);
-        continue;
+    for (const item of evidence.values()) {
+      const card = cards.raw(item);
+      if (item.targets !== targets(item.current, item.candidate)) retire(item, item.forgotten && !item.targets ? item.forgotten : modelChanged);
+      else if (item.copy && item.copy !== card?.event) retire(item, 'Missing or older scorecard. Send new checks');
+      else {
+        if (card && item.epoch !== card.epoch) cards.reset(item);
+        checkPrices(item);
       }
-      if (!logged.has(route.id)) end(route, 'The saved switch has no log entry', 'gateway');
-      else if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
+    }
+    if (active.size) {
+      try { commit(event('resume', {})); } catch { /* Leave all traffic on the current models. */ }
+    }
+    for (const route of [...active.values()]) {
+      if (!models.has(route.current) || !models.has(route.candidate) || settings.steps[route.step] !== route.share) {
         end(route, 'The configuration changed', 'gateway');
       } else if (route.targets !== targets(route.current, route.candidate)) end(route, 'A model name now points to another model', 'gateway');
-      else allowed(route);
-    }
-    // A full disk may have lost both records of a rollback. Prove that the state can be saved first.
-    if (active.size && !safely(persist)) {
-      for (const route of [...active.values()]) end(route, 'Cannot save the switch at startup', 'gateway');
+      else if (!retry()) end(route, 'Cannot write the rollout log', 'gateway');
+      else review(route);
     }
   }
 
+  for (const item of evidence.values()) if (item.at === 0 && !item.forgotten) retire(item, modelChanged);
+
   /** How much stronger the evidence must be, over all candidates from copies and from supplied evidence. */
   function penaltyOf({ task, current, candidate }) {
-    const same = [...evidence.values()].filter(item => item.task === task && item.current === current);
-    return penaltyFor([...cards.candidates(task, current), ...same], candidate, policy.threshold);
+    const item = evidence.get(workload({ task, current, candidate }));
+    const route = find(task, current);
+    if (route?.candidate === candidate && route.penalty) return Math.max(route.penalty, item?.penalty ?? 1);
+    return penaltyNow(item ?? { task, current, candidate, since: today() });
+  }
+
+  function penaltyNow(item) {
+    const { task, current, candidate } = item;
+    const same = [...evidence.values()].filter(other => other.task === task && other.current === current && other.candidate !== candidate);
+    return penaltyFor([...cards.candidates(task, current), ...same, item], candidate, policy.threshold);
   }
 
   function worseSince(card, before) {
@@ -134,9 +139,9 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   function checkPrices(item) {
     const quote = prices(configured, item.current, item.candidate);
     if (configured && item.prices !== quote) {
-      item.prices = quote;
-      item.repriced = true;
-      unsaved = true;
+      const card = cards.raw(item), copy = item.copy && randomUUID();
+      update('price', { ...item, copy, prices: quote, priceDay: today(), repriced: true }, { reason: 'Price changed' }, true); // It only restricts, so it acts first.
+      if (card && copy) card.event = copy;
     }
   }
 
@@ -147,37 +152,41 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     if (!(now() - item.at < policy.evidenceDays * 86400000)) return 'Evidence expired. Send new checks';
   }
 
+  function expire(place) {
+    const item = evidence.get(workload(place)), card = cards.raw(place);
+    const reason = expired(item) || (card?.all.pairs && expired({ checked: card.all.pairs, at: card.newest }));
+    if (reason) retire(recordFor(place), reason, false, reason.startsWith('Candidate version') ? 'reset' : 'expire');
+  }
+
   function status(item, override = 0) {
-    const supplied = evidence.get(workload(item)), reason = expired(supplied);
-    if (reason) {
-      retire(item, reason);
-      safely(persist);
-    }
+    expire(item);
+    let supplied = evidence.get(workload(item));
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
-    // The end of the evidence ends the override too, so an older block applies again.
-    if (supplied?.blocked && (supplied.blocked > override || supplied.epoch > override)) return 'Critical failure';
-    if (supplied) checkPrices(supplied);
+    if (supplied) { checkPrices(supplied); supplied = evidence.get(workload(item)); }
+    // A block applies again when the switch that covered it ends.
+    if (supplied?.blocked && (supplied.blocked > override || supplied.cancelled > override)) return 'Critical failure';
     const fresh = supplied?.checked !== undefined && !supplied.forgotten;
     // Only the checks already known when the operator gave the reason are covered.
-    if (override && !(supplied?.epoch > override)) {
+    if (override && !(supplied?.cancelled > override)) {
       if (card && worseSince(card, item.accepted)) return 'Below quality target';
       if (!fresh || supplied.sequence <= override) return;
+      if (supplied.hold) return 'On hold';
+      if (verdict(supplied, policy) === 'No savings') return 'No savings';
+      return;
     }
     if (card?.missed) {
       // Keep a proven miss visible and keep sparing copies. It can veto a switch, never support one.
-      if (!supplied?.failed && !find(item.task, item.current)) {
+      if (!supplied?.failed && find(item.task, item.current)?.candidate !== item.candidate) {
         retire(item, 'Below quality target', true);
-        safely(persist);
       }
       return 'Below quality target';
     }
     if (supplied?.failed) {
-      retire(item, 'Answers got worse. Send new checks');
-      safely(persist);
-      return supplied.forgotten;
+      return retire(item, 'Answers got worse. Send new checks').forgotten;
     }
+    if (fresh && supplied.hold) return 'On hold';
     if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today())) return 'Price expired';
-    if (card?.repriced || (supplied?.repriced && !card?.measured)) return 'Cost unknown';
+    if (!card?.measured && (supplied?.repriced || (card?.repriced && !(fresh && supplied.priceDay < supplied.newest)))) return 'Cost unknown';
     if (fresh) {
       const measured = card?.measured ? { cost: card.cost, candidateCost: card.candidateCost } : {};
       return verdict({ ...supplied, ...measured, penalty }, policy);
@@ -187,15 +196,17 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
 
   // Counts behind a promotion decision, including supplied checks and any price measured on copies.
   function decisions() {
+    for (const route of active.values()) allowed(route);
     const all = new Map([...cards.save(), ...evidence.values()].map(item => [workload(item), item]));
     return [...all.values()].map(({ task, current, candidate }) => {
       const place = { task, current, candidate }, result = status(place), penalty = penaltyOf(place);
       const card = cards.get(task, current, candidate, penalty), item = evidence.get(workload(place));
       const supplied = item?.checked !== undefined && !item.forgotten && !card?.missed ? item : null;
-      const costs = card?.measured || card?.repriced || item?.repriced ? card : supplied ?? card;
+      const costs = card?.measured || item?.repriced ? card : supplied ?? card;
       return { ...place, status: result, checked: supplied?.checked ?? card?.pairs ?? 0, passed: supplied?.passed ?? card?.passed ?? 0,
         cost: costs?.cost, candidateCost: costs?.candidateCost, penalty,
-        ...(result === 'More samples needed' && item?.reason && { reason: item.reason }) };
+        ...(item?.hold && { hold: item.hold, reason: item.hold }),
+        ...(result === 'More samples needed' && item?.forgotten && item.reason && { reason: item.reason }) };
     });
   }
 
@@ -211,25 +222,24 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     return false;
   }
 
-  const event = (action, route, fields) => ({ at: new Date(now()).toISOString(), action, id: route.id, task: route.task,
-    current: route.current, candidate: route.candidate, ...fields });
-  function persist(added = []) {
-    unsaved = true;
-    save({ routes: [...active.values(), ...added], evidence: [...evidence.values()], checks: [...checks] });
-    unsaved = false;
-  }
-  function safely(work) { try { work(); return true; } catch { return false; } }
-
-  function logCritical(item) {
-    const { blocked, since, starts, compared, critical, seen } = item;
-    const entry = event('critical', item, { sequence: blocked, since, starts, compared, critical, seen: [...seen] });
-    if (!safely(() => log(entry))) unlogged.push(entry);
+  function update(action, next, fields = {}, stop = false) {
+    const { seen, ...item } = next, previous = evidence.get(workload(item));
+    // Charge the field of candidates when this pair supplies new evidence.
+    if (action === 'copy' || action === 'evidence' || item.compared !== previous?.compared) item.penalty = penaltyNow(item);
+    const remember = seen.slice(previous?.seen.length ?? 0);
+    commit(event(action, item, { ...fields, item, ...(remember.length && { remember }) }), stop);
+    return evidence.get(workload(item));
   }
 
-  /** Write what a full disk refused earlier. */
-  function retry() {
-    while (unlogged.length && safely(() => log(unlogged[0]))) unlogged.shift();
-    if (unsaved) safely(persist);
+  function copy(place, totals) {
+    const item = recordFor(place);
+    const copy = randomUUID();
+    try { update('copy', { ...item, copy, totals }); }
+    catch (error) {
+      retire(item, 'Cannot log a comparison. Send new checks');
+      throw error;
+    }
+    return copy;
   }
 
   function supply(input) {
@@ -239,7 +249,8 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
       throw new Refused('Evidence needs whole numbers for cost and candidateCost (USD micros), checked, passed and critical', 400);
     }
     if (!(Number.isInteger(tried) && tried >= 1 && tried <= 100)) throw new Refused('compared must be the number of tested models, from 1 to 100', 400);
-    const { newest, version } = input;
+    const { newest, version, hold } = input;
+    if (hold !== undefined && (typeof hold !== 'string' || !hold.trim() || hold.length > 200)) throw new Refused('hold needs 1 to 200 characters', 400);
     if (newest !== undefined && (typeof newest !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(newest) ||
         !Number.isFinite(Date.parse(newest)) || new Date(newest).toISOString().slice(0, 10) !== newest)) {
       throw new Refused('newest must be a date such as 2026-12-31', 400);
@@ -247,44 +258,56 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     if (version !== undefined && (typeof version !== 'string' || !version.trim())) throw new Refused('version must name the candidate version', 400);
     if (input.digest !== undefined && (typeof input.digest !== 'string' || !/^[a-f0-9]{64}$/i.test(input.digest))) throw new Refused('digest must be a SHA-256 hex string', 400);
     const digest = input.digest?.toLowerCase();
-    const item = recordFor(input);
-    const stale = expired(item);
-    if (stale) retire(item, stale);
-    checkPrices(item);
-    item.compared = Math.max(tried, item.compared ?? 1);
-    const batch = { checked, passed, cost, candidateCost, critical, digest, version, newest, at: newest ? Date.parse(newest) : now() };
-    const repeated = remember(item, batch);
+    expire(input);
+    checkPrices(recordFor(input));
+    let item = recordFor(input);
+    const batch = { checked, passed, cost, candidateCost, critical, digest, version, newest, hold, at: newest ? Date.parse(newest) : now() };
     let refusal = expired({ ...batch, candidate });
-    if (newest && newest <= item.through) refusal = 'Checks predate the last reset. Send newer checks';
+    // A reset seen while the clock was ahead cannot set a limit in the future.
+    const through = journal.resets.get(workload(item))?.findLast(day => day <= today());
+    if (newest && newest <= through) refusal = 'Checks predate the last reset. Send newer checks';
+    const repeated = !refusal && remember(item, batch);
+    if (!refusal) item.compared = Math.max(tried, item.compared ?? 1);
     if (critical) {
-      item.blocked = ++sequence;
-      retire(item, 'Critical failure');
-      logCritical(item);
+      item.hold = hold;
+      item = block(item, { report: batch, critical });
+    } else if (refusal) {
+      if (item.checked === undefined && !item.forgotten) item.forgotten = refusal;
+      update('decline', item, { report: batch, reason: refusal });
     } else if (repeated) {
-      // A repeat can take away an approval, never grant one or extend its lifetime.
-      if (item.forgotten || item.checked !== checked || item.passed !== passed || item.digest !== digest) {
-        refusal ??= (item.reason ?? 'Evidence already seen') + '. Send different checks';
-        if (status(item) === 'Recommend' && verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend') {
-          retire(item, refusal);
-        }
-      }
-    } else if (!refusal) {
+      // Repeats may strengthen a restriction, never refresh or grant permission.
+      const same = !item.forgotten && item.checked === checked && item.passed === passed && item.digest === digest;
+      if (!same) refusal = (item.reason ?? 'Evidence already seen') + '. Send different checks';
+      if (hold && !item.hold) { item.hold = hold; item.sequence = journal.sequence + 1; }
+      const fields = { report: batch, reason: refusal ?? 'Evidence already seen' };
+      if (!same && status(item) === 'Recommend' && (hold || verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend')) {
+        item = retire(item, refusal, false, 'repeat', fields);
+      } else item = update('repeat', item, fields);
+    } else {
       if (!item.forgotten && item.checked !== undefined && (passed < item.passed || checked - passed < item.checked - item.passed)) item.starts++;
-      Object.assign(item, batch, { sequence: ++sequence, forgotten: undefined });
-      if (checked >= policy.minimum && engine.sequence(passed, checked).high < policy.threshold) retire(item, 'Below quality target');
+      Object.assign(item, batch, { sequence: journal.sequence + 1, forgotten: undefined });
+      if (item.priceDay) item.repriced = !(item.priceDay < newest);
+      if (checked >= policy.minimum && engine.sequence(passed, checked).high < policy.threshold) {
+        item = retire(item, 'Below quality target', false, 'evidence', { report: batch });
+      } else item = update('evidence', item, { report: batch }, Boolean(hold));
     }
-    if (refusal && item.checked === undefined && !item.forgotten) item.forgotten = refusal;
+    const result = item.blocked ? 'Critical failure' : refusal ?? status(item);
     const route = find(task, current);
-    if (route) review(route);
-    safely(persist);
-    return { status: item.blocked ? 'Critical failure' : refusal ?? status(item) };
+    if (route?.candidate === candidate) review(route);
+    return { status: result, ...(hold && { hold }), ...(repeated && { repeated: true }) };
+  }
+
+  function block(item, fields) {
+    item.blocked = journal.sequence + 1;
+    return retire(item, 'Critical failure', false, 'critical', fields);
   }
 
   function recordFor({ task, current, candidate }) {
     const key = workload({ task, current, candidate });
-    if (!evidence.has(key)) evidence.set(key, { task, current, candidate, since: today(), starts: 0, seen: [],
-      prices: prices(configured, current, candidate), targets: targets(current, candidate) });
-    return evidence.get(key);
+    const previous = evidence.get(key);
+    if (previous) return { ...previous, seen: [...previous.seen] };
+    return { task, current, candidate, since: today(), starts: 0, seen: [],
+      prices: prices(configured, current, candidate), targets: targets(current, candidate) };
   }
 
   // Keep identities, never prompts. A digest also recognizes a report with edited totals.
@@ -292,21 +315,35 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   function remember(item, { checked, passed, digest, newest }) {
     const counts = checked + '/' + passed;
     const repeated = digest && newest ? item.seen.includes(digest) : item.seen.includes(counts) || (digest && item.seen.includes(digest));
+    if (repeated) return true;
     for (const key of [counts, digest]) if (key && !item.seen.includes(key)) item.seen.push(key);
     return repeated;
   }
 
   // End both sources together. Keep the critical block, batch identities and the cost of another start.
-  function retire(place, reason, failed = false) {
-    const item = recordFor(place), card = cards.get(item.task, item.current, item.candidate);
-    if (card) remember(item, { checked: card.pairs, passed: card.passed });
-    // A failed card is still visible for diagnosis. Charge the next start when it is actually reset.
-    if (!failed && (!item.forgotten || card)) item.starts = Math.max(item.starts ?? 0, card?.starts ?? 0) + 1;
-    Object.assign(item, { failed, forgotten: reason, reason, through: [today(), item.through ?? ''].sort().at(-1), sequence: ++sequence, epoch: sequence,
-      targets: targets(item.current, item.candidate) });
+  function retire(place, reason, failed = false, action = 'reset', fields = {}) {
+    const item = place.seen && !place.all ? { ...place, seen: [...place.seen] } : recordFor(place);
+    const card = cards.get(item.task, item.current, item.candidate);
+    if (card || item.totals) remember(item, item.totals ?? { checked: card.pairs, passed: card.passed });
+    if (!failed && (!item.forgotten || card || item.copy)) item.starts = Math.max(item.starts, cards.raw(item)?.starts ?? 0) + 1;
+    const sequence = journal.sequence + 1;
+    Object.assign(item, { failed, forgotten: reason, reason, through: today(),
+      sequence, epoch: sequence, targets: targets(item.current, item.candidate) });
+    if (action !== 'expire') item.cancelled = sequence;
+    if (!failed) { delete item.copy; delete item.totals; }
+    if (reason === modelChanged || action === 'clear') delete item.hold;
+    if (reason === modelChanged || !item.prices) {
+      item.prices = prices(configured, item.current, item.candidate);
+      delete item.repriced;
+      delete item.priceDay;
+    }
+    if (action === 'roll back') {
+      item.forgotten = 'More samples needed';
+      item.reason = 'Automatic rollback. New checks needed. ' + reason;
+    }
+    const result = update(action, item, { reason, ...fields }, action !== 'clear');
     cards.reset(item, failed);
-    unsaved = true;
-    return item;
+    return result;
   }
 
   /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */
@@ -314,14 +351,9 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
     const item = evidence.get(workload({ task, current, candidate }));
     if (!item?.blocked) throw new Refused('No critical failure for this task and these models', 404);
-    const { since, compared, starts, seen } = item;
-    log(event('clear', item, { by: 'operator', reason, share: 0, sequence: sequence + 1, since, starts, compared, seen: [...seen] }));
-    delete item.blocked;
-    delete item.critical;
-    retire(item, 'More samples needed');
+    retire({ ...item, blocked: undefined, critical: undefined }, 'More samples needed', false, 'clear', { by: 'operator', reason, share: 0 });
     const route = find(task, current);
     if (route?.candidate === candidate) allowed(route);
-    safely(persist);
     return { status: status(item) };
   }
 
@@ -334,39 +366,29 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     const route = { id: randomUUID(), task, current, candidate, split, step: 0, share: settings.steps[0], state: 'ramping',
       targets: targets(current, candidate), started: now(), stepStarted: now() };
     if (override) {
-      route.override = ++sequence;
+      route.override = journal.sequence + 1;
       const { pairs = 0, failed = 0, missed = false } = cards.get(task, current, candidate) ?? {};
       route.accepted = { pairs, failed, missed };
     }
+    const basis = evidence.get(workload(route));
+    if (!override) route.penalty = penaltyOf(route);
     const details = { by: 'operator', evidence: result, ...(override && { override }) };
     if (result !== 'Recommend' && !override) {
-      const detail = result === 'More samples needed' && evidence.get(workload(route))?.reason;
+      const detail = basis?.hold || (result === 'More samples needed' && basis?.reason);
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase() + (detail ? '. ' + detail : '');
-      log(event('refuse', route, { ...details, reason, share: 0 }));
+      commit(event('refuse', route, { ...details, reason, share: 0 }));
       throw new Refused(reason);
     }
-    // A switch starts only after it is saved and logged.
-    persist([route]);
-    try { log(event('promote', route, { ...details, share: route.share })); } catch (error) { safely(persist); throw error; }
-    active.set(route.id, route);
+    commit(event('promote', route, { ...details, share: route.share, route }));
     return route;
   }
 
   function end(route, reason, by) {
-    // Traffic moves back first. A full disk must not keep a failing candidate live.
     const live = windowOf(route.id);
-    active.delete(route.id);
-    windows.delete(route.id);
-    checks.delete(route.id);
-    if (by !== 'operator') {
-      const item = retire(route, reason);
-      item.forgotten = 'More samples needed';
-      item.reason = 'Automatic rollback. New checks needed. ' + reason;
-    }
     const entry = event('roll back', route, { by, reason, from: route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
-    if (!safely(() => log(entry))) unlogged.push(entry);
-    safely(persist);
+    if (by === 'operator') commit(entry, true);
+    else retire(route, reason, false, 'roll back', entry);
     ended(entry);
     return entry;
   }
@@ -391,14 +413,9 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
     }
     if (!['advance', 'complete'].includes(result.action) || route.state === 'complete' ||
         now() - route.stepStarted < settings.stepSeconds * 1000) return;
-    const from = route.share;
-    if (result.action === 'advance') {
-      Object.assign(route, { step: route.step + 1, share: result.share, stepStarted: now() });
-      windows.delete(route.id);
-    } else route.state = 'complete';
-    const entry = event(result.action, route, { by: 'guard', reason: result.reason, from, share: route.share, live: seen });
-    if (!safely(() => log(entry))) unlogged.push(entry);
-    safely(persist);
+    const next = result.action === 'advance' ? { ...route, step: route.step + 1, share: result.share, stepStarted: now() }
+      : { ...route, state: 'complete' };
+    commit(event(result.action, route, { by: 'guard', reason: result.reason, from: route.share, share: next.share, live: seen, route: next }));
   }
 
   /**
@@ -407,16 +424,18 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
    */
   function compared(pair) {
     const route = find(pair.task, pair.currentModel);
+    if (pair.review?.critical === true) {
+      block(recordFor({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel }), { critical: 1, by: 'grade' });
+      if (route?.candidate === pair.candidateModel) review(route);
+      return;
+    }
     if (route?.candidate !== pair.candidateModel) {
       status({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel });
       return;
     }
     if (route.paused || route.state !== 'complete') return review(route);
-    if (!checks.has(route.id)) checks.set(route.id, []);
+    commit(event('check', route, { outcome: outcomeOf(pair) }));
     const list = checks.get(route.id);
-    list.push(decide(pair).outcome);
-    if (list.length > 200) list.shift();
-    unsaved = true; // Save this window on the next maintenance pass.
     const counts = quality(route.id), bad = counts.failed;
     if (list.length >= 20 && engine.sequence(list.length - bad, list.length).high < policy.threshold) {
       end(route, 'Answers got worse after the switch: ' + bad + ' of ' + list.length + ' checked answers fail.', 'guard');
@@ -435,9 +454,9 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
       delete route.baseline;
       route.note = modelChanged;
       route.paused = true;
-      if (route.override) allowed(route);
+      if (route.targets !== targets(route.current, route.candidate)) end(route, modelChanged, 'gateway');
+      else if (route.override) allowed(route);
     }
-    safely(persist);
   }
   function quality(id) {
     const list = checks.get(id) ?? [];
@@ -447,30 +466,32 @@ function routes({ settings, policy, cards, saved = {}, log, save, targets, curre
   /** Choose a model for one request. The returned step ties the result to the right share. */
   function pick(tags, current) {
     const route = find(tags.task, current);
-    if (!route || !allowed(route)) return null;
+    // A problem with the log must never fail the user's request. The current model answers it.
+    try { if (!route || !retry() || !allowed(route)) return null; } catch { return null; }
     // A sticky split keeps each person on one model, and only adds people as the share grows.
     const point = route.split === 'random' ? random()
       : createHash('sha256').update(route.id + '\n' + tags.employee).digest().readUInt32BE() / 2 ** 32;
+    if (point < route.share) {
+      try { commit(event('request', route)); } catch { return null; }
+    }
     return { id: route.id, step: route.step, complete: route.state === 'complete', candidate: point < route.share ? route.candidate : null };
   }
 
   function record(choice, side, result) {
     const route = active.get(choice.id);
     if (!route || route.paused || route.step !== choice.step) return; // Started before the last change.
-    const list = windowOf(route.id)[side];
-    list.push(result);
-    if (list.length > size) list.shift();
+    try { commit(event('result', route, { side, result, size })); }
+    catch { return end(route, 'Cannot log a live result', 'gateway'); }
     review(route);
   }
 
   return { check, pick, status, decisions, record, compared, promote, rollback, supply, clear, forget, retry, find, quality,
-    stamp: () => sequence,
+    commit, copy, writable: () => !broken, stamp: () => journal.sequence,
     accepts: (pair, stamp) => !(evidence.get(workload({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel }))?.epoch > stamp),
     active: () => active.values(),
     critical: () => [...evidence.values()].filter(item => item.blocked),
     blocked: item => Boolean(evidence.get(workload(item))?.blocked),
-    unwritten: () => [...unlogged],
-    list: () => [...active.values()].map(({ targets: _, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
+    list: () => [...active.values()].map(({ targets: _, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
 }
 
 module.exports = { routes, Refused };

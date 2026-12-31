@@ -80,7 +80,9 @@ function record(kind, item, id, at, open) {
     : kind === 'model changed' ? fields.model + ' (' + fields.from + ' to ' + fields.to + ') — '
     : fields.model ? fields.model + ' (' + (fields.until || 'already') + ') — ' : '';
   // Webhook clients can interpret task names as mentions or links.
-  const text = prefix.replace(/[<>&@]/g, ' ') + messages[kind];
+  const text = kind === 'cannot write' && item.log
+    ? 'Cannot write rollouts.jsonl. Candidate traffic is paused. Check disk space and folder permissions.'
+    : prefix.replace(/[<>&@]/g, ' ') + messages[kind];
   return { id, at, kind, level, ...fields, text, open };
 }
 
@@ -137,7 +139,10 @@ function alerts({ file, config, now = Date.now, failed }) {
       if (broken.has(name)) return;
       broken.add(name);
     }
-    change('cannot write', {}, broken.size > 0);
+    const log = broken.has('rollouts.jsonl');
+    change('cannot write', { log }, broken.size > 0);
+    const alert = open.get(key('cannot write', {}));
+    if (alert) alert.text = record('cannot write', { log }, alert.id, alert.at, true).text;
     dirty = true;
   }
   const list = () => [...open.values(), ...history];

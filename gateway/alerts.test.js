@@ -275,11 +275,12 @@ test('write failures alert once, even on the alert file itself, and clear on a s
   const g = await setup(t);
   const block = name => path.join(g.input.dataDir, name + '.json.tmp');
   fs.mkdirSync(block('alerts'));
-  fs.mkdirSync(block('routes'));
+  const log = path.join(g.input.dataDir, 'rollouts.jsonl');
+  fs.mkdirSync(log);
   for (let i = 0; i < 2; i++) assert.equal((await g.promote()).status, 500);
   assert.deepEqual((await g.alerts()).map(a => a.kind), ['cannot write']);
   fs.rmdirSync(block('alerts'));
-  fs.rmdirSync(block('routes'));
+  fs.rmdirSync(log);
   await g.promote();
   await g.restart();
   assert.equal((await g.admin('status')).openAlerts, 0);
@@ -381,7 +382,7 @@ test('restart rebuilds messages and refuses nested data in stored labels', async
     fs.writeFileSync(file, JSON.stringify(saved));
   }
   edit('alerts', saved => Object.assign(saved.alerts[0], { text: 'private text', employee: 'private person' }));
-  edit('routes', saved => { saved.routes[0].task = { prompt: 'private prompt' }; });
+  fs.writeFileSync(path.join(g.input.dataDir, 'routes.json'), JSON.stringify({ routes: [{ task: { prompt: 'private prompt' } }] }));
   g.input.models.small.model = 'replacement';
   await g.restart();
   const alerts = await g.alerts();

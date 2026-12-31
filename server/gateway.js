@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { saving } = require('../gateway/costs');
+const { visible } = require('../gateway/log');
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const versions = targets => String(targets).split('\n').map(target => hash(target).slice(0, 16));
@@ -22,8 +23,15 @@ function readGateway(folder) {
   if (log === null && !costs.length && !checks.length) throw new Error('No gateway results in ' + folder);
   // The last line can be half written. It arrives with the next run.
   const lines = (log ?? '').split('\n').slice(0, -1).filter(Boolean);
-  const events = lines.flatMap(line => { try { return [{ ...JSON.parse(line), hash: hash(line) }]; } catch { return []; } });
-  return { events, costs, checks, damaged: lines.length - events.length };
+  let damaged = 0;
+  const events = [];
+  for (const line of lines) {
+    try {
+      const entry = JSON.parse(line);
+      if (visible(entry)) events.push({ ...entry, hash: hash(line) });
+    } catch { damaged++; }
+  }
+  return { events, costs, checks, damaged };
 }
 
 /**
