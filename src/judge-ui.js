@@ -3,10 +3,10 @@
   const { make, percent, plural } = InferUI;
   const need = InferJudge.defaults.labels;
   const lead = document.querySelector?.('.intro .lead');
-  if (lead) lead.textContent = 'Each rubric needs ' + need + ' answers that you and the judge both accept. You see the judge’s findings only after you choose.';
+  if (lead) lead.textContent = 'For answers that another model graded. Each rubric needs ' + need + ' answers that you and the judge both accept. You see the judge’s findings only after you choose.';
   const states = { good: ['ready', 'Good'], warn: ['promising', 'Look closer'], bad: ['not-ready', 'Problem'], unknown: ['not-tested', 'Not known'] };
   const advice = {
-    'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here.'],
+    'No grades': ['No graded pairs', 'Run judge/run.js first, then open its output file here. Without a judge, use First decision.'],
     'Not checked yet': ['Not checked yet', 'Find ' + need + ' answers that you and the judge both accept before relying on these grades.'],
     'Use with care': ['Use with care', 'The judge is usable, but read the points marked below.'],
     'Do not use': ['Do not use this judge', 'Fix the problems marked below, then grade the pairs again.'],
@@ -88,7 +88,7 @@
     shown = queue[0];
     $('task').hidden = !shown && !labels.length;
     $('finished').hidden = Boolean(shown);
-    $('finished').textContent = graded.length ? 'You labelled every pair in this file.' : 'This file has no graded pairs.';
+    $('finished').textContent = graded.length ? 'You labelled every pair in this file.' : 'This file has no graded pairs. This page checks another model that graded them. To decide only from your own reading, open the file in First decision.';
     for (const node of $('task').children) node.hidden = !shown && node !== $('choices');
     for (const button of $('choices').querySelectorAll('[data-choice]')) button.hidden = !shown;
     $('undo').hidden = !labels.length;

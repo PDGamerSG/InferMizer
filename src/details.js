@@ -35,7 +35,7 @@ const InferDetails = (() => {
     if (!href) return [];
     const link = make('p', {}, make('a', { class: 'button', href }, 'Set up the gateway for this task'));
     if (entry.proof.stage === 'Ready') return [link, make('p', { class: 'note' }, 'The gateway can move traffic in steps and roll back if it detects a problem.')];
-    return [link, make('ol', { class: 'route' },
+    return [make('p', {}, 'To decide from your own reading, without a gateway or a judge, use ', make('a', { href: 'start.html' }, 'First decision'), '.'), link, make('ol', { class: 'route' },
       make('li', {}, 'The gateway sends copies of real requests to ' + entry.item.candidate + '. Users still get the answer from ' + entry.item.current + '.'),
       make('li', {}, 'A ', make('a', { href: 'judge.html' }, 'judge that you check'), ' grades written answers. Fixed answers need no judge.'),
       make('li', {}, 'Download the checks file from the judge and open it here with “Add checks”.'))];

@@ -11,7 +11,7 @@ const InferStart = (() => {
     + '"Where is order 5100?","It left our warehouse today and arrives on Friday.","Order 5100 is on its way. It arrives on Friday.",,\n';
   const names = { request: 'request', prompt: 'request', question: 'request', current_answer: 'current', current: 'current',
     smaller_answer: 'candidate', candidate_answer: 'candidate', candidate: 'candidate', person: 'person', employee: 'person', date: 'date' };
-  const same = (a, b) => a.task === b.task && (a.current ?? a.currentModel) === (b.current ?? b.currentModel) && (a.candidate?.text === undefined ? a.candidate : a.candidateModel) === b.candidate;
+  const same = (a, b) => a.task === b.task && (a.currentModel ?? a.current) === b.current && (a.candidateModel ?? a.candidate) === b.candidate;
   const sum = (list, field) => list.reduce((total, row) => total + row[field], 0);
 
   // A spreadsheet export. A quoted field can hold several lines, commas and doubled quotes.
@@ -50,10 +50,21 @@ const InferStart = (() => {
       .sort((a, b) => (b.cost - b.candidateCost) - (a.cost - a.candidateCost) || (a.task < b.task ? -1 : 1));
   }
 
-  /** One task that somebody types, as a row of a usage file. The money is for all requests together. */
+  /** One task that somebody types, as the text of a usage file. The money is for all requests together. */
   function typed({ task, current, candidate, requests, cost, candidateCost }, date) {
     const cell = value => '"' + String(value).trim().replaceAll('"', '""') + '"';
-    return usage.parse(usage.header + '\n' + [date, 'Team', 'Team', cell(task), cell(current), cell(candidate), requests, cost, candidateCost, 0, 0, 0].join(','));
+    const number = (value, name, field) => {
+      const text = String(value).trim().replace(/^\$/, '').replace(/,(?=\d{3}(\D|$))/g, '');
+      if (!(field ? /^\d{1,9}(\.\d{1,6})?$/ : /^[1-9]\d{0,8}$/).test(text)) throw Object.assign(Error('Write ' + name + ' as a ' + (field ? 'number, such as 40 or 2.50' : 'whole number, such as 2000')), { field: field ?? 'requests' });
+      return text;
+    };
+    for (const [field, value, name] of [['task', task, 'the task'], ['current', current, 'the model you use today'], ['candidate', candidate, 'the smaller model']]) {
+      if (!String(value).trim()) throw Object.assign(Error('Enter ' + name), { field });
+      if (/^[=+@-]/.test(String(value).trim())) throw Object.assign(Error('Start ' + name + ' with a letter or a number'), { field });
+    }
+    if (String(current).trim() === String(candidate).trim()) throw Object.assign(Error('Enter two different models'), { field: 'candidate' });
+    const line = [date, 'Team', 'Team', cell(task), cell(current), cell(candidate), number(requests, 'the requests'), number(cost, 'the cost today', 'cost'), number(candidateCost, 'the cost with the smaller model', 'candidateCost'), 0, 0, 0];
+    return usage.header + '\n' + line.join(',');
   }
 
   const people = item => item.people.length > 4 ? item.people.slice(0, 4).join(', ') + ' and ' + (item.people.length - 4) + ' more' : item.people.join(', ');
@@ -84,10 +95,30 @@ const InferStart = (() => {
       const pair = { date: when, employee: person, team: item.rows.find(row => row.employee === person).team, task: item.task, currentModel: item.current, candidateModel: item.candidate,
         messages: [{ role: 'user', content: cell.request }], current: { text: cell.current, costMicros: cost.current }, candidate: { text: cell.candidate, costMicros: cost.candidate } };
       // The same line in two exports is one answer. The same line twice in one file is two.
-      const mark = judge.answerHash(pair) + when + person, count = (seen.get(mark) ?? 0) + 1;
+      const mark = [judge.answerHash(pair), cell.date, person].join(' '), count = (seen.get(mark) ?? 0) + 1;
       seen.set(mark, count);
-      return { id: 'read-' + judge.answerHash(pair) + '-' + when + '-' + person + '-' + count, ...pair };
+      return { id: 'read ' + mark + ' ' + count, ...pair };
     });
+  }
+
+  /** Pairs of a newer file. An answer that was open before keeps the date on which it was first added. */
+  function renew(old, next) {
+    const known = new Map(old.map(pair => [pair.id, pair]));
+    return next.map(pair => known.get(pair.id) ?? pair);
+  }
+
+  // One file holds the whole state, so that a person can go on another day.
+  const save = ({ csv, item, pairs, labels }) => JSON.stringify({ type: 'infermizer-first-decision', v: 1, csv, task: item.task, current: item.current, candidate: item.candidate, pairs, labels });
+  function open(text) {
+    let state;
+    try { state = JSON.parse(text); } catch { /* The next line explains it. */ }
+    if (state?.type !== 'infermizer-first-decision' || state.v !== 1 || typeof state.csv !== 'string' || !Array.isArray(state.pairs) || !Array.isArray(state.labels)) throw Error('This is not a file that this page saved');
+    const rows = usage.parse(state.csv), item = tasks(rows).find(found => same(state, found));
+    if (!item) throw Error('The saved task is not in its usage data');
+    const lines = list => list.map(value => JSON.stringify(value)).join('\n');
+    const pairs = state.pairs.length ? judge.parsePairs(lines(state.pairs)).map(({ judge: _, review, ...pair }) => pair) : [];
+    if (!pairs.every(pair => same(pair, item))) throw Error('The saved answers belong to another task');
+    return { csv: state.csv, rows, item, pairs, labels: judge.matchingLabels(pairs, judge.parseLabels(lines(state.labels))) };
   }
 
   // A fixed but arbitrary order. The answers read so far are then a fair sample of the file.
@@ -102,15 +133,6 @@ const InferStart = (() => {
     const at = list.findIndex(pair => !read.has(pair.id) && !settled(pair)), taken = at < 0 ? list : list.slice(0, at);
     return { taken, next: list[at], read: taken.filter(pair => read.has(pair.id)).length, settled: taken.filter(pair => !read.has(pair.id)).length,
       left: at < 0 ? 0 : list.slice(at).filter(pair => !read.has(pair.id) && !settled(pair)).length };
-  }
-
-  /** The fewest further good answers that could lead to an approval, or null when 500 are not enough. */
-  function shortest(item, limits) {
-    for (let more = 1; more <= 500; more++) {
-      const checked = item.checked + more, passed = item.passed + more;
-      if (checked >= limits.minimum && engine.sequence(passed, checked, 0.05 / (item.penalty ?? 1)).low >= limits.threshold) return more;
-    }
-    return null;
   }
 
   /**
@@ -132,9 +154,9 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const block = mine.find(row => row.status === 'Critical failure') ?? mine.find(row => row.status === 'Totals disagree');
     if (block && result.status !== 'Critical failure') result = { ...block, ...base };
-    return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? shortest(result, limits) : null };
+    return { item: result, file, next, ...counts, shortest: result.status === 'More samples needed' ? engine.fewest(result, limits) : null };
   }
 
-  return { template, table, tasks, typed, answers, order, swapped, progress, decide, limit };
+  return { template, table, tasks, typed, answers, renew, save, open, order, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

@@ -96,6 +96,14 @@ const InferEngine = (() => {
     return low - checked;
   }
 
+  /** The fewest further answers that could be enough if all of them are good, or null when 500 are not. */
+  function fewest({ passed, checked, penalty = 1 }, { minimum, threshold }) {
+    for (let more = 1; more <= 500; more++) {
+      if (checked + more >= minimum && lowerBound(passed + more, checked + more, penalty) >= threshold) return more;
+    }
+    return null;
+  }
+
   // Recent failures. Test every group of newest whole days. Adding a failure can never
   // push a bad day out of all the groups that included it.
   function recent(days, threshold) {
@@ -405,6 +413,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { recentFailures: recent, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

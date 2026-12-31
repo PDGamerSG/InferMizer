@@ -5,6 +5,7 @@ InferMizer helps a team lead decide which recurring tasks can move to a smaller 
 ## Pages
 
 - `index.html` explains the product and lets a visitor try the decision rule.
+- `start.html` leads a new person to one decision in four steps, without a judge or a gateway. Its logic in `src/start.js` does not depend on the page.
 - `app.html` is the workspace: recommendations, evidence, savings and people.
 - `compare.html` checks one pair of answers.
 - `pairs.html` reads a file of stored answer pairs: speed, cost and word differences. Its views in `src/pairs.js` do not depend on the page.

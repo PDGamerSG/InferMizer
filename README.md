@@ -4,6 +4,8 @@ InferMizer helps teams decide when a smaller language model can handle an employ
 
 > **InferMizer is a prototype.** Do not let it approve a real switch by itself. Reviews on 31 December 2026 found more than 70 faults. Many of them could approve a model wrongly or lose a serious mistake. The known ones are fixed. No company has used it for a real switch yet. Read answers yourself, and let a person decide. See [what it cannot do](#what-it-cannot-do).
 
+**New here? Open [First decision](start.html).** It answers one question for one task: can a smaller model do it? You type what the task costs, open a table with answers from both models, read at least 40 of them, and see the decision with its reason and the next step. It needs no account, no key and no other tool.
+
 Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [app.html](app.html) from the local checkout in a browser. The workspace runs without a build, server or credentials. It starts with simulated data. Open a workload to inspect the evidence, then open the Savings plan view to estimate costs under different rollout and retry rates. The workspace never changes live traffic.
 
 - [Walk through a 300-case demo](docs/demo.md) with independent expected answers.
@@ -21,6 +23,24 @@ Try it at [infermizer.pallabdas.me](https://infermizer.pallabdas.me), or open [a
 - [Score local paired results](evaluation/README.md) or [convert usage into daily costs](proxy/README.md). The optional proxy requires separate credentials for live API traffic.
 
 Run `npm test` with Node.js 22 or newer. No dependency installation is required.
+
+## Which part do you need?
+
+| You have | Use | You get |
+|---|---|---|
+| One task and answers that a person can read | [First decision](start.html) | A decision for that task |
+| Answers with one correct result, such as a queue or a number | [Offline scorer](evaluation/README.md) | A checks file without reading |
+| Too many written answers to read | [Judge](judge/README.md), checked against your labels | A checks file, with fewer answers to read |
+| Requests, but no answers of the smaller model | [Replay](replay/README.md) | Answer pairs for the first or third line |
+| Live traffic, and a decision to try a switch | [Gateway](gateway/README.md) | A switch in small steps that goes back by itself |
+| Spend of many people and tasks | [Workspace](app.html) | The tasks that are worth checking first |
+
+Four words that the guides use:
+
+- **Pair:** one request with the answers of both models.
+- **Label:** what a person says about a pair: one answer is better, or both are about the same.
+- **Grade:** what a judge model says about a pair.
+- **Check:** a pair with a result, good or bad. The checks file has one line for each and no text of the answers.
 
 ## What is measured and what is not
 
@@ -76,7 +96,7 @@ date,employee,team,task,current,candidate,requests,cost_usd,candidate_usd,checke
 
 **Daily totals never approve a switch.** They show spend, and they can reject or block. Totals cannot show near copies, repeated questions, ungraded answers or the order in which candidates were tested. For an approval, add the [checks file](src/checks.md).
 
-Checked counts are independent quality assessments of the candidate. Passed and critical failures are disjoint subsets of checked cases. Use zeroes when quality is unknown. Reports group by employee, team, task and model pair, anchored to the latest date in the input. The period filter changes the spend that you see. The evidence always comes from all days. The importer accepts single-line fields, 1–80 character labels, up to 50,000 rows and 8 MiB.
+Checked counts are independent quality assessments of the candidate. Passed and critical failures are disjoint subsets of checked cases. Use zeroes when quality is unknown. The workspace decides for each person, so each person needs enough checks. With 70 checks for four people, nobody has enough. [First decision](start.html) and the gateway decide for the whole task. Reports group by employee, team, task and model pair, anchored to the latest date in the input. The period filter changes the spend that you see. The evidence always comes from all days. The importer accepts single-line fields, 1–80 character labels, up to 50,000 rows and 8 MiB.
 
 The workspace warns when a vendor stops one of your models or sends its requests to another one. The [list](src/retirements.js) covers OpenAI and Google. It is copied by hand from their pages, so check the linked page before you act on a date.
 

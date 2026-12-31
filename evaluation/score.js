@@ -159,8 +159,21 @@ function report(rows) {
   return rows.map(row => ({ ...row, parity:totals.get(key(row)) }));
 }
 
+const help = `Score answers with one known correct result, such as a queue or a number.
+
+  node evaluation/score.js --checks checks.jsonl < answers.jsonl > usage.csv
+
+  --checks FILE   Also write the checks file. Open usage.csv in the workspace, then this file with Add checks
+  --report        Print a JSON summary for each day instead of the CSV
+  --demo          Use 300 invented answers instead of a file
+  --help          Show this text
+
+Each line of answers.jsonl is one request with both results. The fields are in evaluation/README.md.
+For written answers without one correct result, use the page start.html or the judge.`;
+
 async function main(args) {
-  const { values } = parseArgs({ args, options: { demo: { type: 'boolean' }, report: { type: 'boolean' }, checks: { type: 'string' } } });
+  const { values } = parseArgs({ args, options: { help: { type: 'boolean' }, demo: { type: 'boolean' }, report: { type: 'boolean' }, checks: { type: 'string' } } });
+  if (values.help) return console.log(help);
   const lines = values.demo ? demo() : createInterface({ input: process.stdin, crlfDelay: Infinity });
   const records = values.checks ? [] : undefined, rows = await evaluate(lines, records);
   const output = values.report ? JSON.stringify(report(rows), null, 2) + '\n' : csv(rows);

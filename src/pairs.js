@@ -286,7 +286,7 @@ const InferPairs = (() => {
     const found = shallow(() => differences(pair), { before: [[pair.current.text]], after: [[pair.candidate.text]], nodes: [make('p', { class: 'note' }, 'This JSON is nested too deeply to compare.')] });
     const part = (title, ...nodes) => make('section', {}, make('h4', {}, title), ...nodes);
     return [make('div', { class: 'pairs-reason' }, make('p', {}, make('span', { class: 'badge ' + tone }, name)), make('p', {}, reason(entry)),
-      ...(result.outcome === 'unscored' ? [make('p', { class: 'note' }, 'A judge is another model that scores both answers, and you can ', make('a', { href: 'judge.html' }, 'check how far to trust it'), '.')] : [])),
+      ...(result.outcome === 'unscored' ? [make('p', { class: 'note' }, 'You can decide such pairs yourself in ', make('a', { href: 'start.html' }, 'First decision'), '. A judge is another model that scores both answers, and you can ', make('a', { href: 'judge.html' }, 'check how far to trust it'), '.')] : [])),
       part('Request', ...request(pair)),
       make('div', { class: 'pairs-answers' }, answer('current', pair.currentModel, pair.current, found.before), answer('candidate', pair.candidateModel, pair.candidate, found.after)),
       part('Difference', ...found.nodes)];

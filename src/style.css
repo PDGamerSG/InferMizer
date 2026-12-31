@@ -129,13 +129,6 @@ tbody tr.selected { background: var(--current-soft); }
 .details section > p > .button { margin-top: .35rem; }
 .details .chart { margin-top: 0; }
 .verdict { display: grid; gap: .5rem; }
-.decision { display: grid; gap: 1rem; padding: 1.1rem 1.25rem 1.25rem; border: 1.5px solid var(--field); border-radius: var(--radius-small); background: var(--well); }
-.decision-title { font-size: 1.375rem; line-height: 1.2; letter-spacing: -.02em; font-weight: 600; text-wrap: balance; }
-.decision dl { display: grid; gap: .85rem; }
-.decision dt { color: var(--quiet); font-size: .9375rem; }
-.decision dd { margin-top: .1rem; }
-.decision.go { border-color: var(--ready); background: var(--saved-soft); }
-.decision.stop { border-color: var(--stop); background: var(--stop-soft); }
 .numbers > :not(summary) { margin-top: .75rem; }
 .risk { position: relative; height: 1.5rem; margin-top: .5rem; border-radius: 4px; background: var(--well); border: 1px solid var(--line); }
 .risk i { position: absolute; inset-block: 0; border-radius: 3px; background: var(--promising); }

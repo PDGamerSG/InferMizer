@@ -10,7 +10,7 @@ const checks = require('../src/checks');
 const engine = require('../src/engine');
 
 const word = i => i.toString(26).replace(/\d/g, digit => 'qrstuvwxyz'[digit]), today = '2026-12-20';
-const typed = () => start.typed({ task: 'Refund replies', current: 'Large', candidate: 'Small', requests: 2000, cost: 40, candidateCost: 5 }, today);
+const fields = { task: 'Refund replies', current: 'Large', candidate: 'Small', requests: '2,000', cost: '$40', candidateCost: '5' }, typed = () => usage.parse(start.typed(fields, today));
 const sheet = (n, more = () => '') => 'request,current_answer,smaller_answer,person\n' + Array.from({ length: n }, (_, i) => `"Refund ${word(i)}, please","Yes, ""${word(i)}"" is done","Done:\n${word(i)}",${more(i)}`).join('\n');
 const label = (pair, choice = 'same', critical = false) => ({ id: pair.id, hash: judge.answerHash(pair), choice, critical });
 const read = (pairs, n, bad = () => false) => start.order(pairs).slice(0, n).map((pair, i) => label(pair, bad(i) ? 'current' : 'same'));
@@ -91,4 +91,23 @@ test('a file with a problem says which line and what to do', () => {
   assert.throws(open(head), /no answers/);
   assert.throws(open('{"id":"1","date":"2026-12-01","employee":"Ana","team":"S","task":"Other","currentModel":"Large","candidateModel":"Small","current":{},"candidate":{}}'), /no answers for Triage/);
   assert.equal(start.answers('Request;Current answer;Smaller answer;Person\nHi;Yes, now;Yes;Ana', item, today)[0].current.text, 'Yes, now', 'semicolons');
+});
+
+test('typed numbers say which field is wrong', () => {
+  for (const [change, field, text] of [[{ task: ' ' }, 'task', /Enter the task/], [{ candidate: 'Large' }, 'candidate', /two different/], [{ requests: '0' }, 'requests', /whole number/], [{ requests: '2.5' }, 'requests', /whole/],
+    [{ cost: 'much' }, 'cost', /cost today/], [{ candidateCost: '-1' }, 'candidateCost', /smaller model/], [{ current: '=A1' }, 'current', /letter/]]) {
+    assert.throws(() => start.typed({ ...fields, ...change }, today), error => error.field === field && text.test(error.message), field);
+  }
+  assert.equal(usage.parse(start.typed({ ...fields, task: 'Say "hi", then' }, today))[0].task, 'Say "hi", then');
+});
+
+test('saved work opens on another day with the same result, and more answers join it', () => {
+  const csv = start.typed(fields, today), rows = usage.parse(csv), [item] = start.tasks(rows), pairs = start.answers(sheet(50), item, today), labels = read(pairs, 40);
+  const back = start.open(start.save({ csv, item, pairs, labels }));
+  assert.deepEqual(start.decide(back.rows, back.item, back.pairs, back.labels).item, start.decide(rows, item, pairs, labels).item);
+  const more = start.renew(back.pairs, start.answers(sheet(70), item, '2026-12-28'));
+  assert.deepEqual([more.length, more.filter(pair => pair.date === today).length], [70, 50]);
+  assert.equal(judge.matchingLabels(more, back.labels).length, 40, 'every label still fits');
+  assert.throws(() => start.open('{"a":1}'), /not a file that this page saved/);
+  assert.throws(() => start.open('hello'), /not a file that this page saved/);
 });

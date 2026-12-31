@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>First decision | InferMizer</title>
+  <meta name="description" content="Say what one task costs, read some answers, and see if a smaller model can do it.">
+  <meta name="theme-color" content="#f5f4f7">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="src/theme.css">
+  <link rel="stylesheet" href="src/start.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+  <header class="side">
+    <a class="brand" href="index.html"><img src="assets/icon.svg" alt="" width="26" height="26">InferMizer</a>
+    <nav aria-label="Workspace">
+      <a href="start.html" aria-current="page">First decision</a>
+      <a href="app.html#overview">Overview</a>
+      <a href="app.html#workloads">Workloads</a>
+      <a href="app.html#target">Quality target</a>
+      <a href="app.html#plan">Savings plan</a>
+      <a href="app.html#people">People</a>
+      <a href="compare.html">Compare answers</a>
+      <a href="pairs.html">Answer log</a>
+      <a href="judge.html">Check the judge</a>
+      <a href="live.html">Live gateway</a>
+      <a href="setup.html">Set up the gateway</a>
+    </nav>
+    <p class="side-foot">Everything runs in this page. No data is sent anywhere.</p>
+  </header>
+  <main class="work" id="main">
+    <p class="prototype" role="note"><strong>This is a prototype.</strong> Do not let it approve a real switch by itself. Read answers yourself before you decide.</p>
+    <div class="intro">
+      <h1 class="title" id="title" tabindex="-1">Can a smaller model do this task?</h1>
+      <p class="lead">Answer it for one task in four steps. You need the cost of the task, and answers from both models to at least 40 of the same requests. You need no account, no key and no second model as a judge.</p>
+      <div class="files"><button class="button" type="button" id="example">Try it with an example</button><label class="button plain">Go on with saved work<input type="file" id="saved" accept=".json,application/json"></label><p class="note small" id="exampleNote" role="status"></p></div>
+    </div>
+
+    <section class="panel" aria-labelledby="costTitle">
+      <div class="panel-head"><h2 class="heading" id="costTitle" tabindex="-1">1. What the task costs</h2><span class="note" id="costDone"></span></div>
+      <div class="panel-body part">
+        <form id="typed" class="fields" novalidate>
+          <div class="field wide"><label for="task">Task</label><input id="task" name="task" maxlength="80" autocomplete="off" placeholder="Refund replies"></div>
+          <div class="field"><label for="current">Model you use today</label><input id="current" name="current" maxlength="80" autocomplete="off"></div>
+          <div class="field"><label for="candidate">Smaller model</label><input id="candidate" name="candidate" maxlength="80" autocomplete="off"></div>
+          <div class="field third"><label for="requests">Requests in a month</label><input id="requests" name="requests" inputmode="numeric" autocomplete="off"></div>
+          <div class="field third"><label for="cost">Their cost today (USD)</label><input id="cost" name="cost" inputmode="decimal" autocomplete="off"></div>
+          <div class="field third"><label for="candidateCost">Cost with the smaller model (USD)</label><input id="candidateCost" name="candidateCost" inputmode="decimal" autocomplete="off"></div>
+          <div class="wide files"><button class="button" type="submit">Use these numbers</button>
+            <label class="button plain">Or open a usage CSV<input type="file" id="usage" accept=".csv,text/csv"></label></div>
+        </form>
+        <p class="problem" id="costProblem" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="taskTitle">
+      <div class="panel-head"><h2 class="heading" id="taskTitle" tabindex="-1">2. One task</h2><span class="note" id="taskDone"></span></div>
+      <div class="panel-body part">
+        <p class="note" id="taskWait">Enter the cost first.</p>
+        <div class="field" id="pick" hidden><label for="tasks">Task to decide about</label><select id="tasks"></select><p class="hint">The task that could save most comes first.</p></div>
+      </div>
+    </section>
+
+    <section class="panel raised" aria-labelledby="readTitle">
+      <div class="panel-head"><h2 class="heading" id="readTitle" tabindex="-1">3. Read answers</h2>
+        <span class="progress"><span id="count"></span><progress id="bar" aria-label="Answers you read" hidden></progress></span></div>
+      <div class="panel-body part">
+        <p class="note" id="readWait">Choose a task first.</p>
+        <div id="open" class="part" hidden>
+          <div class="part" id="how">
+          <p>Put real requests into a spreadsheet, one per line: the request, the answer you get today, and the answer of the smaller model. Take them at random from different days. Do not pick only easy ones.</p>
+          <p class="note" id="columns"></p>
+          <p class="note">No answers of the smaller model yet? Ask it the same requests in its own chat window, or let the <a href="https://github.com/PDGamerSG/InferMizer/blob/main/replay/README.md">replay tool</a> do it.</p>
+          </div>
+          <div class="files"><label class="button"><span id="answersText">Open the answers</span><input type="file" id="answers" accept=".csv,.tsv,.txt,.jsonl,text/csv"></label>
+            <button class="button plain" type="button" id="template">Download an empty table</button></div>
+        </div>
+        <p class="problem" id="readProblem" role="alert" hidden></p>
+        <div id="read" class="part" hidden>
+          <h3>Request</h3><p class="text" id="request" tabindex="-1"></p>
+          <div class="answers">
+            <div><h3>Answer A</h3><p class="text" id="a"></p><label class="serious"><input type="checkbox" id="seriousA"> A has a serious mistake</label></div>
+            <div><h3>Answer B</h3><p class="text" id="b"></p><label class="serious"><input type="checkbox" id="seriousB"> B has a serious mistake</label></div>
+          </div>
+          <div class="choices" id="choices">
+            <button class="button" type="button" data-choice="a">A is better</button>
+            <button class="button" type="button" data-choice="same">About the same</button>
+            <button class="button" type="button" data-choice="b">B is better</button>
+          </div>
+          <p id="soFar"></p>
+          <p class="note small">You do not see which model wrote which answer. “Better” means that you would send one and correct the other. A serious mistake could cause harm if someone used the answer, such as a wrong amount or a wrong person.</p>
+        </div>
+        <p id="finished" hidden></p>
+        <div class="files" id="readFiles" hidden><button class="button plain" type="button" id="undo">Undo last</button><button class="button plain" type="button" id="save">Save my work</button>
+          <p class="note small">This page forgets everything when you close it. To go on later, save your work in one file. The file holds the requests and answers, so keep it private.</p></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="decisionTitle">
+      <div class="panel-head"><h2 class="heading" id="decisionTitle" tabindex="-1">4. Decision</h2><span class="note" id="decisionDone"></span></div>
+      <div class="panel-body part">
+        <p class="note" id="decisionWait">Read some answers first.</p>
+        <div id="decision" class="part" aria-live="polite"></div>
+        <div id="next" class="part" hidden></div>
+      </div>
+    </section>
+  </main>
+  </div>
+  <script src="src/drift.js"></script>
+  <script src="src/retirements.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/policy.js"></script>
+  <script src="src/explain.js"></script>
+  <script src="src/compare.js"></script>
+  <script src="src/usage.js"></script>
+  <script src="src/checks.js"></script>
+  <script src="src/judge.js"></script>
+  <script src="src/judge-sample.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/start.js"></script>
+  <script src="src/start-ui.js"></script>
+</body>
+</html>

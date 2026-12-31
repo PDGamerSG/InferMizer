@@ -128,7 +128,7 @@ const InferWorkloads = (() => {
       waiting && { entry: waiting, title: 'Wait with ' + waiting.item.task, reason: waiting.proof.reason === 'overlap' ? 'Daily totals of the checks disagree. Open one complete file.'
         : waiting.proof.hold.bad + ' of the newest ' + waiting.proof.hold.checked + ' were bad, and your goal allows ' + waiting.proof.hold.allowed + '.' },
       promising && { entry: promising, title: 'Finish checking ' + promising.item.task,
-        reason: 'About ' + plural(promising.proof.needed, 'more check') + ' at the same pass rate could clear the target.' },
+        reason: 'About ' + plural(promising.proof.needed, 'more check') + ' for ' + promising.item.employee + ' at the same pass rate could clear the target.' },
       critical && { entry: critical, title: 'Review the failure in ' + critical.item.task,
         reason: critical.item.critical ? plural(critical.item.critical, 'critical failure') + ' in ' + plural(critical.item.checked, 'check') + ' blocks the switch.' : engine.otherFailure(critical.item) },
       untested && { entry: untested, title: 'Start checking ' + untested.item.task,
