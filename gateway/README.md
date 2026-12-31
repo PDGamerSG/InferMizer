@@ -57,7 +57,7 @@ Requests without labels stay on the current model. So do requests with copies tu
 | `rollout.recheck` | 0.02 | Share of requests that also go to the old model after a complete switch, to notice worse answers |
 | `policy.minimum`, `policy.threshold` | 40, 0.9 | Evidence needed for a promotion |
 | `policy.copies` | `one` | Requests that differ only in numbers count once. `each` counts all of them, for tasks where the number is the point |
-| `policy.evidenceDays` | 30 | Supplied evidence counts for this long |
+| `policy.evidenceDays` | 30 | The newest counted check must be less than this many days old. Applies to copies and supplied reports. |
 | `alerts.webhook.urlEnv` | off | Name of the environment variable that holds the webhook address |
 
 Unknown settings are errors.
@@ -81,7 +81,11 @@ The command sends 48 invented support tickets through the gateway to one current
 
 A name such as `small-latest` can point to a new model from one day to the next, and some vendors send requests for an old model to a newer one. Then every earlier check is about a model that nobody uses any more.
 
-The gateway remembers the model named in each reply. A new name raises an alert and starts the checks again. Sending the same checked and passed counts again does not make them new. A critical failure still blocks until you clear it. The next request goes to the current model. This also ends an override.
+Each check belongs to the two models that answered. For each model the gateway hashes the provider address, model ID, fixed settings, dropped fields, limit field and version named in the reply. Until a reply names a version it uses the configured model ID. The hash keeps private settings out of the files. Provider keys are excluded.
+
+Changing any of these fields starts the checks again. Earlier passes and failures no longer count. A change of version raises an alert. Traffic returns to the current model and any override ends. Resending the same totals does not make them new. A critical block stays with the task and the two configured names.
+
+The price is separate. A new price ends old cost measurements and supplied costs. Quality checks stay.
 
 This works only if the provider tells the truth in the `model` field. A provider that changes a model without a new name stays unnoticed here. The copies after a completed switch can still find worse answers.
 
@@ -154,36 +158,43 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 | `GET /api/status` | Counters, copy spend, promotion decisions with their counts and reasons, active routes, live cost, savings and the count `openAlerts` |
 | `GET /api/alerts` | An `alerts` list with `open` set to true or false for each entry |
 | `GET /api/scorecards` | Automatic results per task and model pair |
-| `GET /api/rollouts` | The last 200 log entries |
+| `GET /api/rollouts` | The last 200 rollout decisions, including refusals and clears |
 | `POST /api/evidence` | `{task, current, candidate, cost, candidateCost, checked, passed, critical}`, with costs in USD micros. Optional `compared`: how many candidates were tested for this task, if the gateway did not see them all. |
 | `POST /api/clear` | `{task, current, candidate, reason}`. Accepts that a critical failure is solved and deletes the old evidence. |
 | `POST /api/promote` | `{task, current, candidate}`, with optional `evidence`, `override` (a reason) and `split` |
 | `POST /api/rollback` | `{task, current}`, with an optional `reason` |
 
-The optional `newest` field is the UTC date of the newest check, in YYYY-MM-DD form. The gateway counts from the start of that day. Without it, the first receipt sets the clock. A repeated pair of checked and passed counts cannot refresh the clock. A repeated `digest` (SHA-256 in hex over the sorted answer hashes) also identifies the same checks. If you send `version`, it must match the version the provider names for the candidate once known.
+Optional fields for supplied evidence are as follows.
 
-An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry of supplied evidence. The gateway remembers old totals and digests across restarts. Send new checks. A dated report must be from a later UTC day than the reset. A rollback you request keeps the checks. A critical block survives every reset until you clear it with a reason.
+- `newest` gives the UTC date of the newest check in YYYY-MM-DD form. The gateway counts from the start of that day. Without it, the first receipt sets the clock.
+- `digest` is SHA-256 in hex over the sorted answer hashes. A repeated digest or pair of checked and passed counts cannot extend the lifetime of a report. Equal counts can count again with a new digest and a date. A refused report can be corrected and sent again.
+- `version` must match the candidate version the provider names once known.
+- `hold` gives a reason in 1 to 200 characters. The status shows this text. A held report can reject a model, block it or end a switch. It can never approve a switch. Removing the text and sending the same checks again cannot lift the hold.
+
+An automatic rollback ends both copied and supplied evidence. So do a model change, a proven quality failure and expiry. A manual rollback keeps the checks. The gateway remembers earlier totals and digests across restarts. Send new checks after a reset. A dated report must be from a later UTC day than the reset. The log orders resets. If the clock ran ahead, the last reset on or before today supplies the date limit. A critical failure still blocks even if the report is old.
 
 The gateway checks permission again before sending traffic. When costs need new measurements, the switch pauses at zero traffic while copies collect prices. The status explains the pause. An override needs a reason and applies only to that switch.
 
-Four things protect this evidence:
+These rules protect the evidence.
 
-- **No moving quality window.** Between resets, quality counts from the first comparison of the two models and not only from the last 30 days, because each new start would be another chance to approve a bad model by luck. A clear drop in the last 30 days still blocks.
+- **No moving quality window.** While fresh checks arrive, quality counts from the first comparison of the two models. Copies expire when the newest counted comparison reaches `policy.evidenceDays`. Repeated questions do not refresh it. A clear drop in the last 30 days still blocks.
 - **No hidden person.** A switch moves a task for everybody. If the candidate clearly fails for one person, the task is not ready, however good the total is. The gateway stores a code for the person here, not the label.
 - **Enough prices.** The gateway checks prices for the last 30 days with comparisons. Both prices must be known for at least 40 pairs and 80% of answered pairs in those days. Otherwise the cost is unknown. Supplied savings cannot overrule a measured loss or an expired price.
-  If either price changes, quality checks stay. The gateway drops the old cost measurements and reports `Cost unknown` until enough new pairs have both prices. Supplied costs cannot fill this gap. This also applies to changes in the currency, exchange rate, cached input, attachment price or last day of an offer, and to older files without a price record. Live savings start again with the new prices.
+  If either price changes, quality checks stay. The gateway reports `Cost unknown` until enough new pairs have both prices or a new report brings costs with a `newest` date after the price change. Measured prices take priority. This also applies to changes in the currency, exchange rate, cached input, attachment price or last day of an offer, and to older files without a price record. Live savings start again with the new prices.
 - **No new start by a filter.** The period in the workspace chooses which spend to show. Quality always comes from all days in the file.
 
 Replacing a batch, clearing a critical failure or changing a model starts a new set of checks. Each new start needs stronger evidence. This applies to copies and supplied results. The gateway keeps the highest number of candidates reported. Check the clock if it says that evidence comes from the future.
 
-A promotion needs evidence that passes the same rule as the dashboard. When several candidates are tested for one task, each needs stronger evidence, and a candidate that comes later needs much more. The gateway counts them by the day of their first check, so configure all of them before you start. When the checks prove that a candidate misses the target, only one copy in twenty still goes to it, and the daily cap serves the others. An `override` skips the rule and records the reason. The reason covers only the checks known at that time. New failures in copies or supplied checks can end the switch. Live errors and slow answers still count. A model change ends the override.
+Testing more candidates raises the bar for later evidence. A report for one candidate cannot stop a healthy switch to another. When checks show a candidate misses the target, only one copy in twenty still goes to it. This leaves more of the daily cap for the others.
+
+An `override` needs a reason. It covers known failures, including a critical block, for that switch alone. Good checks leave it in place. New bad evidence, a model change or `clear` can end it. Live errors and slow answers still count. Only `clear` with a reason removes a critical block.
 
 ## How it decides
 
-- Automatic checks count a candidate answer cut off at the token limit as a failure, including after a full switch. They also see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
+- If only the candidate hits the token limit, it fails. If both answers hit the limit the pair is ungraded. It gives no support and is no known failure. Automatic checks also see failed calls, a different tool, broken JSON and exact matches. Any other pair is unscored and counts as not passed until reviewed evidence is supplied.
 - The same question asked again is one check, even with other spaces or capital letters.
 - A critical failure stays until an operator clears it. Newer good results do not undo it.
-- Results belong to a provider address and model ID. If you change what a model name means, its evidence is discarded and its switch ends.
+- A critical grade from `gradePair` blocks in the same way as a critical report.
 - A copy refused with status 401, 402, 403, 404 or 429 is a problem of the setup or the account, such as a rate limit. It appears in the status and does not count as a bad answer.
 - If the smaller model fails or has nothing to say before it sends anything, the current model answers instead. The failure counts only if the current model could answer. Status 400, 413 and 422 never count, because a client can cause them.
 - Someone who leaves before the first word counts as an error of the model they waited for.
@@ -193,11 +204,23 @@ A promotion needs evidence that passes the same rule as the dashboard. When seve
 
 ## Files
 
-The gateway stores its files in `dataDir`. They include `alerts.json`, `budget.json`, `scorecards.json`, `costs.json`, `routes.json`, the append-only `rollouts.jsonl`, and `pairs.jsonl` when answers are stored. The files hold labels, so protect them like other company data. `pairs.jsonl` also holds full prompts and answers. It is not encrypted. Set `shadow.retentionDays` to delete old pairs.
+Keep one gateway per `dataDir`. Protect the files like other company data. They include task and model names, operator reasons and hold text. When enabled, `pairs.jsonl` holds full prompts and answers without encryption. Set `shadow.retentionDays` to remove old pairs.
 
-Keep the rollout log when you move a damaged `routes.json` aside. The gateway rebuilds critical blocks from that log. A later `clear` with a reason removes the block. Changing a provider address does not remove it.
+**Back up `rollouts.jsonl`.** At startup the gateway reads it from the first line. It rebuilds routes, checks after a switch, supplied evidence, starts, critical blocks and overrides. It records refused and repeated reports and why evidence ended. An incomplete last line can be discarded. An unreadable complete line stops startup and the error names the line. Restore the log from a good backup. Losing the only log can lose blocks and reset history.
 
-If the disk is full, traffic still moves back at once. On restart, a saved switch stays off if the gateway cannot write its state. The gateway writes the missing entry later and counts the failure in the status. A new switch is refused until it can be saved. If the gateway cannot save the alerts file, it keeps changes in memory and tries again. A restart during that failure can lose alerts.
+On the first upgrade the gateway imports an old `routes.json` once. It leaves that file alone. Older files lack the full model identity. The import keeps blocks, used reports and earlier starts. Old approvals require fresh checks. Once the log has state, the gateway ignores `routes.json`.
+
+The gateway checks counters against the last log event that concerns them.
+
+| File lost or out of date | What happens |
+| --- | --- |
+| `scorecards.json` | Affected comparisons need fresh checks. Other switches keep their evidence. |
+| `costs.json` | Live savings for affected rows start again. |
+| `versions.json` | The latest reported versions come from the log. |
+| `budget.json` | The logged spend includes outstanding reservations. Losing the file gives no extra budget. |
+| `alerts.json` | Alert history can be lost. The gateway checks current causes again. |
+
+The gateway writes changes before using them. Blocks and rollbacks take effect at once. If the log cannot be written, candidate traffic and copies stop. Status shows `logWritable: false` and a `cannot write` alert explains the pause. The gateway retries pending stops and blocks in order. Keep it running until the disk is fixed. A crash before a retry can lose a change that never reached the log.
 
 ## Limits
 
@@ -207,5 +230,5 @@ If the disk is full, traffic still moves back at once. On restart, a saved switc
 - Automatic checks cannot grade free text, so a worse text after a switch is noticed only through supplied evidence. The status shows how many checks have no grade.
 - The daily cap covers copies, not live traffic. It assumes at most 4,096 output tokens when a request sets no limit.
 - A stream that breaks after it has started cannot fall back. The connection is closed, so the application sees an error.
-- Run one gateway per data folder. Live request counts start again after a restart. Saved routes, recent comparison results and spend remain. A crash can lose the last second of comparisons, scorecards and costs.
+- Request counters in the status start again after a restart. A crash can lose the last second of counter writes. The affected rows may need new checks.
 - A sticky split is uneven when few people use a task.
