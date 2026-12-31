@@ -25,23 +25,24 @@ const InferDecisionPage = (() => {
    * the rejected answers with their text, serious ones first, `shortest` the fewest further good answers for a yes, and
    * `switched` the switch if there was one. `usd` formats micro-dollars.
    */
-  function page({ item, words, answers, bad, switched, assumed, asked = false, shortest = null, kept = 0, earlier = [], today, example = false }, usd, limits = engine.policy) {
+  function page({ item, words, answers, bad, doubt = [], switched, assumed, asked = false, shortest = null, kept = 0, earlier = [], returned, today, example = false }, usd, limits = engine.policy) {
     const { current, candidate, task } = item, dates = answers.map(one => one.date), first = dates.reduce((a, b) => a < b ? a : b), last = dates.reduce((a, b) => a > b ? a : b);
     const of = kind => answers.filter(one => one.kind === kind).length, [equal, good, rejected, failed] = ['equal', 'good', 'rejected', 'failed'].map(of), questions = new Set(answers.map(one => one.question)).size;
-    const stands = switched && (switched.back ? 'back' : asked ? 'asked' : watch().stands(item, answers, switched, limits));
-    const yes = stands ? ['holds', 'less'].includes(stands) : words.tone === 'go', no = stands ? ['back', 'version', 'cost'].includes(stands) : words.tone === 'stop', serious = Math.max(item.critical, answers.filter(one => one.serious).length), most = Math.ceil((1 - item.bound) * 100 - 1e-9), allowed = Math.round((1 - limits.threshold) * 100);
-    const answer = stands ? { holds: 'The switch may go on', less: 'The switch may go on, with less certainty', closer: 'The switch needs a closer look', asked: 'One question is open: is it still the same version?', cost: 'Go back to the current model, or correct the costs' }[stands] ?? 'Go back to the current model' : yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
+    const weekly = switched && !switched.back && !asked ? watch().watch({ item, answers, switched, today }, limits) : undefined, late = weekly?.late && day(weekly.since);
+    const stands = switched && (switched.back ? 'back' : asked ? 'asked' : weekly.stands);
+    const yes = stands ? stands === 'holds' : words.tone === 'go', no = stands ? ['back', 'version', 'cost'].includes(stands) : words.tone === 'stop', serious = Math.max(item.critical, answers.filter(one => one.serious).length), most = Math.ceil((1 - item.bound) * 100 - 1e-9), allowed = Math.round((1 - limits.threshold) * 100);
+    const answer = stands ? { holds: 'The switch may go on', closer: late ? 'Nobody has read the answers that were asked for since ' + late + '. Go back if nobody can read now' : weekly?.enough ? 'No more requests may move. More answers are due next week' : 'More answers must be read now', asked: 'One question is open: is it still the same version?', cost: 'Go back to the current model, or correct the costs' }[stands] ?? 'Go back to the current model' : yes ? 'Yes, in small steps' : no ? 'No' : 'Not yet', saving = item.cost - item.candidateCost;
     const row = (name, value) => `<tr><th scope="row">${safe(name)}</th><td>${value}</td></tr>`;
     const since = switched && 'The smaller model has done this task since ' + day(switched.date) + '. ';
-    const sign = stands === 'holds' || stands === 'less' ? since + `You allow it to go on. All requests must go back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad. Somebody has to do that. Only the gateway of InferMizer goes back by itself, and only for the faults that it can see.`
+    const sign = stands === 'holds' ? since + `You allow it to go on. All requests must go back to the current model after one serious mistake, or if the page or the gateway says so after new answers were read. Somebody has to do that. Only the gateway of InferMizer goes back by itself, and only for the faults that it can see.`
       : stands === 'asked' ? since + 'You allow no further requests to move until somebody has answered the question.'
-      : stands === 'closer' ? since + 'You allow no further requests to move. New answers must be read soon. You can also order the way back now.'
+      : stands === 'closer' ? since + 'You allow no further requests to move. ' + (late ? 'New answers must be read today. If nobody can do that, the requests go back.' : weekly?.enough ? 'New answers must be read next week. If nobody can do that, the requests go back.' : 'New answers must be read within a week. If nobody can do that, the requests go back.') + ' You can also order the way back now.'
       : stands ? since + 'You order the way back. The current model takes over this task again.'
-      : yes ? `You allow the smaller model to take over this task in small steps. All requests must go back to the current model after one serious mistake, or if more than ${allowed} of the newest 100 checked answers are bad. Somebody has to do that. Only the gateway of InferMizer goes back by itself, and only for the faults that it can see.`
+      : yes ? `You allow the smaller model to take over this task in small steps. All requests must go back to the current model after one serious mistake, or if the page or the gateway says so after new answers were read. Somebody has to do that. Only the gateway of InferMizer goes back by itself, and only for the faults that it can see.`
       : no ? `You keep the current model for this task. The smaller model may be tested again after a change, as a new test.`
       : shortest ? `You do not allow a switch now. The current model stays, and the test goes on. At best ${plural(shortest, 'more good answer')} ${shortest === 1 ? 'is' : 'are'} enough. Each bad one adds more.` : 'You do not allow a switch now. The current model stays, and the test may go on.';
     const worse = rejected + failed;
-    const why = stands === 'asked' ? safe(words.reason) : switched?.back ? safe(switched.back.text) : serious ? `The smaller model made ${plural(serious, 'serious mistake')}. The rule for this test: one is enough for a no.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) ? safe(words.reason)
+    const why = stands === 'asked' ? safe(words.reason) : switched?.back ? safe(switched.back.text) : stands === 'holds' ? safe(weekly.why) : stands === 'closer' ? safe(weekly.parts[0]) : serious ? `The smaller model made ${plural(serious, 'serious mistake')}. The rule for this test: one is enough for a no.` : !['low', 'uncertain', 'minimum', 'ready'].includes(item.reason) || !stands && !yes && !no && item.status === 'Recommend' ? safe(words.reason)
       : `${count(worse)} of ${count(answers.length)} answers ${worse === 1 ? 'was' : 'were'} worse than today. That can be luck. Allowing for luck, it could be up to ${most} of 100. The rule for this test: a switch needs at most ${allowed} of 100.`;
     const same = shared(bad.slice(0, shown).map(one => one.request));
     const cases = bad.slice(0, shown).map((one, i) => `<div class="case"><p><strong>${i + 1}. ${one.serious ? 'Serious mistake' : 'Worse than the current answer'}</strong></p>`
@@ -68,6 +69,7 @@ ${row('Serious mistakes', `${count(serious)}. Serious means that harm could foll
 ${row('Cost', saving > 0 ? `${safe(usd(item.cost))} now, ${safe(usd(item.candidateCost))} with the smaller model, for ${plural(item.requests, 'request')}. These numbers were typed in or come from a usage file` : 'The smaller model would not be cheaper')}
 ${assumed ? row('Version', safe(assumed) + '. The person who read the answers said that the earlier ones, which named no version, came from it too') : ''}
 ${kept ? row('Replaced later', `${plural(kept, 'answer')} ${kept === 1 ? 'is' : 'are'} no longer in the newest table and still ${kept === 1 ? 'counts' : 'count'}`) : ''}
+${returned ? row('Way back', 'The smaller model did this task before and got worse. The answers from before the way back on ' + safe(returned) + ' do not count for another yes') : ''}
 ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).join(', ')) + '. A further test needs stronger evidence') : ''}
 </table>
 <h2>What this does not say</h2>
@@ -75,7 +77,9 @@ ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).j
 <section class="signs"><h2>What a signature means</h2>
 <p>${safe(sign)}</p>
 <table class="sign">${row('Where the requests came from', '')}${row('Who read the answers', '')}${yes && !stands ? row('Share of requests to move first', '') : ''}${yes ? row('Who moves the requests back', '') : ''}${row('Decided by, and date', '')}</table></section>
-${bad.length ? `<section class="cases"><h2>Rejected answers${bad.length > shown ? `: ${shown} of ${count(bad.length)}` : ''}</h2>
+${doubt.length ? `<section class="cases"><h2>Accepted answers with other numbers${doubt.length > shown ? `: ${shown} of ${count(doubt.length)}` : ''}</h2>
+<p>The reader accepted these, but their numbers are not the ones of the current answer, or may differ. Look at them before you sign.</p>
+${doubt.slice(0, shown).map((one, i) => `<div class="case"><p><strong>${i + 1}. ${safe(one.note)}</strong></p>` + [['Request', one.request], ['Current model', one.current], ['Smaller model', one.candidate]].map(([name, text]) => `<small>${name}</small><blockquote>${safe(text)}</blockquote>`).join('') + '</div>').join('')}</section>` : ''}${bad.length ? `<section class="cases"><h2>Rejected answers${bad.length > shown ? `: ${shown} of ${count(bad.length)}` : ''}</h2>
 <p><small>They can hold private text. Share this page only with people who may read them.</small></p>
 ${same ? `<p><small>Every request began with this instruction</small></p><blockquote>${safe(same.trim())}</blockquote>` : ''}${cases}</section>` : ''}</body></html>
 `;

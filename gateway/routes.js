@@ -11,7 +11,7 @@ class Refused extends Error {
   constructor(message, status = 409) { super(message); this.status = status; }
 }
 
-const { state, apply, workload, imported, fold, oneName } = require('./log');
+const { mark, check: wellFormed, state, apply, workload, imported, fold, oneName } = require('./log');
 
 const sameTask = (a, b) => a.current === b.current && a.candidate === b.candidate && fold(a.task) === fold(b.task);
 
@@ -23,7 +23,7 @@ function percentile95(values) {
 // The running maps are a projection of the log. Embedded callers may also request a snapshot.
 function routes({ settings, policy, cards, saved = {}, journal = state(), log, save, targets, currentVersion = () => true,
   now = Date.now, random = Math.random, ended = () => {}, checked = () => {} }) {
-  const { active, evidence, checks, windows } = journal;
+  const { active, evidence, checks, windows, statements } = journal;
   const today = () => new Date(now()).toISOString().slice(0, 10);
   const modelChanged = 'Model changed. Send new checks';
   const unlogged = [];
@@ -49,10 +49,10 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   let counted = '';
   function named(task) {
     if (typeof task !== 'string') return task;
-    const size = evidence.size + '/' + active.size;
+    const size = evidence.size + '/' + active.size + '/' + statements.size, said = [...statements.values()].flatMap(all => [...all.values()]);
     if (counted !== size) {
       counted = size;
-      for (const item of [...evidence.values(), ...active.values()]) if (item.task && !known.has(fold(item.task))) known.set(fold(item.task), item.task);
+      for (const item of [...evidence.values(), ...active.values(), ...said]) if (item.task && !known.has(fold(item.task))) known.set(fold(item.task), item.task);
     }
     if (!known.has(fold(task))) known.set(fold(task), task);
     return known.get(fold(task));
@@ -81,6 +81,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   // Only a stop or a block may take effect before its record is durable.
   function commit(entry, stop = false) {
     entry.format = 1;
+    wellFormed(entry);
     if (stop) apply(journal, entry);
     try {
       if (broken && !retry()) throw new Error();
@@ -184,8 +185,41 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (reason && reason !== future) retire(recordFor(place), reason, false, reason.startsWith('Candidate version') ? 'reset' : 'expire');
   }
 
+  // Rollbacks, expiry, prices, versions and counts end evidence. None of them touches a statement.
+  const stopped = 'Stopped by a statement';
+  const standing = (item, override = 0) => [...statements.get(workload(item))?.values() ?? []].filter(one => one.says === 'no' && one.sequence > override).sort((a, b) => a.made < b.made ? 1 : -1)[0];
+  const writers = ['First decision', 'judge', 'scorer'];
+  /** `made` is the time of the export. A yes only takes back a no of the same kind of writer. It never starts anything. */
+  function say(input) {
+    const { task, current, candidate, writer, says, serious = false } = input, reason = typeof input.reason === 'string' ? input.reason.trim() : undefined;
+    let { made } = input;
+    if (!writers.includes(writer)) throw new Refused('writer must be one of ' + writers.join(', '), 400);
+    if (!['yes', 'no'].includes(says)) throw new Refused('says must be yes or no', 400);
+    if (says === 'no' && !(reason && reason.length <= 500)) throw new Refused('A no needs a reason of 1 to 500 characters', 400);
+    if (typeof serious !== 'boolean' || serious && says === 'yes') throw new Refused('Only a no can be serious', 400);
+    if (typeof made !== 'string' || !Number.isFinite(Date.parse(made)) || new Date(made).toISOString() !== made) throw new Refused('made must be a time such as 2026-12-31T10:00:00.000Z', 400);
+    if (Date.parse(made) > now() + 600000) {
+      if (says === 'yes') throw new Refused('The time of this yes is in the future. Check the clock of the computer that exported it', 400);
+      made = new Date(now()).toISOString();
+    }
+    const place = { task, current, candidate }, old = statements.get(workload(place))?.get(writer), own = { made, reason: says === 'no' ? reason : undefined, serious }, no = says === 'no';
+    // What a person lifted stays lifted. Any other no of that writer counts, whenever it was exported.
+    const lifted = no && old?.cleared.includes(mark(own)), first = !old || old.says === 'none' || no && old.says === 'lifted';
+    const older = Boolean(lifted || !first && (made < old.made || made === old.made && (!no || old.says === 'no' && !(serious && !old.serious))));
+    // A serious mistake uses the block that only a person can lift, whatever was said later. Sent again it is no news.
+    if (serious && !lifted && !old?.heard.includes(mark(own))) block(recordFor(place), { statement: { writer, reason, made }, critical: 1 });
+    if (!older) commit(event('statement', place, { by: writer, writer, says, ...(no && { reason, serious }), made, sequence: journal.sequence + 1 }), no);
+    for (const route of [...active.values()]) if (sameTask(route, place)) review(route);
+    return { status: status(place), ...(older && { older }), ...(broken && { saved: false }) };
+  }
+
   const blocksOf = item => [...evidence.values()].filter(other => other.blocked && sameTask(other, item));
+  /** A statement is asked last. The evidence is worked through as if there was none, so a statement can only add a stop. */
   function status(item, override = 0) {
+    const result = judged(item, override);
+    return result !== 'Critical failure' && standing(item, override) ? stopped : result;
+  }
+  function judged(item, override = 0) {
     expire(item);
     let supplied = evidence.get(workload(item));
     const penalty = penaltyOf(item), card = cards.get(item.task, item.current, item.candidate, penalty);
@@ -227,7 +261,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   // Counts behind a promotion decision, including supplied checks and any price measured on copies.
   function decisions() {
     for (const route of active.values()) allowed(route);
-    const all = new Map([...cards.save(), ...evidence.values()].map(item => [workload(item), item]));
+    const said = [...statements.values()].map(all => [...all.values()][0]);
+    const all = new Map([...said, ...cards.save(), ...evidence.values()].map(item => [workload(item), item]));
     return [...all.values()].map(({ task, current, candidate }) => {
       const place = { task, current, candidate }, result = status(place), penalty = penaltyOf(place);
       const card = cards.get(task, current, candidate, penalty), item = evidence.get(workload(place));
@@ -235,6 +270,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       const costs = card?.measured || item?.repriced ? card : supplied ?? card;
       return { ...place, status: result, checked: supplied?.checked ?? card?.pairs ?? 0, passed: supplied?.passed ?? card?.passed ?? 0,
         cost: costs?.cost, candidateCost: costs?.candidateCost, penalty,
+        ...(standing(place) && { statement: (({ writer, reason, made }) => ({ writer, reason, made }))(standing(place)) }),
         ...(item?.hold && { hold: item.hold, reason: item.hold }),
         ...(result === 'More samples needed' && item?.forgotten && item.reason && { reason: item.reason }) };
     });
@@ -242,13 +278,16 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   // Apply the same permission check on recovery, on new results and before choosing a model.
   function allowed(route) {
-    const result = status(route, route.override);
-    if (!result || result === 'Recommend') { delete route.paused; return true; }
-    if (['Cost unknown', 'Price expired', future].includes(result)) {
+    const result = judged(route, route.override), no = standing(route, route.override);
+    if (result && result !== 'Recommend' && !['Cost unknown', 'Price expired', future].includes(result)) end(route, 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', 'guard');
+    else if (route.halted) return false;
+    else if (no) end(route, no.writer + ': ' + no.reason, 'statement');
+    else if (!result || result === 'Recommend') { delete route.paused; return true; }
+    else {
       // Keep the quality history while new prices are measured on copies.
       route.note = result + '. Traffic stays on the current model.';
       route.paused = true;
-    } else end(route, 'Quality checks no longer support the smaller model: ' + result.toLowerCase() + '.', 'guard');
+    }
     return false;
   }
 
@@ -328,7 +367,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       if (!same) refusal = (item.reason ?? 'Evidence already seen') + '. Send different checks';
       if (hold && !item.hold) { item.hold = hold; item.sequence = journal.sequence + 1; }
       const fields = { report: batch, reason: refusal ?? 'Evidence already seen' };
-      if (!same && status(item) === 'Recommend' && (hold || verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend')) {
+      if (!same && judged(item) === 'Recommend' && (hold || verdict({ ...batch, penalty: penaltyOf(item) }, policy) !== 'Recommend')) {
         item = retire(item, refusal, false, 'repeat', fields);
       } else item = update('repeat', item, fields);
     } else {
@@ -394,22 +433,30 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     return result;
   }
 
-  /** Accept that a critical failure is solved. The old counts go too, so new evidence is needed. */
-  function clear({ task, current, candidate, reason }) {
+  /**
+   * A person accepts that a serious mistake is solved. The old counts go too, so new evidence is needed. The statements that
+   * reported it go with it. Every other no stays and is named. To lift one, name its `writer`.
+   */
+  function clear({ task, current, candidate, reason, writer }) {
     if (typeof reason !== 'string' || !reason.trim()) throw new Refused('Give a reason', 400);
-    const place = { task, current, candidate }, blocks = typeof task === 'string' ? blocksOf(place) : [];
-    if (!blocks.length) throw new Refused('No critical failure for this task and these models', 404);
+    const place = { task, current, candidate }, noes = () => [...statements.get(workload(place))?.values() ?? []].filter(one => one.says === 'no'), words = one => one.writer + ': ' + one.reason;
+    // The block goes together with every serious statement behind it, also one that a later statement of its writer replaced.
+    const blocks = writer === undefined && typeof task === 'string' ? blocksOf(place) : [], chosen = noes().filter(one => writer === undefined ? blocks.length && one.serious : one.writer === writer);
+    const marks = new Map(chosen.map(one => [one.writer, [mark(one)]]));
+    if (blocks.length) for (const one of statements.get(workload(place))?.values() ?? []) if (one.heard.length) marks.set(one.writer, [...new Set([...(marks.get(one.writer) ?? []), ...one.heard])]);
+    if (!blocks.length && !chosen.length) throw new Refused(noes().length ? 'Nothing was lifted. This stands: ' + noes().map(words).join(' ') + ' Name the writer to lift it' : 'Nothing to lift for this task and these models', noes().length ? 409 : 404);
     for (const item of blocks) retire({ ...item, blocked: undefined, critical: undefined }, 'More samples needed', false, 'clear', { by: 'operator', reason, share: 0 });
+    for (const [by, list] of marks) commit(event('lift', place, { by: 'operator', reason, writer: by, marks: list }));
     const route = find(task, current);
     if (route?.candidate === candidate) allowed(route);
-    return { status: status(place) };
+    return { status: status(place), lifted: [...(blocks.length ? ['Critical failure'] : []), ...chosen.map(words)], still: noes().map(words) };
   }
 
   function promote({ task, current, candidate, evidence: given, override, split = settings.split }) {
     if (override !== undefined && (typeof override !== 'string' || !override.trim())) throw new Refused('Give a reason', 400);
     const existing = find(task, current);
     const supplied = given && supply({ ...given, task, current, candidate });
-    if (existing) throw new Refused('This task and model already have an active route');
+    if (existing && !existing.halted) throw new Refused('This task and model already have an active route');
     const result = supplied?.status ?? status({ task, current, candidate });
     const route = { id: randomUUID(), task, current, candidate, split, step: 0, share: settings.steps[0], state: 'ramping',
       targets: targets(current, candidate), started: now(), stepStarted: now() };
@@ -422,9 +469,9 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     if (!override) Object.assign(route, { penalty: penaltyOf(route), since: journal.sequence });
     const details = { by: 'operator', evidence: result, ...(override && { override }) };
     if (result !== 'Recommend' && !override) {
-      const detail = basis?.hold || (result === 'More samples needed' && basis?.reason);
+      const no = result === stopped && standing(route), detail = no ? no.writer + ': ' + no.reason : basis?.hold || (result === 'More samples needed' && basis?.reason);
       const reason = 'Not enough evidence for a switch: ' + result.toLowerCase() + (detail ? '. ' + detail : '');
-      commit(event('refuse', route, { ...details, reason, share: 0 }));
+      commit(event('refuse', route, { ...details, reason, share: 0, ...(result === stopped && !existing && judged(route) === 'Recommend' && { route: { ...route, halted: true } }) }));
       throw new Refused(reason);
     }
     commit(event('promote', route, { ...details, share: route.share, route }));
@@ -433,12 +480,13 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
 
   function end(route, reason, by) {
     const live = windowOf(route.id);
-    const entry = event('roll back', route, { by, reason, from: route.share, share: 0,
+    // A stopped switch had no traffic, so nothing goes back and nobody needs an alert. Only the log says that its place ended.
+    const entry = event('roll back', route, { by, reason: route.halted ? 'It was not running. ' + reason : reason, ...(by === 'statement' && { route: { ...route, halted: true } }), from: route.halted ? 0 : route.share, share: 0,
       live: { candidate: totals(live.candidate), current: totals(live.current) } });
     // A slow answer says nothing about whether it is right, so the checks stay. Only a person starts the switch again.
-    if (by === 'operator' || /^Slow responses/.test(reason)) commit(entry, true);
+    if (['operator', 'statement'].includes(by) || /^Slow responses/.test(reason)) commit(entry, true);
     else retire(route, reason, false, 'roll back', entry);
-    ended(entry);
+    if (!route.halted) ended(entry);
     return entry;
   }
 
@@ -491,7 +539,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       end(route, 'Answers got worse after the switch: ' + bad + ' of ' + list.length + ' checked answers fail.', 'guard');
     } else {
       review(route);
-      if (active.has(route.id)) checked(route, counts);
+      if (active.has(route.id) && !route.halted) checked(route, counts);
     }
   }
   function forget(model) {
@@ -535,13 +583,14 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     review(route);
   }
 
-  return { check, named, pick, status, decisions, record, compared, promote: naming(promote), rollback: naming(rollback), supply: naming(supply), clear: naming(clear), forget, retry, find, quality,
+  const running = (task, current) => { const route = find(task, current); return route?.halted ? undefined : route; };
+  return { check, named, pick, status, decisions, record, compared, promote: naming(promote), rollback: naming(rollback), supply: naming(supply), state: naming(say), clear: naming(clear), forget, retry, find: running, quality,
     commit, copy, writable: () => !broken, stamp: () => journal.sequence,
     accepts: (pair, stamp) => !(evidence.get(workload({ task: pair.task, current: pair.currentModel, candidate: pair.candidateModel }))?.epoch > stamp),
-    active: () => active.values(),
+    active: () => [...active.values()].filter(route => !route.halted),
     critical: () => [...evidence.values()].filter(item => item.blocked),
     blocked: item => Boolean(evidence.get(workload(item))?.blocked),
-    list: () => [...active.values()].map(({ targets: _, since: _since, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
+    list: () => [...active.values()].filter(route => !route.halted).map(({ targets: _, since: _since, ...route }) => ({ ...route, ...(route.paused && { share: 0 }), ...(broken && { share: 0, paused: true, note: 'Cannot write rollouts.jsonl' }), checks: quality(route.id), live: { candidate: totals(windowOf(route.id).candidate), current: totals(windowOf(route.id).current) } })) };
 }
 
 module.exports = { routes, Refused };

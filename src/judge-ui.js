@@ -191,7 +191,7 @@
   $('saveLabels').addEventListener('click', () => save('judge-labels.jsonl', confirmed().map(label => JSON.stringify(label)).join('\n') + '\n'));
   $('saveChecks').addEventListener('click', () => {
     try {
-      const content = InferJudge.checksFile(pairs, confirmed());
+      const content = InferJudge.checksFile(pairs, confirmed(), { by: { writer: 'judge', made: new Date().toISOString() } });
       InferChecks.parse(content);
       save('checks.jsonl', content);
       $('saveNote').textContent = 'In the workspace, choose Add checks and open this file.';

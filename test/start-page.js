@@ -22,7 +22,7 @@ function page({ today } = {}) {
     Blob: class { constructor(parts) { saved.push(parts.join('')); } }, URL: { createObjectURL() {}, revokeObjectURL() {} } });
   if (today) vm.runInContext(`{ const Real = Date; let now = Real.parse('${today}T12:00:00'); globalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(now); } static now() { return now; } }; globalThis.setToday = day => { now = Real.parse(day + 'T12:00:00'); }; }`, context);
   for (const [, script] of html.matchAll(/<script src="([^"]+)"/g)) vm.runInContext(read(script), context);
-  return { get, raw, saved, windowEvents, setToday: day => context.setToday(day), focused: () => focused,
+  return { confirm: answer => { context.confirm = answer; }, get, raw, saved, windowEvents, setToday: day => context.setToday(day), focused: () => focused,
     choose: choice => { if (!raw('more').hidden) raw('more').events.click(); raw('choices').events.click({ target: { dataset: { choice } } }); },
     enter: values => { for (const [id, value] of Object.entries(values)) raw(id).value = value; return raw('typed').events.submit({ preventDefault() {} }); },
     open: (id, text) => raw(id).events.change({ target: { files: [{ size: text.length, text: async () => text }] } }) };

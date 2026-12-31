@@ -95,12 +95,13 @@ each('a text that decides for itself: the weekly check never says done without a
   const row = { task: 'T', current: 'Large', candidate: 'Small', cost: 1e6, candidateCost: 1e5, requests: 1000, checked, passed, critical: r.chance(0.1) ? 1 : 0, version: versions ? r.pick(['v1', 'v2']) : undefined,
     checkDays: dates.map(date => { const [n, good] = count(answers.filter(one => one.date === date)); return { date, checked: n, passed: good }; }) };
   const item = { ...row, ...engine.decide(row, engine.policy) }, found = watch({ item, answers, switched, today: day(weeks * 7) }), fresh = answers.filter(one => one.batch > 1), wrong = fresh.filter(one => one.kind === 'rejected').length;
-  if (item.status !== 'Recommend' || item.hold || item.version !== switched.version) {
-    assert.notEqual(found.state, 'done', item.status);
-    assert.doesNotMatch(found.text, /still holds/);
-  }
+  // What stops at once: a serious mistake, another version, a proven miss. And the running sum says the same as the engine.
+  const { sum } = engine.fallSum([...new Set(fresh.map(one => one.batch))].map(batch => { const [n, good] = count(fresh.filter(one => one.batch === batch)); return { good, bad: n - good }; }));
+  if (item.critical || item.version !== switched.version || item.high < 0.9 || sum >= engine.watching.clear) assert.equal(found.state, 'back');
+  else assert.equal(found.state === 'closer', sum >= engine.watching.doubt, sum + ' ' + found.state);
+  if (['back', 'closer'].includes(found.state)) assert.doesNotMatch(found.text, /still holds/);
   if (fresh.length && !['back', 'closer'].includes(found.state)) assert.ok(found.text.startsWith(wrong + ' of the '), found.text);
-  if (['closer', 'back'].includes(found.state)) assert.match(found.title, /Look closer|Go back/);
+  if (['closer', 'back'].includes(found.state)) assert.match(found.title, /more answers now|Read on next week|nobody has read the 25 answers|Go back/);
 });
 
 // A person on the page First decision. Now and then the work is saved and opened on a new page, with the same result.

@@ -178,7 +178,7 @@ async function main(args) {
   const records = values.checks ? [] : undefined, rows = await evaluate(lines, records);
   const output = values.report ? JSON.stringify(report(rows), null, 2) + '\n' : csv(rows);
   if (records) {
-    const text = checks.file(records);
+    const text = checks.file(records, [], { writer: 'scorer', made: new Date().toISOString() });
     checks.parse(text);
     writeFileSync(values.checks, text, { flag: 'wx', mode: 0o600 });
   }

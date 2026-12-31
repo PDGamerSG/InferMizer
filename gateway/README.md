@@ -111,6 +111,23 @@ node gateway/ctl.js rollback --task "Ticket routing" --current large
 
 `status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. A call of the smaller model that breaks off or times out may still be charged, so it counts as one more average call. A refused call is free. The cost of copies is shown separately. Use `--help` for the other commands.
 
+### Tell the gateway about a no
+
+First decision, the judge and the offline scorer write their decision into the checks file. This command tells it to the gateway:
+
+```sh
+node gateway/ctl.js statement --checks ~/Downloads/checks.jsonl
+```
+
+- **A no stops a running switch at once.** It stays after a restart, a rollback, new checks, a new price or a new version.
+- **It ends** when the same kind of writer exports a newer file that says yes, or when a person uses `clear` with a reason and `--writer`. A serious mistake ends only with `clear`. The reply names what was lifted and what still stands.
+- **A yes starts nothing.** It is no evidence. The gateway still needs its own checks before a switch.
+- **Not yet** is no statement. If answers are still unread or too few, or a price is missing, the command sends nothing. An earlier no stays.
+- The time of the export decides, not the order of sending. An older file changes nothing. If the clock of the exporting computer is ahead, a no counts from now and a yes is refused.
+- An `--override` covers the statements that were known when the switch started, and no later ones.
+
+An older version of the gateway does not know these entries and refuses to start with a log that holds one. To go back to it, set another `dataDir`, and send new checks and every known failure there.
+
 ### Read answers each week
 
 The gateway notices failed calls, slow answers and broken formats. It cannot see that a free text got worse. A person must read some answers.
@@ -171,6 +188,7 @@ Send `Authorization: Bearer <admin token>`. Browser pages are refused.
 | `GET /api/rollouts` | The last 200 rollout decisions, including refusals and clears |
 | `POST /api/evidence` | `{task, current, candidate, cost, candidateCost, checked, passed, critical}`, with costs in USD micros. Optional `compared`: how many candidates were tested for this task, if the gateway did not see them all. |
 | `POST /api/clear` | `{task, current, candidate, reason}`. Accepts that a critical failure is solved and deletes the old evidence. |
+| `POST /api/statement` | `{task, current, candidate, writer, says, made}`, with `reason` for a no and optional `serious` |
 | `POST /api/promote` | `{task, current, candidate}`, with optional `evidence`, `override` (a reason) and `split` |
 | `POST /api/rollback` | `{task, current}`, with an optional `reason` |
 

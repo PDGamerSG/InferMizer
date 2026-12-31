@@ -53,8 +53,8 @@ test('from an invoice to a yes, four weeks of reading, a fall and the way back',
   }
   assert.match(seen[0], /1 of the 25 answers since the switch was bad/);
   assert.match(seen[1], /2 of the 50 answers since the switch were bad/);
-  assert.match(seen[2], /6 of the 75 answers since the switch were bad\. Your goal allows 10 of 100.*less certain/);
-  assert.match(seen[3], /Go back to Large.*12 of the newest 100 answers were bad, and your goal allows 10/);
+  assert.match(seen[2], /Read 25 more answers now.*4 of the newest 25 answers were bad\. That can be chance or a fall/);
+  assert.match(seen[3], /Go back to Large.*10 of the newest 50 answers were bad\. That is too many/);
   assert.match(raw('next').text, /You switched on .*step 5/);
 
   current.raw('save').events.click();
@@ -146,4 +146,39 @@ test('the page: unread answers of the old table, a cost typed wrong, a missing v
     if (same) assert.match(open.raw('watchText').text, /0 of the 25 answers since the switch were bad/);
     else assert.match(open.raw('watchText').text, /Go back to Large.*an unknown version.*approval was for version v1/);
   }
+});
+
+test('the page: unread answers keep the week open, and an old doubt says that nobody has read', async () => {
+  const today = '2026-12-31', { costs, first, weeks } = story(today), at = page({ today: '2026-12-03' });
+  const read = (max = 300) => { for (let n = 0; !at.raw('read').hidden && n < max; n++) { const [a, b] = ['a', 'b'].map(side => /\$\d/.test(at.raw(side).textContent)); at.choose(a === b ? 'same' : a ? 'a' : 'b'); } at.raw('stop').events.click(); };
+  await at.enter(costs);
+  await at.open('answers', first);
+  read();
+  at.raw('switched').value = '2026-12-03';
+  await at.raw('switch').events.submit({ preventDefault() {} });
+  at.setToday('2026-12-04');
+  const plain = text => text.replaceAll(/\d{4}-\d\d-\d\d/g, '2026-12-04');
+  // 28 answers, and the reader stops with three unread.
+  await at.open('answers', plain(weeks[0]).trimEnd() + '\n' + plain(weeks[1]).split(/\n(?="Hi)/).slice(1, 4).join('\n') + '\n');
+  read(25);
+  assert.match(at.raw('watchText').text, /^3 opened answers are still unread/);
+  assert.doesNotMatch(at.raw('watchText').text, /Read for this week/);
+  at.raw('more').events.click();
+  read();
+  assert.match(at.raw('watchText').text, /^Read for this week/);
+  // A doubt, and nobody reads on.
+  await at.open('answers', plain(weeks[2]).replace(/Your \$\d+ for/, 'Your refund for'));
+  read();
+  assert.match(at.raw('watchText').text, /^Read 25 more answers now/);
+  find(at.raw('next'), 'Download one page to sign').events.click();
+  assert.match(at.saved.at(-1), /More answers must be read now.*within a week\. If nobody can do that, the requests go back/s);
+  at.raw('save').events.click();
+  const later = page({ today: '2026-12-11' });
+  await later.open('saved', at.saved.at(-1));
+  assert.match(later.raw('watchText').text, /^Since 2026-12-04 nobody has read the 25 answers asked for/);
+  assert.match(later.raw('decision').text, /^Since 2026-12-04 nobody has read/);
+  assert.match(later.raw('watchText').text, /If nobody can read now, go back to Large/);
+  find(later.raw('next'), 'Download one page to sign').events.click();
+  assert.match(later.saved.at(-1), /Nobody has read the answers that were asked for since 4 December 2026/);
+  assert.doesNotMatch(later.saved.at(-1), /The switch may go on|You allow it to go on/);
 });
