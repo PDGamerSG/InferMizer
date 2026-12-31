@@ -28,7 +28,6 @@ async function command(t, pairs, ...options) {
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
-    if (req.method === 'GET') return res.end('{}');
     sent.push(JSON.parse(body));
     res.end('{"status":"More samples needed"}');
   });

@@ -37,7 +37,7 @@ A third kind of line says what the writer decided about each candidate:
 | `reason` | Why, in one sentence. Left out for a yes |
 | `veto` | `true` if the reason is something that the checks cannot show: a mistake that only the usage file has, totals that disagree, or one language that fails among several |
 
-A decision can turn a yes into a no and never the other way. If joined files hold several decisions for one candidate, the strictest counts. Every reader applies a veto, also after files were joined. The other decisions are for the gateway command, which reads one file: it starts nothing without a line that says yes and checks that confirm it. A file from before this line approves nothing at the gateway.
+A decision can turn a yes into a no and never the other way. If joined files hold several decisions for one candidate, the strictest counts. Every reader applies a veto, also after files were joined.
 
 End each file with a line like `{"type":"end","v":1,"checks":60,"candidates":1,"decisions":1}`.
 Count each kind of line before merging duplicate IDs. When files

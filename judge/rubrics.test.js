@@ -112,7 +112,6 @@ async function fixture(t, input) {
   const server = http.createServer(async (req, res) => {
     let text = '';
     for await (const chunk of req) text += chunk;
-    if (req.url === '/api/status') return res.end('{}');
     const body = JSON.parse(text);
     if (req.url === '/api/evidence') {
       sent.push(body);

@@ -157,8 +157,7 @@
     if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Go on with step 5.'));
     else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
-      make('li', {}, 'Download the checks file below. It carries this result to the gateway.'),
-      make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when calls fail, get much slower or break a fixed check. It cannot judge free text, so go on reading answers each week. Without the gateway, use the checklist below.'),
+      make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It collects its own evidence before it starts. It goes back by itself when calls fail, get much slower or break a fixed check. It cannot judge free text, so go on reading answers each week. Without the gateway, use the checklist below.'),
       make('li', {}, 'After the switch, enter its day below. Step 5 then tells you what to read each week. A model can change without notice.'));
     else if (words.tone === 'wait' && item.status === 'Recommend') steps.push(make('li', {}, 'Read on. ' + plural(left, 'answer') + ' left in this file.'));
     else if (item.reason === 'recent' || item.status === 'More samples needed') steps.push(

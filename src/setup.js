@@ -397,7 +397,6 @@ const InferSetup = (() => {
         '-H "x-infermizer-employee: person-1"', '-H "x-infermizer-team: support"', `-H "x-infermizer-task: ${headerText(task)}"`, `-d '${body}'`].join(' \\\n  '),
       candidate, stored: Boolean(config.shadow?.storeAnswers),
       grade, send: `${grade} --labels local-data/judge-labels.jsonl --gateway http://127.0.0.1:${port || 'PORT'}`,
-      evidence: 'node gateway/ctl.js evidence --checks ~/Downloads/checks.jsonl' + atPort,
       promote: `node gateway/ctl.js promote --task ${quoted(task)} --current ${quoted(first)} --candidate ${quoted(candidate ?? 'CANDIDATE')}` + atPort,
       status: 'node gateway/ctl.js status' + atPort };
   }

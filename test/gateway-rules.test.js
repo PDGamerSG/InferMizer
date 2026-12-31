@@ -607,9 +607,3 @@ test('an older log with a proven failure asks for newer checks too', () => {
   for (const more of [{ newest: '2026-12-02', digest: 'b2'.repeat(32) }, { newest: '2026-12-02', oldest: '2026-12-01', digest: 'c3'.repeat(32) }, {}]) assert.match(m.gate.supply(report(301, 301, more)).status, /predate/, JSON.stringify(more));
   assert.equal(m.gate.supply(report(301, 301, { newest: '2026-12-02', oldest: '2026-12-02', digest: 'd4'.repeat(32) })).status, 'Recommend');
 });
-test('the status names the day after which checks count, so that a sender need not send old ones', () => {
-  const m = machine();
-  assert.equal(m.gate.supply(report(100, 20, { newest: '2026-12-01', digest: 'a1'.repeat(32) })).status, 'Below quality target');
-  m.apply('day');
-  assert.equal(m.gate.decisions()[0].after, '2026-12-01');
-});

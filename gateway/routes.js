@@ -235,7 +235,6 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       const costs = card?.measured || item?.repriced ? card : supplied ?? card;
       return { ...place, status: result, checked: supplied?.checked ?? card?.pairs ?? 0, passed: supplied?.passed ?? card?.passed ?? 0,
         cost: costs?.cost, candidateCost: costs?.candidateCost, penalty,
-        ...(item && resetOf(item).ended && { after: resetOf(item).ended }),
         ...(item?.hold && { hold: item.hold, reason: item.hold }),
         ...(result === 'More samples needed' && item?.forgotten && item.reason && { reason: item.reason }) };
     });
@@ -313,8 +312,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     let refusal = expired({ ...batch, candidate });
     const { through, ended } = resetOf(item);
     const good = checked >= policy.minimum && engine.sequence(passed, checked).low >= policy.threshold;
-    // A held report can never approve. It is recorded whatever its dates.
-    const after = hold ? undefined : newest && newest <= through ? through : ended && good && !(oldest > ended) ? ended : undefined;
+    const after = newest && newest <= through ? through : ended && good && !(oldest > ended) ? ended : undefined;
     if (after) refusal = 'Checks predate the last reset. Send only checks from after ' + after + ', with the date of the oldest one';
     const repeated = !refusal && remember(item, batch);
     if (!refusal) item.compared = Math.max(tried, item.compared ?? 1);

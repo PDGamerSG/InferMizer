@@ -174,29 +174,15 @@ function failingResult(total, weak, reason) {
 const answers = /^(On hold|Judge not checked|Recent failures|Model ending|Cost unknown|Critical failure|No savings|More samples needed|Recommend|Below quality target|Price expired|Evidence (expired|is dated)|Checks predate the last reset|(Model changed|Answers got worse)\. Send new checks)/;
 
 // After an automatic way back only newer checks count. `newer(item, day)` gives the same result from checks after that day.
-async function resets(url, token, transport) {
-  try {
-    const reply = await (await transport(new URL('/api/status', url), { redirect: 'error', signal: AbortSignal.timeout(10000), headers: { authorization: 'Bearer ' + token } })).json();
-    const same = (a, b) => ['task', 'current', 'candidate'].every(name => engine.fold(a[name]) === engine.fold(b[name]));
-    return item => reply.decisions?.find(other => same(other, item))?.after;
-  } catch { return () => undefined; } // The next call says what is wrong.
-}
 async function sendEvidence(url, token, items, transport = fetch, newer) {
-  const errors = [], queue = items.map(item => ({ item })), after = newer ? await resets(url, token, transport) : () => undefined;
+  const errors = [], queue = items.map(item => ({ item }));
   // The same result from newer checks. Candidates that were tested before still count, also when their checks are older.
   const renew = (item, day) => {
     const fresh = newer(item, day), compared = Math.max(item.compared ?? 1, fresh?.compared ?? 1);
-    console.log('Gateway, ' + item.task + ': only checks from after ' + day + ' count, because the gateway ended the earlier ones. ' + (fresh ? 'Sending those' : 'There are none yet'));
+    console.log('Gateway, ' + item.task + ': only checks from after ' + day + ' count, because the switch was taken back. ' + (fresh ? 'Sending those' : 'There are none yet'));
     return fresh && { ...fresh, ...(compared > 1 && { compared }) };
   };
-  for (let { item, again } of queue) {
-    // Old bad answers led to the reset. Sent again they would only renew it.
-    const day = after(item);
-    if (!again && day && !(item.oldest > day)) {
-      item = renew(item, day);
-      again = true;
-      if (!item) continue;
-    }
+  for (const { item, again } of queue) {
     const name = item.task + ' (' + item.current + ' to ' + item.candidate + ')';
     try {
       const response = await transport(new URL('/api/evidence', url), { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),

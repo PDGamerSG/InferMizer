@@ -10,6 +10,8 @@ const path = require('node:path');
 const page = require('./start-page');
 const setup = require('../src/setup');
 const { story } = require('../evaluation/story');
+const checks = require('../src/checks');
+const { evidence } = require('../judge/run');
 const { main } = require('../gateway/ctl');
 const { configure } = require('../gateway/config');
 const { createGateway } = require('../gateway/index');
@@ -19,7 +21,7 @@ const find = (node, name) => node?.children?.reduce((found, child) => found ?? (
 const secrets = { client: 'c'.repeat(32), admin: 'a'.repeat(32) }, env = { INFERMIZER_ADMIN_TOKEN: secrets.admin };
 const read = at => { for (let n = 0; !at.raw('read').hidden && n < 200; n++) { const [a, b] = ['a', 'b'].map(side => /\$\d/.test(at.raw(side).textContent)); at.choose(a === b ? 'same' : a ? 'a' : 'b'); } at.raw('stop').events.click(); };
 
-test('a yes on the page becomes a switch without typing a name or a number again', async t => {
+test('from a yes on the page to a switch, a weekly reading and the way back', async t => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'yes-')), file = name => path.join(folder, name), today = new Date().toISOString().slice(0, 10), said = [];
   const { costs, first } = story(today), at = page({ today });
   await at.enter(costs);
@@ -44,12 +46,13 @@ test('a yes on the page becomes a switch without typing a name or a number again
 
   assert.equal(await ask(), 'Large');
   await assert.rejects(run('promote', '--task', given.task, '--current', 'Large', '--candidate', 'Small'), /Not enough evidence/);
-  await run('evidence', '--checks', file('checks.jsonl'));
-  assert.match(said.join('\n'), /Refund replies, Large to Small: 69 of 70 good\. Recommend/);
-  // The printed command works as it is.
-  const command = said.join('\n').split('\n').at(-1), args = [...command.matchAll(/'([^']*)'|(\S+)/g)].map(match => match[1] ?? match[2]).slice(2);
-  said.length = 0;
-  await main(args, { env, print: text => said.push(text) });
+  // Reviewed totals go in as a file. The names are the ones of the page.
+  const [totals] = evidence(checks.decide(checks.parse(fs.readFileSync(file('checks.jsonl'), 'utf8'))));
+  assert.deepEqual([totals.task, totals.current, totals.candidate, totals.passed, totals.checked], [given.task, given.current, given.candidate, 69, 70]);
+  fs.writeFileSync(file('totals.json'), JSON.stringify(totals));
+  await run('evidence', '--file', file('totals.json'));
+  assert.match(said.join('\n'), /Recommend/);
+  await run('promote', '--task', given.task, '--current', given.current, '--candidate', given.candidate);
   assert.match(said[0], /Started at 50%/);
   for (let i = 0; i < 30; i++) await ask();
   await gateway.settled();
@@ -87,26 +90,4 @@ test('a yes on the page becomes a switch without typing a name or a number again
   const asked = provider.seen.filter(({ body }) => body.model === 'small-id').length;
   for (let i = 0; i < 10; i++) await ask();
   assert.equal(provider.seen.filter(({ body }) => body.model === 'small-id').length, asked, 'nobody asks the smaller model any more');
-});
-
-test('other model names in the gateway are named once, and a file with a serious mistake stops the switch', async t => {
-  const { main: ctl } = require('../gateway/ctl'), http = require('node:http'), got = [], folder = fs.mkdtempSync(path.join(os.tmpdir(), 'names-'));
-  const server = http.createServer(async (request, response) => { let text = ''; for await (const part of request) text += part; if (request.method === 'GET') return response.end('{}'); got.push(JSON.parse(text)); response.end(JSON.stringify({ status: JSON.parse(text).critical ? 'Critical failure' : 'Recommend' })); });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => { server.close(); fs.rmSync(folder, { recursive: true }); });
-  const port = String(server.address().port), said = [], run = (...args) => ctl(['evidence', '--port', port, ...args], { env, print: text => said.push(text) });
-  const checks = require('../src/checks'), line = (task, i, critical = false) => ({ type: 'check', v: 1, date: '2026-12-01', employee: 'P', team: 'S', task, current: 'Large', candidate: 'Small', id: (task.length * 1000 + i).toString(16).padStart(16, '0'), family: (task.length * 1000 + i).toString(16).padStart(16, '0'),
-    outcome: critical ? 'fail' : 'pass', critical, basis: 'person', sure: true, costMicros: 1000, candidateCostMicros: 100 });
-  const list = [...Array.from({ length: 60 }, (_, i) => line('Refund', i)), ...Array.from({ length: 60 }, (_, i) => line('Notes', i, i === 7))];
-  fs.writeFileSync(path.join(folder, 'c.jsonl'), checks.file(list));
-  const file = path.join(folder, 'c.jsonl');
-  await assert.rejects(run('--checks', file, '--current', 'gpt-big'), /several tasks/);
-  await run('--checks', file, '--task', 'refund', '--current', 'gpt-big', '--candidate', 'gpt-small');
-  assert.deepEqual([got[0].task, got[0].current, got[0].candidate, got[0].checked], ['Refund', 'gpt-big', 'gpt-small', 60]);
-  assert.match(said.join('\n'), /promote --task 'Refund' --current 'gpt-big' --candidate 'gpt-small' --port/);
-  said.length = 0;
-  await run('--checks', file, '--task', 'Notes');
-  assert.match(said.join('\n'), /Critical failure/);
-  assert.doesNotMatch(said.join('\n'), /promote/);
-  await assert.rejects(run('--checks', file, '--task', 'Other'), /no answers for the task Other/);
 });

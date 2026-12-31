@@ -88,5 +88,3 @@ The [tests](../evaluation/score.test.js) cover the counts in step 1 and confirm 
 5. Open `week-1.csv` to `week-4.csv` one after another and read them. After week three the page says that the switch may go on, with less certainty. In week four, 12 of the newest 100 answers are bad and the goal allows 10. The page says to go back, until you confirm it.
 
 A test walks through the same story on every change: [story.test.js](../test/story.test.js).
-
-With the gateway, the same story needs four commands: `evidence --checks`, the printed `promote`, `status`, and `rollback` if you want to go back by hand. [yes-to-switch.test.js](../test/yes-to-switch.test.js) walks through it with simulated models, up to the way back after failures.

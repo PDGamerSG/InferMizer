@@ -134,3 +134,10 @@ test('after an automatic way back the judge sends only newer answers', async t =
   assert.match(await cli(), /Sending those\n.*Gateway, Replies: Recommend/s);
   assert.equal((await call('/api/promote', secrets.admin, route)).status, 200);
 });
+
+test('the second calculation keeps the candidates that were tested before', async () => {
+  const { sendEvidence } = require('./run'), sent = [], place = { task:'T', current:'large', candidate:'small' };
+  await sendEvidence('http://127.0.0.1:1', 'x', [{ ...place, checked:100, passed:100, compared:14 }], async (url, { body }) => { sent.push(JSON.parse(body));
+    return Response.json(sent.length === 1 ? { status:'Checks predate the last reset. Send newer', after:'2026-12-01' } : { status:'More samples needed' }); }, () => ({ ...place, checked:60, passed:60 }));
+  assert.deepEqual(sent.map(item => [item.checked, item.compared]), [[100, 14], [60, 14]]);
+});

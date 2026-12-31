@@ -105,19 +105,9 @@ Set `INFERMIZER_ADMIN_TOKEN`, then use the command line:
 ```sh
 node gateway/ctl.js status
 node gateway/ctl.js alerts
-node gateway/ctl.js evidence --checks ~/Downloads/checks.jsonl
 node gateway/ctl.js promote --task "Ticket routing" --current large --candidate small
 node gateway/ctl.js rollback --task "Ticket routing" --current large
 ```
-
-`evidence --checks` sends the checks file of [First decision](../start.html) or of the judge page, and prints the command that starts the switch. If the gateway uses other names for the models, add `--task`, `--current` and `--candidate` once.
-
-This way can only make a decision stricter:
-
-- The file carries the decision of the page or the judge with its reason. A no goes out as a hold or a block, never as a yes. An older file without that line approves nothing. Export it again.
-- Bad news goes first. If the gateway refuses one task, the others are still sent, and the command ends with an error.
-- Answers without a result are not sent as bad ones. Read them first.
-- After an automatic way back, only checks from a later day are sent.
 
 `status` also shows what live answers cost and what each switch saved. The saving is an estimate: the average price of the old model's answers to the same task, minus the real cost. It appears after 20 priced answers from both models. A call of the smaller model that breaks off or times out may still be charged, so it counts as one more average call. A refused call is free. The cost of copies is shown separately. Use `--help` for the other commands.
 

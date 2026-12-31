@@ -90,7 +90,7 @@ Seven words that the guides use:
 2. Open one of them and choose **Set up the gateway for this task**. The setup page opens with the task and both models filled in.
 3. Collect copies of real requests. Grade written answers with the judge.
 4. Choose **Add checks** in the workspace and open the checks file from the judge (`--checks`, or **Download checks** on its page). It has one line for each check. The checks join your usage and the spend stays as it is. Several files add up, in any order. A serious mistake always counts.
-5. When the workload is ready, give the same checks file to the gateway: `node gateway/ctl.js evidence --checks FILE`. It prints the command that starts the switch.
+5. When the workload is ready, start the switch with the last command on the setup page.
 
 Without the gateway, follow the checklist that [First decision](start.html) shows after a yes.
 
