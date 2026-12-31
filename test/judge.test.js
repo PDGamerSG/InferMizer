@@ -104,8 +104,8 @@ test('a pair that could not be graded counts as not passed', () => {
 });
 test('labels limit what a judge can support', () => {
   const near = (groups, rate, low) => { const result = judge.stratifiedLower(groups); assert.ok(Math.abs(result.rate - rate) < 1e-4 && Math.abs(result.low - low) < 1e-4, JSON.stringify(result)); };
-  near([{ size:470, passed:58, labels:60 }, { size:30, passed:10, labels:20 }], 0.9387, 0.8616);
-  near([{ size:485, passed:97, labels:97 }, { size:15, passed:2, labels:3 }], 0.9900, 0.9503);
+  near([{ size:470, passed:58, labels:60 }, { size:30, passed:10, labels:20 }], 0.9387, 0.8395);
+  near([{ size:485, passed:97, labels:97 }, { size:15, passed:2, labels:3 }], 0.9900, 0.9393);
   assert.equal(judge.stratifiedLower([{ size:50, passed:0, labels:0 }]).low, 0);
   assert.equal(judge.stratifiedLower([]).low, 0);
 });

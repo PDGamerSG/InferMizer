@@ -145,8 +145,9 @@ const InferEngine = (() => {
 
   function assess(row, limits) {
     const all = one(row, limits);
+    if (row.judgeProof) all.judgeProof = judgeSupport(row.judgeProof, row, limits, all.penalty);
     if (!row.sureView || row.critical || row.otherCritical || row.unmatched || all.reason === 'ending') return all;
-    if (row.judgeProof?.usable && supports(row.judgeProof.low, limits.threshold)) return all;
+    if (all.judgeProof?.proven) return all;
     const sure = one({ ...row, ...row.sureView }, limits);
     if (all.status === 'Recommend' && sure.status === 'Recommend' || all.reason === 'recent' && sure.reason === 'recent') return all;
     if (['price','free','cost'].includes(all.reason)) return all;
@@ -154,8 +155,8 @@ const InferEngine = (() => {
     return { ...all, status: 'Judge not checked', reason: 'judge', savings: 0 };
   }
 
-  function one(row, limits) {
-    const { checked, passed, candidateCost, cost, tested, people, checkDays, ending } = row;
+  function comparison(row, limits) {
+    const { tested } = row;
     const rank = tested ? standing(tested, row.candidate, limits.threshold, row.single ? row.version : undefined) : {};
     const stated = tested ? tested.reduce((n, item) => Math.max(n, item.stated ?? 1), row.planned ?? 1) : row.compared ?? 1;
     // A backdated failure cannot buy a later candidate the first day's allowance.
@@ -164,6 +165,33 @@ const InferEngine = (() => {
       row.candidate, limits.threshold, row.version).penalty : 1;
     const penalty = tested ? Math.max(rank.penalty, stated, later) : row.penalty ?? stated;
     const compared = Math.max(rank.compared ?? 1, stated);
+    return { ...rank, compared, penalty };
+  }
+
+  /**
+   * Lowest pass rate supported once the judge's own mistakes are counted. Each group holds
+   * pairs with the same grade: `size` pairs, of which a person labelled `labels` and accepted
+   * `passed`. Labels must be a random sample within a group. Without labels a group counts as
+   * failed. Each group uses the same allowance as the candidate at this goal.
+   */
+  function stratifiedLower(groups, penalty = 1, bound = lowerBound) {
+    const total = groups.reduce((sum, group) => sum + group.size, 0);
+    if (!total) return { rate: 0, low: 0 };
+    const parts = groups.filter(group => group.size).map(({ size, passed, labels }) => ({ weight: size / total, rate: labels ? passed / labels : 0, low: bound(passed, labels, penalty) }));
+    const sum = f => parts.reduce((value, part) => value + f(part), 0);
+    const rate = sum(part => part.weight * part.rate);
+    const spread = Math.sqrt(sum(part => (part.weight * (part.rate - part.low)) ** 2) + 1.96 ** 2 * sum(part => part.weight * (part.rate - rate) ** 2) / total);
+    return { rate, low: Math.max(0, rate - spread) };
+  }
+
+  function judgeSupport(proof, row, limits = policy, penalty = comparison(row, limits).penalty) {
+    const { low } = stratifiedLower(proof.groups, penalty);
+    return { ...proof, low, proven: proof.usable && supports(low, limits.threshold) };
+  }
+
+  function one(row, limits) {
+    const { checked, passed, candidateCost, cost, people, checkDays, ending } = row;
+    const rank = comparison(row, limits), { penalty } = rank;
     const { low, high } = sequence(passed, checked, (limits.alpha ?? 0.05) / penalty);
     const change = row.change ?? (checkDays && drift().detect(checkDays));
     const weak = people && failing(people, limits);
@@ -171,7 +199,7 @@ const InferEngine = (() => {
     const price = candidateCost >= cost;
     const retry = candidateCost + redoCost(row) - cost;
     const hold = recent(checkDays, limits.threshold);
-    const evidence = { hold, ...rank, compared, penalty, bound: low, high, rate, change, weak,
+    const evidence = { hold, ...rank, bound: low, high, rate, change, weak,
       position: rate > limits.threshold ? 'just above' : rate === limits.threshold ? 'exactly' : 'under',
       supported: low >= limits.threshold, cheaper: !price, equal: retry === 0 };
     const result = (status, reason) => ({ ...evidence, status, reason, savings: status === 'Recommend' ? cost - candidateCost : 0 });
@@ -405,6 +433,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { recentFailures: recent, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

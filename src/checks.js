@@ -83,22 +83,6 @@ const InferChecks = (() => {
     for (const r of [...ids.values()].sort(chronological)) group(places.get(place(r)).models, r.candidate, () => []).push(r);
     return places;
   }
-  /**
-   * Lowest pass rate supported once the judge's own mistakes are counted. Each group holds
-   * pairs with the same grade: `size` pairs, of which a person labelled `labels` and accepted
-   * `passed`. Labels must be a random sample within a group. Without labels a group counts as
-   * failed. Read it once enough labels exist, not after every label.
-   */
-  function stratifiedLower(groups) {
-    const { interval } = typeof InferDrift !== "undefined" ? InferDrift : require("./drift");
-    const total = groups.reduce((sum, group) => sum + group.size, 0);
-    if (!total) return { rate: 0, low: 0 };
-    const parts = groups.filter(group => group.size).map(({ size, passed, labels }) => ({ weight: size / total, rate: labels ? passed / labels : 0, low: labels ? interval(passed, labels).low : 0 }));
-    const sum = f => parts.reduce((value, part) => value + f(part), 0);
-    const rate = sum(part => part.weight * part.rate);
-    const spread = Math.sqrt(sum(part => (part.weight * (part.rate - part.low)) ** 2) + 1.96 ** 2 * sum(part => part.weight * (part.rate - rate) ** 2) / total);
-    return { rate, low: Math.max(0, rate - spread) };
-  }
 
   // The grade before a person read the answer lets two files prove the same
   // judge together. Never borrow labels from another candidate or version.
@@ -137,10 +121,15 @@ const InferChecks = (() => {
     const rejected = pass.labels - labels;
     const usable = graders.size === 1 && !graders.has('self') && labels >= 30 &&
       rejected <= 0.15 * pass.labels && errors <= 0.1 * (pass.size - rejected + errors);
-    const low = stratifiedLower(Object.values(groups)).low;
     const sure = r => r.basis === 'person' || r.basis === 'rule' && (r.outcome === 'fail' ||
       judged > 0 && parseInt(r.id.slice(0, 8), 16) / 2 ** 32 < labels / judged);
-    return { sure, proof: { labels, low, usable: Boolean(usable) } };
+    return { sure, proof: { labels, groups: Object.values(groups), usable } };
+  }
+
+  function comparison({ models, tested, planned }) {
+    // A failure alone cannot resolve a missing comparison and lower the penalty.
+    const confirmed = [...models.values()].filter(list => list.some(r => r.outcome === 'pass')).length;
+    return { tested: [...tested.values()].sort((a, b) => order(trial(a), trial(b))), planned: planned > confirmed ? planned : 1 };
   }
 
   // Set the flag on export and recompute it after joining, with the same rule.
@@ -148,13 +137,16 @@ const InferChecks = (() => {
     const lines = [];
     for (const [id, { models, tested, planned }] of collect(records)) {
       const [task, current] = JSON.parse(id);
+      const trials = comparison({ models, tested, planned });
       lines.push({ type: 'candidates', v: 1, task, current, tested: [...tested.values()], ...(planned > 1 && { planned }) });
       for (const list of models.values()) {
         const versions = new Map();
         for (const r of list) group(versions, r.version, () => []).push(r);
         for (const part of versions.values()) {
           const { sure, proof } = calibrate(part);
-          const proven = proof?.usable && engine.supports(proof.low, engine.policy.threshold);
+          const { candidate, version } = part[0];
+          const firstPass = part.find(r => r.outcome === 'pass')?.date;
+          const proven = proof?.usable && engine.judgeSupport(proof, { ...trials, candidate, version, firstPass, single: true }).proven;
           for (const r of part) lines.push({ ...r, sure: sure(r) || Boolean(proven && r.outcome !== 'ungraded') });
         }
       }
@@ -209,10 +201,7 @@ const InferChecks = (() => {
   function inputs(records, limits = engine.policy, byPerson = false) {
     const result = [];
     for (const { models, tested, planned } of collect(records).values()) {
-      const trials = [...tested.values()].sort((a, b) => order(trial(a), trial(b)));
-      // A failure alone cannot resolve a missing comparison and lower the penalty.
-      const confirmed = [...models.values()].filter(list => list.some(r => r.outcome === 'pass')).length;
-      const floor = planned > confirmed ? planned : 1;
+      const trials = comparison({ models, tested, planned });
       for (const list of models.values()) {
         const { task, current, candidate } = list[0];
         const named = list.filter(r => r.version), known = named.length > 0;
@@ -240,7 +229,7 @@ const InferChecks = (() => {
             const input = { ...all, task, current, candidate, employee, version, newest, cost, candidateCost,
               requests: part.length, excluded: rows.length - part.length, unknown: known ? part.filter(r => !r.version).length : 0,
               unknownCost: part.some(r => r.costMicros === null || r.candidateCostMicros === null),
-              tested: trials, planned: floor, firstPass, single: true };
+              ...trials, firstPass, single: true };
             if (proof) input.judgeProof = proof;
             if (part.some(r => !sure(r) && r.outcome !== 'ungraded')) input.sureView = view(part, sure, known);
             views.push(input);
@@ -301,7 +290,7 @@ const InferChecks = (() => {
     return new Map(inputs(rows.records, limits, true).map(input => [key(input), input]));
   }
 
-  return { parse, decide, inputs, file, key, limit, stratifiedLower, add, workspace, price };
+  return { parse, decide, inputs, file, key, limit, stratifiedLower: engine.stratifiedLower, add, workspace, price };
 
 })();
 if (typeof module !== 'undefined') module.exports = InferChecks;

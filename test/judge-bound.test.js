@@ -1,0 +1,67 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const checks = require('../src/checks');
+const engine = require('../src/engine');
+const judge = require('../src/judge');
+
+function sample(count, later = false) {
+  const pair = require('../src/judge-sample').pairs()[0];
+  const pairs = Array.from({ length: 100 }, (_, i) => ({ ...pair, id: 'answer' + i, messages: [] }));
+  if (later) pairs[0].tested = [{ candidate: 'First', since: '2026-12-01' }];
+  const labels = pairs.slice(0, count).map(p => ({ id: p.id, choice: 'same', hash: judge.answerHash(p) }));
+  const records = checks.parse(judge.checksFile(pairs, labels));
+  return { pairs, labels, records, decision: checks.decide(records)[0] };
+}
+
+test('39 perfect labels still fall short after repeated looks', () => {
+  const { decision } = sample(39);
+  assert.equal(decision.status, 'Judge not checked');
+  assert.equal(decision.judgeProof.low, engine.sequence(39, 39).low);
+  assert.equal(sample(40).decision.status, 'Recommend');
+});
+
+test('a later candidate needs more labels and uses the penalty for each new goal', () => {
+  const { decision, records } = sample(40, true);
+  assert.equal(decision.status, 'Judge not checked');
+  assert.equal(records.filter(r => r.sure).length, 40);
+  assert.equal(decision.judgeProof.low, engine.sequence(40, 40, 0.05 / decision.penalty).low);
+  assert.equal(sample(70, true).decision.status, 'Recommend');
+  const limits = { ...engine.policy, threshold: 0.85 };
+  const changed = engine.decide(decision, limits);
+  assert.notEqual(changed.penalty, decision.penalty);
+  assert.equal(changed.judgeProof.low, engine.sequence(40, 40, 0.05 / changed.penalty).low);
+  assert.deepEqual(changed.judgeProof, checks.decide(records, limits)[0].judgeProof);
+});
+
+test('support, the saved grades command and the decision agree for a later candidate', t => {
+  const { pairs, labels, decision } = sample(40, true);
+  const folder = fs.mkdtempSync(path.join(__dirname, 'judge-bound-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  function save(name, rows) {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+    return file;
+  }
+  const output = execFileSync(process.execPath, [path.join(__dirname, '../judge/run.js'),
+    '--pairs', save('pairs', pairs), '--out', save('grades', pairs), '--labels', save('labels', labels),
+    '--model', pairs[0].judge.model, '--url', 'http://127.0.0.1:1/v1'], { encoding: 'utf8' });
+  const [support] = judge.support(pairs, labels);
+  assert.equal(support.low, decision.judgeProof.low);
+  assert.equal(support.proven, false);
+  assert.ok(output.includes('support at least ' + (Math.floor(support.low * 1000) / 10).toFixed(1) + '%'), output);
+  assert.ok(output.includes(decision.status), output);
+});
+
+test('a version 1 file still opens and old sure flags cannot qualify a judge', () => {
+  const lines = Array.from({ length: 100 }, (_, i) => {
+    const id = i.toString(16).padStart(16, '0');
+    return JSON.stringify({ type: 'check', v: 1, id, family: id, date: '2026-12-01', task: 'Write',
+      employee: 'A', team: 'T', current: 'Big', candidate: 'Small', costMicros: 10, candidateCostMicros: 1,
+      sure: true, critical: false, basis: i < 39 ? 'person' : 'judge', outcome: 'pass' });
+  });
+  lines.push('{"type":"end","v":1,"checks":100,"candidates":0}');
+  assert.equal(checks.decide(checks.parse(lines.join('\n')))[0].status, 'Judge not checked');
+});

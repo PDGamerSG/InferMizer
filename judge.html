@@ -34,7 +34,7 @@
     <p class="prototype" role="note"><strong>This is a prototype.</strong> Do not let it approve a real switch by itself. Read answers yourself before you decide.</p>
     <div class="intro">
       <h1 class="title">Check the judge</h1>
-      <p class="lead">Label at least 30 pairs for each rubric. You see the request and the rules first. The judge’s findings for a pair appear only after you choose.</p>
+      <p class="lead">Each rubric needs at least 30 answers that you and the judge both accept. You see the request and the rules first. The judge’s findings for a pair appear only after you choose.</p>
     </div>
     <div class="files">
       <label class="button">Open graded pairs or labels<input type="file" id="files" accept=".jsonl,.ndjson,.json" multiple></label>
@@ -86,7 +86,7 @@
 
     <section aria-labelledby="resultTitle">
       <h2 class="heading" id="resultTitle">What the grades support</h2>
-      <p class="note">The table shows the task decision for each candidate. Near copies supply one independent check or label. The label estimate estimates how far your labels support the full set. Until it reaches 90%, only your labels and fixed rules count as checks, along with critical failures. If a judge has not passed its checks, critical failures still count.</p>
+      <p class="note">Near copies count once. “Supported by your labels” shows the lowest pass rate your labels support for this candidate. You can look after every label. This takes more labels than looking once. Later candidates need stronger evidence. Until the judge passes its checks and this rate reaches 90%, your labels and a share of fixed rules must also support the switch. A critical failure always blocks it.</p>
       <div class="panel soft scroll" id="resultTable" tabindex="0" role="region" aria-labelledby="resultTitle" hidden><table>
         <thead><tr><th scope="col">Task</th><th scope="col">Passed</th><th scope="col">Critical</th><th scope="col">Lowest pass rate supported</th><th scope="col">Supported by your labels</th><th scope="col">Decision</th></tr></thead>
         <tbody id="results"></tbody>
