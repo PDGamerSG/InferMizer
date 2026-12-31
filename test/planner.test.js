@@ -88,7 +88,8 @@ test('reject assumptions outside their range', () => {
 test('the importer accepts the built-in sample data', () => {
   const { header, parse } = require('../src/usage'), cell = value => /[",]/.test(value) ? '"' + value + '"' : value, usd = micros => (micros / 1e6).toFixed(6);
   const list = rows(), text = [header, ...list.map(r => [r.date, r.employee, r.team, r.task, r.current, r.candidate, r.requests, usd(r.cost), usd(r.candidateCost), r.checked, r.passed, r.critical].map(cell).join(','))].join('\n');
-  assert.deepEqual(parse(text), [...list]);
+  // The importer marks daily totals, because they never approve a switch.
+  assert.deepEqual(parse(text), list.map(row => ({ ...row, totalsOnly: true })));
   const records = require('../src/checks').file(list.records);
   assert.deepEqual(analyze(require('../src/usage').addChecks(parse(text), records).rows), analyze(list));
 });
