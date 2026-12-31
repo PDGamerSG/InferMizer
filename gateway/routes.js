@@ -92,8 +92,9 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     for (const item of evidence.values()) {
       const card = cards.raw(item);
       if (item.targets !== targets(item.current, item.candidate)) retire(item, item.forgotten && !item.targets ? item.forgotten : modelChanged);
-      else if (item.copy && item.copy !== card?.event) retire(item, 'Missing or older scorecard. Send new checks');
+      else if (item.copy && item.copy !== card?.event && !cards.recover(item, journal.copies.get(workload(item)))) retire(item, 'Missing or older scorecard. Send new checks');
       else {
+        const card = cards.raw(item); // Perhaps just recovered.
         if (card && item.epoch !== card.epoch) cards.reset(item);
         checkPrices(item);
       }
@@ -116,7 +117,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   function penaltyOf({ task, current, candidate }) {
     const item = evidence.get(workload({ task, current, candidate }));
     const route = find(task, current);
-    if (route?.candidate === candidate && route.penalty) return Math.max(route.penalty, item?.penalty ?? 1);
+    // A live switch keeps the bar that it passed. A candidate that comes later cannot raise it.
+    if (route?.candidate === candidate && route.penalty) return route.penalty;
     return penaltyNow(item ?? { task, current, candidate, since: today() });
   }
 
@@ -145,17 +147,19 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     }
   }
 
+  // A clock is set back by small steps all the time. A larger step pauses, and never ends evidence.
+  const future = 'Evidence is dated in the future', ahead = at => at > now() + 600000;
   function expired(item) {
     if (!item || item.forgotten || item.checked === undefined) return;
     if (!currentVersion(item.candidate, item.version)) return 'Candidate version changed. Send new checks';
-    if (item.at > now()) return 'Evidence is dated in the future';
+    if (ahead(item.at)) return future;
     if (!(now() - item.at < policy.evidenceDays * 86400000)) return 'Evidence expired. Send new checks';
   }
 
   function expire(place) {
     const item = evidence.get(workload(place)), card = cards.raw(place);
     const reason = expired(item) || (card?.all.pairs && expired({ checked: card.all.pairs, at: card.newest }));
-    if (reason) retire(recordFor(place), reason, false, reason.startsWith('Candidate version') ? 'reset' : 'expire');
+    if (reason && reason !== future) retire(recordFor(place), reason, false, reason.startsWith('Candidate version') ? 'reset' : 'expire');
   }
 
   function status(item, override = 0) {
@@ -171,6 +175,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       if (card && worseSince(card, item.accepted)) return 'Below quality target';
       if (!fresh || supplied.sequence <= override) return;
       if (supplied.hold) return 'On hold';
+      // Bad news needs no minimum number of checks.
+      if (engine.sequence(supplied.passed, supplied.checked).high < policy.threshold) return 'Below quality target';
       if (verdict(supplied, policy) === 'No savings') return 'No savings';
       return;
     }
@@ -185,6 +191,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       return retire(item, 'Answers got worse. Send new checks').forgotten;
     }
     if (fresh && supplied.hold) return 'On hold';
+    if (fresh ? ahead(supplied.at) : card && ahead(cards.raw(item).newest)) return future;
     if ([item.current, item.candidate].some(name => configured?.get(name)?.price?.until < today())) return 'Price expired';
     if (!card?.measured && (supplied?.repriced || (card?.repriced && !(fresh && supplied.priceDay < supplied.newest)))) return 'Cost unknown';
     if (fresh) {
@@ -214,7 +221,7 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   function allowed(route) {
     const result = status(route, route.override);
     if (!result || result === 'Recommend') { delete route.paused; return true; }
-    if (result === 'Cost unknown' || result === 'Price expired') {
+    if (['Cost unknown', 'Price expired', future].includes(result)) {
       // Keep the quality history while new prices are measured on copies.
       route.note = result + '. Traffic stays on the current model.';
       route.paused = true;
@@ -231,12 +238,13 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
     return evidence.get(workload(item));
   }
 
-  function copy(place, totals) {
+  function copy(place, totals, facts) {
     const item = recordFor(place);
     const copy = randomUUID();
-    try { update('copy', { ...item, copy, totals }); }
+    try { update('copy', { ...item, copy, totals }, { facts }); }
     catch (error) {
-      retire(item, 'Cannot log a comparison. Send new checks');
+      // A lost pass costs one check. A lost failure would hide bad news.
+      if (facts?.outcome === 'fail') retire(item, 'Cannot log a failed comparison. Send new checks');
       throw error;
     }
     return copy;
@@ -434,7 +442,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
       return;
     }
     if (route.paused || route.state !== 'complete') return review(route);
-    commit(event('check', route, { outcome: outcomeOf(pair) }));
+    const outcome = outcomeOf(pair);
+    commit(event('check', route, { outcome }), outcome === 'fail');
     const list = checks.get(route.id);
     const counts = quality(route.id), bad = counts.failed;
     if (list.length >= 20 && engine.sequence(list.length - bad, list.length).high < policy.threshold) {
@@ -480,8 +489,8 @@ function routes({ settings, policy, cards, saved = {}, journal = state(), log, s
   function record(choice, side, result) {
     const route = active.get(choice.id);
     if (!route || route.paused || route.step !== choice.step) return; // Started before the last change.
-    try { commit(event('result', route, { side, result, size })); }
-    catch { return end(route, 'Cannot log a live result', 'gateway'); }
+    // A failure counts at once and is written later. A good result that cannot be written is left out.
+    try { commit(event('result', route, { side, result, size }), !result.ok); } catch { return; }
     review(route);
   }
 

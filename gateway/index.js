@@ -7,7 +7,7 @@ const { once } = require('node:events');
 const { createHash, timingSafeEqual } = require('node:crypto');
 const { load, tokens, label, prices } = require('./config');
 const { start, Failure, empty } = require('./upstream');
-const { budget, readFile, writeFile, journal, forget } = require('./budget');
+const { budget, readFile, writeFile, journal, forget, lock } = require('./budget');
 const { alerts } = require('./alerts');
 const { costs } = require('./costs');
 const { scorecards } = require('./scorecards');
@@ -62,10 +62,18 @@ function readTags(headers) {
 }
 
 // `onPair` receives every compared pair, for a program that runs the gateway inside itself.
-function createGateway(config, secrets, { random, now, onPair, gradePair } = {}) {
+function createGateway(config, secrets, options) {
+  fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+  const unlock = lock(config.dataDir);
+  try {
+    const { close, ...gateway } = build(config, secrets, options);
+    return { ...gateway, async close() { try { await close(); } finally { unlock(); } } };
+  } catch (error) { unlock(); throw error; }
+}
+
+function build(config, secrets, { random, now, onPair, gradePair } = {}) {
   const file = name => path.join(config.dataDir, name);
   const timeout = config.timeoutSeconds * 1000;
-  fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   const counts = { requests: 0, failed: 0, fallbacks: 0, writeErrors: 0 };
   let closing = false; // Stopping the gateway also cuts requests. That is no sign of a slow model.
   const failed = () => { counts.writeErrors++; };
@@ -77,8 +85,8 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
   const quietly = work => { try { return work(); } catch { /* A failed write was counted by track. */ } };
   const today = () => new Date(now?.() ?? Date.now()).toISOString().slice(0, 10);
   const rolloutFile = file('rollouts.jsonl'), book = readLog(rolloutFile), changed = new Set();
-  const addPair = journal(file('pairs.jsonl')), addEvent = journal(rolloutFile, fs.existsSync(rolloutFile), book.needsNewline);
-  const log = entry => track('rollouts.jsonl', () => addEvent(entry));
+  const addPair = journal(file('pairs.jsonl')), addEvent = journal(rolloutFile, fs.existsSync(rolloutFile), book.needsNewline, true);
+  const log = entry => track('rollouts.jsonl', () => { addEvent({ n: book.lines + 1, ...entry }); book.lines++; });
   const clock = () => new Date(now?.() ?? Date.now()).toISOString();
   const previousCards = readFile(file('scorecards.json'), []);
   const previous = readFile(file('costs.json'), []), storedVersions = readFile(file('versions.json'), []);
@@ -119,7 +127,7 @@ function createGateway(config, secrets, { random, now, onPair, gradePair } = {})
     } });
   const valid = previousCards.filter(card => card.event && book.evidence.get(workload(card))?.copy === card.event);
   if (valid.length !== previousCards.length) changed.add('scorecards.json');
-  const cards = scorecards(valid, config.policy, targets, () => changed.add('scorecards.json'), (place, totals) => live.copy(place, totals));
+  const cards = scorecards(valid, config.policy, targets, () => changed.add('scorecards.json'), (place, totals, facts) => live.copy(place, totals, facts));
   const relevant = previous.filter(row => row.event && book.costs.get(workload({ task: row.task, current: row.asked, candidate: row.served }))?.event === row.event);
   const ledger = costs(relevant, targets, (asked, served) => prices(config.models, asked, served),
     ({ task, asked: current, served: candidate }, event) => live.commit({ action: 'cost', at: clock(), task, current, candidate, event }));
