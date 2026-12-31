@@ -425,7 +425,7 @@ Remove names, bank details and other private data first, and ask before you give
     'Write the date and the share where the next person will look for them. Enter the date below, so that the weekly check can count from it.',
     'Each week, take 25 requests of this task at random, from all of them and not only from the share that moved. Ask the model that did not answer each one, so that you have both answers. Use the empty table of step 3. Its columns are request, current_answer, smaller_answer and date.',
     'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
-    'Go to half and then to all requests only after a full week in which step 5 did not say “Look closer” or “Go back”. It says so when too many new answers are bad.'];
+    'Go to half and then to all requests only after a full week in which step 5 asked for no extra answers and did not say “Go back”.'];
 
   return { checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();

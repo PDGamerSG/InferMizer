@@ -504,7 +504,7 @@ A model with 100 good checks behind it takes over a task. Then somebody reads a 
 
 - **Read 25 a week.** The jump between 20 and 25 has a simple reason: four weeks then hold 100 new answers. With fewer, good answers from before the switch still count in the group and hide the fall.
 - A large fall shows early even with ten a week.
-- A model that is right 95% of the time gives a false alarm in about one of six half years. Going back costs money, not quality.
+- With this rule, a model that is right 95% of the time gives a false alarm in about one of six half years. Step 5 now uses a better rule, see [below](#what-the-page-says-after-a-yes).
 - What the page says after a switch is in the next tables.
 - A running sum (CUSUM) notices a fall with fewer answers: with 15 a week in 76% of runs, but it also needs one more number to set, and its false alarms are not fewer. We kept the rule that people already see.
 - An outside guide gives a similar amount: [at least 100 fresh cases every two to four weeks](https://hamelhusain.substack.com/p/evals-faq) (July 2025).
@@ -513,7 +513,7 @@ A model with 100 good checks behind it takes over a task. Then somebody reads a 
 
 ### Why the gateway goes back sooner than the page
 
-If new checks are weaker but not bad, step 5 says that the switch may go on with less certainty. The gateway ends the switch when it gets the same checks. We measured a softer rule: keep the share, pause the next step, and go back only on a proven fall. `node evaluation/weaker.js`, 3,000 runs for each line, 25 answers a week.
+If new checks are weaker but not bad, step 5 says that the approval still holds. The gateway ends the switch when it gets the same checks. We measured a softer rule: keep the share, pause the next step, and go back only on a proven fall. `node evaluation/weaker.js`, 3,000 runs for each line, 25 answers a week.
 
 | Rate before and after | Back within 4 weeks, today | Median week, today | Back within 4 weeks, softer | Median week, softer |
 |---|---|---|---|---|
@@ -524,34 +524,39 @@ If new checks are weaker but not bad, step 5 says that the switch may go on with
 | 95% to 85% | 100% | 1 | 91% | 4 |
 | 95% to 70% | 100% | 1 | 100% | 2 |
 
-**We kept today's rule.** The softer one notices a real fall about three weeks later, and a gateway acts without a person looking. The price is high for a model that passes only just: at a steady 95%, about half of such switches go back within a month without a reason. Page and gateway therefore answer differently, and the page says so.
+**We kept today's rule for the gateway.** The softer one notices a real fall about three weeks later, and a gateway acts without a person looking. The price is high for a model that passes only just: at a steady 95%, about half of such switches go back within a month without a reason. Page and gateway therefore answer differently, and the page says so.
 
 ### What the page says after a yes
 
-The same command, 4,000 runs for each line. A model gets its yes at the first rate. Then somebody reads 25 answers a week for four weeks at the second rate. The numbers are the shares of runs that saw the message at least once.
+Step 5 works in two steps. **At a first doubt it asks for 25 more answers in the same week,** and again, up to 100. **It says "go back" only when the sum is clear.** `node evaluation/weekly.js`, 2,000 runs for each line. The simulated reader follows the page. The numbers are the shares of runs that saw the message at least once.
 
-| Rate before and after | Holds, less certain | Look closer | Go back | "Look closer" not later than "Go back" |
+| Rate before and after | A doubt in 4 weeks | Go back in 4 weeks | A doubt in 26 weeks | Go back in 26 weeks | Median week of "go back" | Extra answers a week |
+|---|---|---|---|---|---|---|
+| 99%, no change | 0% | 0% | 0% | 0% | | 0.0 |
+| 98%, no change | 1% | 0% | 4% | 0% | | 0.0 |
+| 97%, no change | 3% | 0% | 19% | 0% | | 0.2 |
+| 95%, no change | 16% | 1% | 69% | 3% | | 1.9 |
+| 95% to 88% | 90% | 77% | 100% | 100% | 3 | 22.8 |
+| 95% to 85% | 98% | 97% | 100% | 100% | 2 | 24.0 |
+| 95% to 70% | 100% | 100% | 100% | 100% | 1 | 7.5 |
+
+**The rule.** A running sum over the tables since the switch. It compares a model that is right in 95 of 100 with one that is right in 85. A bad answer adds 1.10, a good one takes 0.11 away, and the sum never goes below zero. Above 1.1 there is a doubt, so one bad answer alone is none. From 5 on the page says "go back". This is a CUSUM chart, a known method for watching a share over time ([Reynolds and Stoumbos, 1999](https://www.tandfonline.com/doi/abs/10.1080/00224065.1999.11979900)). We chose 1.1, 5, 25 and 100 by looking at our own simulations and found no source for them.
+
+**Beside the rule before** (more than 10 bad among the newest 100). `node evaluation/monitor.js`, 26 weeks, 2,000 runs for each line:
+
+| Case | Go back, two steps | Go back, before | Median week, two steps | Median week, before |
 |---|---|---|---|---|
-| 95%, no change | 53% | 20% | 1% | 100% |
-| 97%, no change | 26% | 5% | 0% | 100% |
-| 98%, no change | 14% | 1% | 0% | |
-| 99%, no change | 4% | 0% | 0% | |
-| 95% to 88% | 53% | 91% | 67% | 100% |
-| 95% to 85% | 31% | 99% | 91% | 100% |
-| 95% to 70% | 1% | 100% | 100% | 100% |
+| Steady 95% | 3% | 18% | | |
+| Steady 93% | 35% | 73% | | 16 |
+| Steady 95%, mistakes in clusters | 35% | 47% | | |
+| To 85% | 100% | 100% | 2 | 4 |
+| To 88% | 100% | 100% | 3 | 4 |
+| To 85% after 12 good weeks | 100% | 100% | 2 | 3 |
+| One point down each week | 100% | 100% | 8 | 8 |
+| To 85%, with 10 answers a week | 100% | 100% | 2 | 10 |
 
-Over 26 weeks, 2,000 runs for each line, the messages come more often:
-
-| Rate, no change | Holds, less certain | Look closer | Go back |
-|---|---|---|---|
-| 95% | 55% | 60% | 17% |
-| 97% | 26% | 12% | 0% |
-| 98% | 12% | 2% | 0% |
-| 99% | 2% | 0% | 0% |
-
-So a model that is right in 95% of answers will probably cause one "look closer" within half a year, and in about one of six cases a "go back", without having changed. A model close to the goal costs attention.
-
-- **Look closer:** more than 10% of the answers are bad in the newest table, the two newest and so on, once they have 50 answers together, or in all since the switch. The worst group counts, so one more bad answer never gives a milder message. A simulation with 3,000 random sequences of tables checks this. Copies of a question do not count as good answers. The page says how many good answers in a row end the message.
+- **What it costs:** about two extra answers a week for a steady 95% model, and about 24 a week during a real fall.
+- **What it does not solve:** mistakes that come in clusters still send a good model back in one of three half years. A model at 93% is above the goal and goes back in one of three as well. A slow fall is noticed as late as before.
+- **It needs a person who reads on in the same week.** If nobody does, a doubt stays a doubt.
+- One more bad answer never gives a milder message. A simulation with 3,000 random sequences of tables checks this. Copies of a question do not count as good answers.
 - **Costs too much:** the smaller model costs as much as today's model or more. The page then says to go back or to correct the costs.
-- **Holds, less certain:** the newest answers are above the goal, but all checks together prove it less clearly than at the yes. This is one quiet line, because it is common for a model that passes only just.
-- One table alone (25 answers) would have said "look closer" in 15% of runs for a model that is right 97% of the time. All answers since the switch would have missed one in five falls to 88%.
