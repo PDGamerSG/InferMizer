@@ -155,7 +155,9 @@
     if (!file) return;
     done('Importing ' + file.name + '.');
     try {
-      const { rows, changed, skipped, checksKept } = await call('import', await file.text(), 'text/csv');
+      const text = await file.text(), people = InferUsage.names(text);
+      if (people) throw new Error('This file holds the names of ' + people.toLocaleString('en-US') + (people === 1 ? ' person' : ' people') + '. Nothing was sent. Replace the names by codes such as p-3f9a62c1d07be845 first');
+      const { rows, changed, skipped, checksKept } = await call('import', text, 'text/csv');
       done(plural(rows, 'row') + ' read, ' + changed.toLocaleString('en-US') + ' changed.' + (skipped ? ' ' + plural(skipped, 'row') + ' skipped, because the person was erased.' : '') + (checksKept ? ' ' + plural(checksKept, 'row') + ' had no checks, so the stored checks stay.' : ''));
       await showWorkloads();
     } catch (error) { problem(error); }

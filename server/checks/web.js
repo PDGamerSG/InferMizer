@@ -17,7 +17,7 @@ const path = require('node:path');
 const { header } = require('../../src/usage');
 
 const password = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex');
-const csv = (checked = 100) => header + '\n2026-12-01,Asha Rao,Support,Reply,Large,Small,100,9.000000,1.000000,' + checked + ',' + checked + ',0';
+const csv = (checked = 100) => header + '\n2026-12-01,p-3f9a62c1d07be845,Support,Reply,Large,Small,100,9.000000,1.000000,' + checked + ',' + checked + ',0';
 
 test('only a safe site address is accepted', () => {
   assert.equal(siteAddress('https://team.example.com/'), 'https://team.example.com');
@@ -117,6 +117,13 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
       const team = { owner: alpha.page };
       for (const role of ['viewer', 'admin']) { team[role] = browser(); await team[role].join((await alpha.page.post('members/add', { user: role, role })).body.link.split('#')[1]); }
       assert.equal((await team.viewer.post('import', csv(), { type: 'text/csv' })).status, 403);
+      // One name among codes is enough. The answer does not repeat it, and nothing is saved.
+      for (const name of ['Asha Rao', 'p-3f9a62c1d07be84', 'asha@example.com']) {
+        const mixed = await team.admin.post('import', csv() + '\n' + csv().split('\n')[1].replace('p-3f9a62c1d07be845', name).replace('2026-12-01', '2026-12-02'), { type: 'text/csv' });
+        assert.equal(mixed.status, 400, name);
+        assert.doesNotMatch(mixed.body.error, /Asha/);
+      }
+      assert.deepEqual((await team.viewer.get('usage')).body, []);
       assert.deepEqual((await team.admin.post('import', csv(), { type: 'text/csv' })).body, { rows: 1, changed: 1, skipped: 0, checksKept: 0, repeated: false });
       const [item] = (await team.viewer.get('recommendations')).body.workloads;
       assert.equal(item.status, 'Totals only');
@@ -281,7 +288,7 @@ test('team web server', { skip: missing, timeout: 180000 }, async t => {
         assert.deepEqual(found, calls['/' + name + '.html'] ?? [], name + ' sends something that it does not name');
       }
       const teamPage = (await read('/team.html')).text;
-      assert.match(teamPage, /whole file goes to the server, with the real names in it/);
+      assert.match(teamPage, /may hold only codes[^]*sends nothing if it finds a name/);
       assert.match(teamPage, /Ask the person who runs this server where it and its database are/);
       const neon = 'postgres://u:secret@ep-x.eu-central-1.aws.neon.tech/db';
       assert.equal(providers({ RENDER: 'true', DATABASE_URL: neon }), 'Render runs this server, and Neon holds the database. Both are outside companies.');

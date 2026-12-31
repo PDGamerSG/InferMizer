@@ -8,6 +8,7 @@ const zlib = require('node:zlib');
 const { once } = require('node:events');
 const { connect } = require('./database');
 const { store } = require('./store');
+const { names } = require('../src/usage');
 const { gatewayResults } = require('./gateway');
 const { accounts, people, SignIn } = require('./accounts');
 const { limiter, visitor, headers: addressHeaders } = require('../hosted/limiter');
@@ -103,7 +104,12 @@ function createServer(database, { origin, key, addressHeader, places, log = cons
     'GET /api/savings': ({ results, url }) => results.savings(days(url)),
     'GET /api/members': ({ members }) => members.list(),
     'GET /api/activity': ({ members }) => members.activity(),
-    'POST /api/import': async ({ team, req }) => team.importCSV(await read(req, 'csv')),
+    'POST /api/import': async ({ team, req }) => {
+      // The page checks this before it sends anything. Other senders are refused here, and nothing is saved.
+      const text = await read(req, 'csv');
+      if (names(text)) throw new Refused('This file holds names of people. It was not saved. Replace the names by codes first', 400);
+      return team.importCSV(text);
+    },
     'POST /api/decide': async ({ team, req }) => { const { workload, action, reason } = await read(req, 'json'); if (!['keep', 'test', 'move', 'roll back'].includes(action)) throw new Refused('Choose keep, test, move or roll back', 400); return team.decide(String(workload), action, { reason: reason === undefined ? undefined : String(reason).slice(0, 500) }); },
     'POST /api/members/add': async ({ members, req }) => { const { user, role } = await read(req, 'json'); return link(await members.add(user, role)); },
     'POST /api/members/reset': async ({ members, req }) => link(await members.renew((await read(req, 'json')).user)),

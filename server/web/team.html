@@ -45,7 +45,7 @@
 
     <section id="importing" aria-labelledby="importTitle" hidden>
       <h2 class="heading" id="importTitle">Add usage</h2>
-      <p class="note">Import a usage CSV. The whole file goes to the server, with the real names in it. The server replaces the names of people by codes before it saves them. Names of teams, tasks and models are saved as they are. <span id="places">Ask the person who runs this server where it and its database are.</span> The same file can be imported again without counting twice.</p>
+      <p class="note">Import a usage CSV. The file may hold only codes such as p-3f9a62c1d07be845 in place of the names of people. This page checks that first and sends nothing if it finds a name. Names of teams, tasks and models are saved as they are. <span id="places">Ask the person who runs this server where it and its database are.</span> The same file can be imported again without counting twice.</p>
       <label class="button">Import usage CSV<input type="file" id="file" accept=".csv,text/csv"></label>
     </section>
 
@@ -87,6 +87,7 @@
   </div>
   <noscript>This page needs JavaScript.</noscript>
   <script src="src/ui.js"></script>
+  <script src="src/usage.js"></script>
   <script src="team-api.js"></script>
   <script src="team.js"></script>
 </body>

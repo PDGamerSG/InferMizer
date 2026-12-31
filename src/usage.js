@@ -223,6 +223,8 @@ const InferUsage = (() => {
     }
     return csv(lines);
   }
-  return { parse, addChecks, demoCSV, exportReport, header, limit };
+  /** How many people in a usage file have a name and not a code such as p-3f9a62c1d07be845. */
+  const names = text => new Set(parse(text).map(row => row.employee).filter(person => !/^p-[0-9a-f]{16}$/.test(person))).size;
+  return { names, parse, addChecks, demoCSV, exportReport, header, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferUsage;
