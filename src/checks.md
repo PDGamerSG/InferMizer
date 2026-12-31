@@ -93,4 +93,4 @@ when the input has no request. Invented samples follow the same format.
 
 Task, model and person names count as the same if they differ only in capitals, spaces or full-width letters. The first spelling is kept. So a critical failure of `large` also blocks `Large`. The usage file, the checks file, the judge and the page First decision all use `names()` in `src/engine.js`.
 
-A failed call without a version counts as a try of its own if other answers of that model have a version. A timeout a day earlier can so make a yes need more checks. This errs on the safe side.
+A failed call without a version counts as a try of its own if other answers of that model have a version. A timeout a day earlier can so make a yes need more checks. When the judge continues an output file from before versions were kept, the old tries without a version count as extra tries too. Both err on the safe side.
