@@ -625,7 +625,7 @@ Each cell holds the result, with the expected range in brackets. A result outsid
 - **Few answers cost time too.** With 5 a week, a fall to 88% shows in 4 weeks in 41% of runs, although the reader follows each doubt.
 - **A reader who stops at the first bad answer** finds a fall to 85% in week 4 instead of week 2.
 
-**Beside an independent calculation.** Somebody else calculated a similar rule exactly, without a simulation. The sum is the bad answers minus 2.3 a week. At 2 somebody reads 50 more, and at 4 the alarm comes, but only after these 50. `exact` in the same program repeats the calculation and gets the same numbers.
+**Beside an independent calculation.** Somebody else calculated a similar rule exactly, without a simulation. The sum is the bad answers minus 2.3 a week. At 2 somebody reads 50 more, and at 4 the alarm comes, but only after these 50. `exact` in the same program repeats the calculation. It gets 1.5% as well, and 2.55 weeks where the other calculation says 2.6.
 
 | Rule | False alarm in 26 weeks, steady 95% | Mean week of “go back”, fall to 85% |
 |---|---|---|

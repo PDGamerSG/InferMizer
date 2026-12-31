@@ -65,14 +65,15 @@ function unseen({ goal = 0.9, from = 0.95, to = from, seed, runs = 2000, weeks =
 /**
  * A similar rule, calculated exactly and not simulated. The sum is the bad answers minus 2.3 for each 25 answers, never
  * below zero. From 2 on somebody reads 50 more in the same week, and only after them the alarm can come, from 4 on.
- * Returns the chance of an alarm in 26 weeks and the mean week of the alarm, for a steady rate of good answers.
+ * Returns the chance of an alarm in 26 weeks, for a steady rate of good answers, and the mean week of the alarm if
+ * practically every run has one by then.
  */
 function exact(rate) {
   const chances = n => { const list = [rate ** n]; for (let k = 1; k <= n; k++) list.push(list[k - 1] * (n - k + 1) / k * (1 - rate) / rate); return list; };
   const table = chances(25), more = chances(50);
   // Tenths, so that the sums stay whole numbers.
-  let open = new Map([[0, 1]]), left = 1, mean = 0, half;
-  for (let week = 1; week <= 26 || left > 1e-9; week++) {
+  let open = new Map([[0, 1]]), left = 1, mean = 0;
+  for (let week = 1; week <= 26; week++) {
     const next = new Map(), put = (sum, chance) => next.set(sum, (next.get(sum) ?? 0) + chance);
     let alarm = 0;
     for (const [before, chance] of open) table.forEach((one, bad) => {
@@ -82,10 +83,9 @@ function exact(rate) {
     });
     mean += week * alarm;
     left -= alarm;
-    if (week === 26) half = 1 - left;
     open = next;
   }
-  return { half, mean };
+  return { half: 1 - left, mean: left < 1e-6 ? mean : null };
 }
 module.exports = { unseen, lines, exact };
 
