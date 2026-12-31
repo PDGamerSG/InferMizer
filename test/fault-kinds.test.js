@@ -85,6 +85,20 @@ each('later starts: choosing one candidate hides nothing, and an earlier try nev
   }
 });
 
+each('a text that decides for itself: the weekly check never says done without a yes, and never hides bad answers', r => {
+  const { watch } = require('../src/watch'), versions = r.chance(0.3), answers = [];
+  const weeks = 1 + r.below(6), switched = { date: '2026-12-01', batch: 1, version: versions ? 'v1' : undefined };
+  const add = (n, batch, date, bad) => { for (let i = 0; i < n; i++) answers.push({ date, batch, question: 'q' + answers.length, serious: false, kind: r.chance(bad) ? 'rejected' : 'good' }); };
+  add(r.pick([40, 60, 100, 200]), 1, '2026-11-30', r.pick([0, 0.03]));
+  for (let week = 0; week < weeks; week++) add(r.below(40), week + 2, day(week * 7 + r.below(9) - 1), r.pick([0, 0.05, 0.2, 0.4]));
+  const dates = [...new Set(answers.map(one => one.date))].sort(), count = list => [list.length, list.filter(one => one.kind === 'good').length], [checked, passed] = count(answers);
+  const row = { task: 'T', current: 'Large', candidate: 'Small', cost: 1e6, candidateCost: 1e5, requests: 1000, checked, passed, critical: r.chance(0.1) ? 1 : 0, version: versions ? r.pick(['v1', 'v2']) : undefined,
+    checkDays: dates.map(date => { const [n, good] = count(answers.filter(one => one.date === date)); return { date, checked: n, passed: good }; }) };
+  const item = { ...row, ...engine.decide(row, engine.policy) }, found = watch({ item, answers, switched, today: day(weeks * 7) }), fresh = answers.filter(one => one.batch > 1), wrong = fresh.filter(one => one.kind === 'rejected').length;
+  if (item.status !== 'Recommend' || item.hold || item.version !== switched.version) assert.ok(['back', 'doubt'].includes(found.state), found.state + ' with ' + item.status);
+  if (fresh.length && found.state !== 'back') assert.ok(found.text.startsWith(wrong + ' of the '), found.text);
+});
+
 // A person on the page First decision. Now and then the work is saved and opened on a new page, with the same result.
 const decision = at => at.get('decision').hidden ? '' : at.raw('decision').text;
 each('state in two places: saved work, new costs and new tables keep every mistake', async r => {

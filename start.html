@@ -114,7 +114,7 @@
         <div id="next" class="part" hidden></div>
         <form id="switch" class="part" novalidate hidden>
           <div class="field day"><label for="switched">Day of the switch</label><input type="date" id="switched"></div>
-          <div class="files"><button class="button" type="submit">Start the weekly check</button></div>
+          <div class="files"><button class="button" type="submit" id="switchButton">Start the weekly check</button></div>
           <p class="problem" id="switchProblem" role="alert" hidden></p>
         </form>
       </div>
@@ -124,6 +124,7 @@
       <div class="panel-head"><h2 class="heading" id="watchTitle" tabindex="-1">5. After the switch</h2><span class="note" id="watchDone"></span></div>
       <div class="panel-body part">
         <div id="watchText" aria-live="polite"></div>
+        <div class="files"><button class="button" type="button" id="returned" hidden>The requests are back on the larger model</button><button class="button plain" type="button" id="redate" hidden>Change the day of the switch</button></div>
         <p class="note">Each week, take new requests at random, get both answers, and open them in step 3 as a new table. Save your work each time.</p>
       </div>
     </section>

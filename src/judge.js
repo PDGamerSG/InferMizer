@@ -562,7 +562,8 @@ Reply with one JSON object and nothing else:
       if (trials.size === 1) return pair;
       const first = !saved.has(trials);
       saved.add(trials);
-      return { ...pair, compared: Math.max(pair.compared ?? 1, new Set([...trials.values()].map(t => engine.fold(t.candidate))).size),
+      // A file can name at most 100 here. The list of tries has all of them.
+      return { ...pair, compared: Math.min(100, Math.max(pair.compared ?? 1, new Set([...trials.values()].map(t => engine.fold(t.candidate))).size)),
         ...(first && { tested: [...trials.values()] }) };
     });
   }

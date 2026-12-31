@@ -8,10 +8,11 @@ const { decide, policy } = require('../src/engine');
 const { explain } = require('../src/explain');
 const { usd } = require('../src/ui');
 
-function make({ checked = 60, bad = [], equal = 20, broken = 0, critical = 0, ...more } = {}) {
-  const row = { task: 'Refund replies', current: 'Large', candidate: 'Small', cost: 40e6, candidateCost: 5e6, requests: 2000, checked, passed: checked - bad.length - broken, critical };
-  const item = { ...row, ...decide(row, policy) };
-  return page({ item, words: explain(item, policy), read: checked - equal - broken, equal, broken, bad, dates: ['2026-12-03', '2026-12-01'], today: '2026-12-31', ...more }, usd);
+const kinds = ({ equal = 0, good = 0, rejected = 0, failed = 0 }, more = {}) => Object.entries({ equal, good, rejected, failed }).flatMap(([kind, n]) => Array.from({ length: n }, (_, i) => ({ kind, serious: false, date: '2026-12-0' + (1 + i % 3), batch: 1, question: kind + i, ...more })));
+function make({ checked = 60, bad = [], equal = 20, failed = 0, critical = 0, decision = {}, answers, ...more } = {}) {
+  const row = { task: 'Refund replies', current: 'Large', candidate: 'Small', cost: 40e6, candidateCost: 5e6, requests: 2000, checked, passed: checked - bad.length - failed, critical };
+  const item = { ...row, ...decide(row, policy), ...decision };
+  return page({ item, words: explain(item, policy), answers: answers ?? kinds({ equal, good: checked - equal - failed - bad.length, rejected: bad.length, failed }), bad, today: '2026-12-31', ...more }, usd);
 }
 const text = html => html.replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const wrong = (n, serious = false) => Array.from({ length: n }, (_, i) => ({ serious: serious && !i, request: 'Refund ' + i, current: 'Yes', candidate: 'No' }));
@@ -29,16 +30,16 @@ test('yes, no and not yet each say what a signature means', () => {
 
 test('a no for another reason than quality gives that reason', () => {
   const row = { task: 'T', current: 'Large', candidate: 'Small', cost: 5e6, candidateCost: 9e6, requests: 100, checked: 60, passed: 60, critical: 0 }, item = { ...row, ...decide(row, policy) }, words = explain(item, policy);
-  const found = text(page({ item, words, read: 40, equal: 20, bad: [], dates: ['2026-12-01'], today: '2026-12-31' }, usd));
+  const found = text(page({ item, words, answers: kinds({ equal: 20, good: 40 }), bad: [], today: '2026-12-31' }, usd));
   assert.ok(found.includes(words.reason.replace(/\s+/g, ' ')), words.reason);
   assert.doesNotMatch(found, /could be up to/);
 });
 
 test('the counts add up', () => {
-  const found = text(make({ checked: 60, equal: 20, broken: 2, bad: wrong(3) }));
-  assert.match(found, /Same requests to both 60, added from 1 December 2026 to 3 December 2026/);
+  const found = text(make({ checked: 60, equal: 20, failed: 2, bad: wrong(3) }));
+  assert.match(found, /Same requests to both 60 answers, added from 1 December 2026 to 3 December 2026/);
   assert.match(found, /Good 55: 20 the same from both models, 35 read by a person/);
-  assert.match(found, /Not good 5: 3 read by a person and rejected, 2 without an answer/);
+  assert.match(found, /Not good 5: 3 rejected, 2 failed a fixed check/);
 });
 
 test('private text cannot break the page, and it stands alone', () => {
@@ -59,4 +60,22 @@ test('it shows at most five cases and says how many there are', () => {
   const html = make({ checked: 100, equal: 20, bad: wrong(30) });
   assert.equal(html.split('class="case"').length - 1, 5);
   assert.match(html, /Rejected answers: 5 of 30/);
+});
+
+test('after a switch the page speaks about the running switch', () => {
+  const switched = { date: '2026-12-10', batch: 1, version: undefined };
+  const on = text(make({ switched }));
+  assert.match(on, /The switch may go on.*has done this task since 10 December 2026.*You allow it to go on/);
+  const doubt = text(make({ checked: 85, bad: wrong(9), switched }));
+  assert.match(doubt, /The switch is in doubt.*no further requests/);
+  assert.doesNotMatch(doubt, /You do not allow a switch now|The current model stays/);
+  const back = text(make({ checked: 85, bad: wrong(1, true), critical: 1, switched: { ...switched, back: { title: 'Go back to Large', text: 'Small made a serious mistake.', date: '2026-12-20' } } }));
+  assert.match(back, /Go back to the current model Small made a serious mistake\..*You order the way back/);
+});
+
+test('copies of a question and one bad answer with a warning are counted once', () => {
+  const answers = kinds({ good: 60 }, { question: 'the same' });
+  assert.match(text(make({ checked: 1, equal: 0, answers })), /60 answers to 1 different question\. Copies of a question count once/);
+  const one = kinds({ good: 9 }).concat(kinds({ rejected: 1 }, { serious: true }));
+  assert.match(text(make({ checked: 10, critical: 1, bad: wrong(1, true), answers: one })), /Good 9:.*Not good 1: 1 rejected.*Serious mistakes 1\./);
 });

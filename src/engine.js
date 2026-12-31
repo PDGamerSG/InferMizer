@@ -270,6 +270,17 @@ const InferEngine = (() => {
     return result('Recommend', 'ready');
   }
 
+  /**
+   * Does a yes from before a switch still hold? `item` is a decided row, `version` the one that got the yes.
+   * back: something speaks against it. version: the answers now come from another one. doubt: nothing speaks against it,
+   * but all checks together no longer prove the goal.
+   */
+  function afterSwitch(item, version) {
+    if (item.hold || ['Critical failure', 'Below quality target', 'Recent failures', 'Totals disagree', 'Model ending'].includes(item.status)) return 'back';
+    if ((item.version ?? null) !== (version ?? null)) return 'version';
+    return item.status === 'Recommend' ? 'holds' : 'doubt';
+  }
+
   const verdict = (row, limits) => decide(row, limits).status;
   const savesNothing = (row, limits) => verdict({ ...row, critical: 0 }, limits) === 'No savings';
   const drift = () => typeof InferDrift !== 'undefined' ? InferDrift : require('./drift');
@@ -480,6 +491,6 @@ const InferEngine = (() => {
     };
   }
 
-  return { recentFailures: recent, fold, names, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
+  return { recentFailures: recent, afterSwitch, fold, names, showCount, wait, repeats, otherFailure, analyze, decide, quality, supports, stratifiedLower, judgeSupport, proof, checksNeeded, fewest, reconsider, versions, notices, policy, sequence, lowerBound, standing, redoCost, savesNothing, failing, verdict };
 })();
 if (typeof module !== 'undefined') module.exports = InferEngine;

@@ -85,6 +85,6 @@ The [tests](../evaluation/score.test.js) cover the counts in step 1 and confirm 
 2. Open `answers-before.csv`. The smaller model forgets the amount in one of 70 replies. Mark that one as worse. Stop: the answer is yes, in small steps.
 3. Download the page to sign.
 4. Enter the day of the switch, and start the weekly check.
-5. Open `week-1.csv` to `week-4.csv` one after another and read them. In week four, 12 of the newest 100 answers are bad and the goal allows 10. The page says to go back.
+5. Open `week-1.csv` to `week-4.csv` one after another and read them. After week three the page says that the yes is in doubt. In week four, 12 of the newest 100 answers are bad and the goal allows 10. The page says to go back, until you confirm it.
 
 A test walks through the same story on every change: [story.test.js](../test/story.test.js).

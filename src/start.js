@@ -119,6 +119,7 @@ const InferStart = (() => {
       if (!item.people.includes(person)) fail('"' + person.slice(0, 80) + '" does not do this task in your usage file. It names ' + people(item));
       const when = cell.date || date;
       if (!/^\d{4}-\d\d-\d\d$/.test(when) || !Number.isFinite(Date.parse(when)) || new Date(when).toISOString().slice(0, 10) !== when) fail('write the date as 2026-12-31');
+      if (when > date) fail('the date ' + when + ' is in the future');
       const pair = { date: when, employee: person, team: item.rows.find(row => row.employee === person).team, task: item.task, currentModel: item.current, candidateModel: item.candidate,
         messages: [{ role: 'user', content: cell.request }], current: { text: cell.current, costMicros: cost.current }, candidate: { text: cell.candidate, costMicros: cost.candidate, ...(!cell.candidate && { error: 'Empty answer' }) } };
       // The same line in two exports is one answer. The same line twice in one file is two.
@@ -152,6 +153,7 @@ const InferStart = (() => {
     return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
   }
 
+  const day = text => typeof text === 'string' && /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(Date.parse(text));
   // One file holds the whole state, so that a person can go on another day.
   function pack({ csv, item, pairs, labels, earlier = [], kept = 0, example = false, switched }) {
     return { csv, earlier, switched, task: item.task, current: item.current, candidate: item.candidate, pairs, labels, kept, example };
@@ -188,7 +190,7 @@ const InferStart = (() => {
       if (!read.delete(pair.id) && !settled(pair)) break;
     }
     if (read.size) throw Error('Saved labels skip an answer in the reading order');
-    if (state.switched !== undefined && !(/^\d{4}-\d\d-\d\d$/.test(state.switched) && Number.isFinite(Date.parse(state.switched)))) throw Error('The saved date of the switch is not a date');
+    if (state.switched !== undefined && !(day(state.switched?.date) && Number.isSafeInteger(state.switched.batch) && (state.switched.back === undefined || typeof state.switched.back.title === 'string' && typeof state.switched.back.text === 'string'))) throw Error('The saved switch is not complete');
     const example = state.v === 1 ? item.task === 'Short team texts' && pairs.some(pair => pair.id.startsWith('sample-')) : state.example;
     return { csv: state.csv, rows, item, pairs, earlier: state.earlier ?? [], labels, kept: state.kept ?? 0, example, switched: state.switched };
   }
@@ -297,6 +299,13 @@ const InferStart = (() => {
     });
   }
 
+  /** What each counted answer was, once. A warning of the gateway and a rejection are one bad answer. */
+  const tally = (taken, given) => taken.map(pair => {
+    const label = given.get(pair.id), serious = Boolean(pair.review?.critical || label?.critical);
+    const kind = serious || label?.choice === 'current' ? 'rejected' : label ? 'good' : compare.decide(pair).outcome === 'fail' ? 'failed' : 'equal';
+    return { date: pair.date, batch: pair.batch ?? 1, kind, serious, question: compare.family(pair.messages?.length ? pair.messages : [{ role: 'user', content: pair.id }]) };
+  });
+
   /** Decide once for all people, with the same single checks as the judge. */
   function decide(rows, item, pairs, labels, limits = engine.policy, earlier = [], prepared) {
     const { taken, next, ...counts } = progress(pairs, labels, prepared);
@@ -304,6 +313,7 @@ const InferStart = (() => {
       employee: item.people.join(', '), team: '', ending: engine.notices(item.current, item.candidate) };
     const warnings = new Set(taken.filter(pair => pair.review?.critical).map(pair => pair.id));
     if (warnings.size) labels = labels.map(label => warnings.has(label.id) ? { ...label, critical: true } : label);
+    const given = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
     let data, input = { checked: 0, passed: 0, critical: 0 };
     if (taken.length) {
       const { tested, planned } = trials(rows, item, pairs, earlier);
@@ -320,7 +330,7 @@ const InferStart = (() => {
     Object.assign(result, engine.decide(result, limits));
     const simple = result.status === 'More samples needed' && !measured && !result.repeated &&
       new Set(pairs.map(pair => compare.family(pair.messages))).size === pairs.length;
-    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, dates: taken.map(pair => pair.date), shortest: simple ? engine.fewest(result, limits) : null };
+    return { item: result, get file() { return data && checks.file(data); }, next, ...counts, get answers() { return tally(taken, given); }, shortest: simple ? engine.fewest(result, limits) : null };
   }
 
   const first = 10;

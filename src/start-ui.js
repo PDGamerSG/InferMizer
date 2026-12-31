@@ -150,7 +150,7 @@
   function showNext(result, words) {
     const { item, shortest, left, read, settled } = result;
     const bad = InferStart.rejected(state.pairs, state.labels, prepared), steps = [], link = (href, name) => make('a', { href }, name);
-    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched + '. Step 5 says what to do now.'));
+    if (state.switched) steps.push(make('li', {}, 'You switched on ' + state.switched.date + '. Step 5 says what to do now.'));
     else if (words.tone === 'go') steps.push(
       make('li', {}, 'Show this decision, and some of the answers, to the person who is responsible for the task.'),
       make('li', {}, link('setup.html#' + new URLSearchParams({ task: item.task, current: item.current, candidate: item.candidate }), 'Set up the gateway'), ' to move the requests in small steps. It goes back by itself when answers get worse.'),
@@ -168,8 +168,7 @@
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, equal: settled - result.broken, broken: result.broken, shortest,
-          dates: result.dates, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.file, 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
@@ -193,19 +192,28 @@
     if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
 
-  // After a switch. The message can name a winner, so it also waits until the reader stops.
+  // After a switch. A new message can name a winner, so it waits until the reader stops. A warning from before stays on
+  // the page, also while somebody reads, until a person confirms that the requests are back.
   function showWatch(result) {
     const { switched } = state, open = reads(result) && state.labels.length, yes = result && !open && result.item.checked && InferStart.say(result, limits).tone === 'go';
-    $('switch').hidden = !yes || Boolean(switched);
+    $('switch').hidden = !(switched ? state.redate : yes);
+    $('switchButton').textContent = switched ? 'Save the day' : 'Start the weekly check';
     $('watch').hidden = !switched;
     if (!switched) return;
-    $('watchDone').textContent = 'Switched on ' + switched;
-    const { state: kind, title, text: detail } = open ? { state: 'read', title: 'Hidden while you read', text: 'Stop in step 3 to see how the smaller model does.' }
-      : InferWatch.watch({ item: result.item, dates: result.dates, switched, today: local() }, limits);
-    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', done: 'go' }[kind] ?? 'wait') }, make('p', { class: 'decision-title' }, title), make('p', {}, detail)));
+    $('watchDone').textContent = 'Switched on ' + switched.date;
+    if (!open && !switched.back) {
+      const found = InferWatch.watch({ item: result.item, answers: result.answers, switched, today: local() }, limits);
+      if (found.state === 'back') { switched.back = { title: found.title, text: found.text, date: local() }; unsaved ||= !state.example; }
+      else switched.now = found;
+    }
+    const shown = switched.back ? { state: 'back', title: switched.back.title, text: switched.back.text + ' Found on ' + switched.back.date + '.' }
+      : open ? { state: 'read', title: 'Hidden while you read', text: 'Stop in step 3 to see how the smaller model does.' } : switched.now;
+    $('watchText').replaceChildren(make('div', { class: 'decision ' + ({ back: 'stop', done: 'go' }[shown.state] ?? 'wait') }, make('p', { class: 'decision-title' }, shown.title), make('p', {}, shown.text)));
+    $('returned').hidden = !switched.back;
+    $('redate').hidden = Boolean(switched.back);
   }
 
-  let prepared, previous;
+  let prepared, previous, lastItem;
   function render() {
     showCosts();
     if (previous !== state.pairs) {
@@ -213,6 +221,7 @@
       prepared = InferStart.prepare(previous);
     }
     const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
+    lastItem = result?.item;
     showReading(result);
     showDecision(result);
     showWatch(result);
@@ -297,8 +306,20 @@
     attempt('switchProblem', () => {
       const day = $('switched').value;
       if (!/^\d{4}-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) || day > local()) throw Error('Enter the day of the switch, not later than today');
-      state.switched = day;
+      // Tables from now on are new answers. The yes belongs to the version that got it.
+      const { switched } = state, last = Math.max(1, ...state.pairs.map(pair => pair.batch ?? 1));
+      state.switched = switched ? { ...switched, date: day } : { date: day, batch: last, version: lastItem?.version ?? undefined };
+      state.redate = false;
+      unsaved ||= !state.example;
     }).then(done => { if (done) $('watchTitle').focus(); });
+  });
+  $('redate').addEventListener('click', () => { state.redate = true; $('switched').value = state.switched.date; render(); $('switched').focus(); });
+  $('returned').addEventListener('click', () => {
+    // The answers stay, so the same model needs much more evidence for another yes.
+    state.switched = undefined;
+    unsaved ||= !state.example;
+    render();
+    $('decisionTitle').focus();
   });
   $('stop').addEventListener('click', () => { Object.assign(state, { stopped: true, last: undefined }); render(); $('decisionTitle').focus(); });
   $('more').addEventListener('click', () => { state.stopped = false; render(); $('request').focus(); });

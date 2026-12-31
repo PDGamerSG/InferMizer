@@ -505,6 +505,7 @@ A model with 100 good checks behind it takes over a task. Then somebody reads a 
 - **Read 25 a week.** The jump between 20 and 25 has a simple reason: four weeks then hold 100 new answers. With fewer, good answers from before the switch still count in the group and hide the fall.
 - A large fall shows early even with ten a week.
 - A model that is right 95% of the time gives a false alarm in about one of six half years. Going back costs money, not quality.
+- **"In doubt" comes more often than "go back".** The page says it when all checks together no longer prove the goal, although nothing speaks clearly against the model. With 25 answers a week for four weeks this happens to a model that is right 95% of the time in 56% of runs, 97% in 27%, 98% in 14% and 99% in 4%. More answers settle it. In the same runs "go back" came in 1% or less.
 - A running sum (CUSUM) notices a fall with fewer answers: with 15 a week in 76% of runs, but it also needs one more number to set, and its false alarms are not fewer. We kept the rule that people already see.
 - An outside guide gives a similar amount: [at least 100 fresh cases every two to four weeks](https://hamelhusain.substack.com/p/evals-faq) (July 2025).
 
