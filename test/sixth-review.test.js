@@ -253,6 +253,8 @@ test('12b. a log that already mixes both kinds of lines is protected from the ne
   await assert.rejects(g.restart(() => fs.writeFileSync(log, numbered.join('\n') + '\n')), /rollouts\.jsonl/);
   fs.writeFileSync(log, whole);
   await g.open();
+});
+
 // ---- Two spellings of one task ----
 
 test('13. a critical failure blocks every spelling of the task', async t => {
