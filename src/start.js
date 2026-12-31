@@ -131,11 +131,15 @@ const InferStart = (() => {
       if (!prior) continue;
       if (judge.answerHash(prior) !== judge.answerHash(pair) || prior.employee !== pair.employee || prior.date !== pair.date && !pair.id.startsWith('read ') ||
           prior.candidate.cut !== pair.candidate.cut || prior.current.cut !== pair.current.cut) throw Error('An answer changed under the same id. Give the new pair a different id');
-      if (pair.review?.critical) known.set(pair.id, { ...prior, review: pair.review });
+      const updated = { ...prior, current: pair.current, candidate: pair.candidate };
+      if (pair.review?.critical) updated.review = pair.review;
+      if (pair.compared) updated.compared = Math.max(prior.compared ?? 1, pair.compared);
+      if (pair.tested) updated.tested = [...new Map([...(prior.tested ?? []), ...pair.tested].map(one => [JSON.stringify(one), one])).values()];
+      known.set(pair.id, updated);
     }
     // Otherwise removing the question on screen lets a reader skip hard cases.
     const shown = progress(old, labels).next;
-    const kept = old.filter(pair => !here.has(pair.id) && (pair === shown || read.has(pair.id) || settled(pair))), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
+    const kept = old.filter(pair => !here.has(pair.id) && (pair === shown || read.has(pair.id) || settled(pair) || pair.candidate.version || pair.tested || pair.compared)), batch = 1 + Math.max(0, ...old.map(pair => pair.batch ?? 1));
     return { pairs: [...kept, ...next.map(pair => known.get(pair.id) ?? { ...pair, batch })], kept: kept.length };
   }
 
@@ -293,7 +297,7 @@ const InferStart = (() => {
     }
     const { critical, dailyTotals } = vetoes(item, pairs, input, limits);
     const measured = taken.some(pair => !pair.id.startsWith('read '));
-    const priced = view => ({ ...view, ...base, dailyTotals, critical: Math.max(view.critical, critical),
+    const priced = view => ({ ...view, ...base, dailyTotals, totalsCritical: critical, critical: Math.max(view.critical, critical),
       candidateCost: measured ? checks.price(item, view) : item.candidateCost });
     const result = priced(input);
     if (input.views) result.views = input.views.map(priced);
@@ -309,7 +313,9 @@ const InferStart = (() => {
    * As long as answers that differ are waiting, a person reads some of them first. This can only delay a yes.
    */
   function say({ item, read, left, settled }, limits = engine.policy) {
-    const text = explain(item, limits), more = Math.min(first - read, left);
+    const text = explain(item, limits);
+    if (item.totalsCritical) text.reason = 'The usage file records ' + item.totalsCritical + ' serious mistake' + (item.totalsCritical === 1 ? '' : 's') + ' for this task.';
+    const more = Math.min(first - read, left);
     if (text.tone !== 'go' || more <= 0) return text;
     return { ...text, tone: 'wait', decision: 'Read ' + (more === 1 ? 'one more answer' : more + ' more answers') + ' first', reason: settled + ' of the ' + item.checked + ' answers so far are good because both models said the same. '
       + left + ' that differ are still unread, and a mistake would be there.', changes: 'Read on in step 3.' };
@@ -337,9 +343,10 @@ Remove names, bank details and other private data first, and ask before you give
   /** The answers of the smaller model that a person rejected, serious mistakes first. */
   function rejected(pairs, labels, prepared) {
     const known = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
-    const bad = pair => known.has(pair.id) && (known.get(pair.id).critical || known.get(pair.id).choice === 'current');
+    const serious = pair => pair.review?.critical || known.get(pair.id)?.critical === true;
+    const bad = pair => serious(pair) || known.get(pair.id)?.choice === 'current';
     return (prepared ? prepared.list.map(one => one.pair).filter(bad) : order(pairs.filter(bad)))
-      .map(pair => ({ serious: known.get(pair.id).critical === true, request: request(pair), current: words(pair.current), candidate: words(pair.candidate) }))
+      .map(pair => ({ serious: serious(pair), request: request(pair), current: words(pair.current), candidate: words(pair.candidate) }))
       .sort((a, b) => b.serious - a.serious);
   }
 
@@ -350,8 +357,8 @@ Remove names, bank details and other private data first, and ask before you give
     return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
       '- What would change it: ' + safe(text.changes), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
       '- Somebody typed these costs or took them from a usage file. The saving is only as right as they are.', '- Read by a person: ' + read + '. Decided by a fixed rule, because both answers were equal, or one was missing: ' + settled, '- Answers added: ' + dates[0] + (dates[0] === dates.at(-1) ? '' : ' to ' + dates.at(-1)),
-      ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They still count, because a person had read them.'] : []),
-      ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate)).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
+      ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They stay in the reading list.'] : []),
+      ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate + (one.version ? ' (' + one.version + ')' : ''))).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
       'The person did not see which model wrote which answer. “Good enough” means at least as good as the answer of ' + safe(item.current) + '. InferMizer is a prototype. A person must decide.', '',
       '## Rejected answers of ' + safe(item.candidate) + ' (' + bad.length + ')', '', ...(bad.length ? [] : ['None.', '']),
       ...bad.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + (one.serious ? 'Serious mistake' : 'Worse than today'), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']),

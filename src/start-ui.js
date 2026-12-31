@@ -22,7 +22,9 @@
   // Each task and model pair keeps its own answers. A candidate that somebody read before counts as a try.
   const place = item => JSON.stringify([item.task, item.current, item.candidate]);
   function remember() {
-    if (!state.example && state.pairs.length) works.set(place(state.item), { ...state });
+    if (!state.example && (state.pairs.length || state.rows.some(row => row.checked || row.version || row.compared))) {
+      works.set(place(state.item), { ...state });
+    }
   }
   function choose(item) {
     const prior = works.get(place(item));
@@ -34,17 +36,20 @@
       if (evidence(prior.rows).some(row => !current.has(row))) throw Error('This would remove earlier checks. Keep them in the usage CSV when changing costs');
     }
     const earlier = new Map();
-    if (!prior) for (const work of works.values()) {
+    function tried(one) {
+      const key = JSON.stringify([one.candidate, one.version]);
+      if (one.candidate !== item.candidate && (!earlier.has(key) || one.since < earlier.get(key).since)) earlier.set(key, one);
+    }
+    // Opening a table does not reserve a place. The first decision does.
+    if (prior && InferStart.progress(prior.pairs, prior.labels).taken.length) prior.earlier.forEach(tried);
+    else for (const work of works.values()) {
       if (!sameTask(work.item)) continue;
-      for (const one of work.earlier) earlier.set(one.candidate, one);
-      const { taken } = InferStart.progress(work.pairs, work.labels);
-      if (taken.length) {
-        const candidate = work.item.candidate, since = taken.reduce((day, pair) => pair.date < day ? pair.date : day, taken[0].date);
-        earlier.set(candidate, { candidate, since });
+      work.earlier.forEach(tried);
+      for (const pair of InferStart.progress(work.pairs, work.labels).taken) {
+        tried({ candidate: work.item.candidate, version: pair.candidate.version || undefined, since: pair.date });
       }
     }
-    earlier.delete(item.candidate);
-    state = { ...empty(), earlier: [...earlier.values()], ...prior, csv: state.csv, rows: state.rows, item };
+    state = { ...empty(), ...prior, earlier: [...earlier.values()], csv: state.csv, rows: state.rows, item };
   }
   function costs(csv) {
     const rows = InferUsage.parse(csv), [first] = InferStart.tasks(rows);
@@ -86,7 +91,7 @@
     $('read').hidden = !shown;
     $('readFiles').hidden = !pairs.length;
     $('kept').hidden = !state.kept;
-    $('kept').textContent = plural(state.kept, 'answer') + ' that you read before ' + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
+    $('kept').textContent = plural(state.kept, 'answer') + (state.kept <= labels.length ? ' that you read before ' : ' from the previous file ') + (state.kept === 1 ? 'is' : 'are') + ' not in this table. ' + (state.kept === 1 ? 'It still counts' : 'They still count') + ', so that nobody can replace a bad answer. To test a changed model or instruction, give it a new name in step 1.';
     $('undo').disabled = !labels.length;
     $('finished').hidden = !pairs.length || Boolean(shown);
     $('finished').textContent = 'You read every answer in this file.';
@@ -96,7 +101,7 @@
     $('bar').value = result?.read ?? 0;
     if (!shown) return;
     // The decision is further down. One line here says how far it is.
-    const words = result.item.checked ? InferStart.say(result, limits) : undefined;
+    const words = result.item.checked || result.item.critical ? InferStart.say(result, limits) : undefined;
     $('soFar').textContent = !words ? 'At least ' + limits.minimum + ' answers are needed for a decision.'
       : 'So far: ' + words.decision + '.' + (result.shortest ? ' ' + plural(result.shortest, 'more good answer') + ' in a row could be enough. Each must answer a new question.' : '');
     const flip = InferStart.swapped(shown);
@@ -121,7 +126,7 @@
     else steps.push(
       make('li', {}, 'Stay with ' + item.current + ' for this task.'),
       make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),
-      make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The old result stays in the report.'));
+      make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
@@ -136,7 +141,7 @@
   }
 
   function showDecision(result) {
-    const ready = Boolean(result && result.item.checked);
+    const ready = Boolean(result && (result.item.checked || result.item.critical));
     $('decisionWait').hidden = ready;
     $('decision').hidden = $('next').hidden = !ready;
     $('decisionDone').textContent = state.example ? 'Invented example' : '';
@@ -146,7 +151,7 @@
       make('p', { class: 'decision-title' }, words.decision),
       make('dl', {}, ...[['Why', words.reason], ['What would change it', words.changes], ...(item.savings ? [['Saving', usd(item.savings) + ' for ' + plural(item.requests, 'request') + ', before retries and checks']] : [])]
         .map(([name, value]) => make('div', {}, make('dt', {}, name), make('dd', {}, value))))));
-    showNext(result, words);
+    if (item.checked) showNext(result, words); else $('next').hidden = true;
   }
 
   let prepared, previous;
@@ -156,7 +161,7 @@
       previous = state.pairs;
       prepared = InferStart.prepare(previous);
     }
-    const result = state.pairs.length ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
+    const result = state.item ? InferStart.decide(state.rows, state.item, state.pairs, state.labels, limits, state.earlier, prepared) : undefined;
     showReading(result);
     showDecision(result);
   }
