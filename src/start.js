@@ -8,6 +8,7 @@ const InferStart = (() => {
   const compare = load(typeof InferCompare !== 'undefined' ? InferCompare : undefined, './compare');
   const { explain } = load(typeof InferExplain !== 'undefined' ? InferExplain : undefined, './explain');
   const checks = load(typeof InferChecks !== 'undefined' ? InferChecks : undefined, './checks');
+  const compared = load(typeof InferNumbers !== 'undefined' ? InferNumbers : undefined, './numbers');
   const limit = 16 * 1024 * 1024;
   const { fold } = engine;
   const template = 'request,current_answer,smaller_answer,person,date\n'
@@ -370,25 +371,12 @@ const InferStart = (() => {
       + left + ' that differ are still unread, and a mistake would be there.', changes: 'Read on in step 3.' };
   }
 
-  /**
-   * Numbers that stand in only one of two answers, as they are written: { a, b }. A wrong amount is easy to miss when the
-   * sentence around it reads well. 1,000 and 1000 are the same, and so are 20.00 and 20. The
-   * numbers of a list do not count.
-   */
-  function numbers(first, second) {
-    const find = text => [...(text ?? '').normalize('NFKC').replace(/^[ \t]*\p{Nd}{1,2}[.)](?=\s)/gmu, '').matchAll(/([$€£₹]\s?)?\p{Nd}+(?:[.,:]\p{Nd}+)*/gu)].map(([shown]) => {
-      const digits = shown.replace(/[^\p{Nd}.,:]/gu, '').replace(/\p{Nd}/gu, one => { let start = one.codePointAt(0); while (/\p{Nd}/u.test(String.fromCodePoint(start - 1)) && one.codePointAt(0) - start < 9) start--; return String(one.codePointAt(0) - start); });
-      return { shown: shown.trim(), value: digits.replace(/,(?=\d{3}(?!\d))/g, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') };
-    });
-    const a = find(first), b = find(second), only = (list, other) => [...new Set(list.filter(one => !other.some(two => two.value === one.value)).map(one => one.shown))];
-    return { a: only(a, b), b: only(b, a) };
-  }
   /** Answers that a person accepted although their numbers are not the ones of today's answer. */
   function doubtful(pairs, labels, prepared) {
     const known = new Map(matching(pairs, labels, prepared).map(label => [label.id, label]));
     return pairs.filter(pair => known.has(pair.id) && known.get(pair.id).choice !== 'current' && !known.get(pair.id).critical)
-      .map(pair => ({ request: request(pair), current: words(pair.current), candidate: words(pair.candidate), numbers: numbers(words(pair.current), words(pair.candidate)) }))
-      .filter(one => one.numbers.a.length || one.numbers.b.length);
+      .map(pair => ({ request: request(pair), current: words(pair.current), candidate: words(pair.candidate), note: compared.words(compared.compare(words(pair.current), words(pair.candidate)), 'today’s answer', 'the new one') }))
+      .filter(one => one.note);
   }
 
   /** For a chat window. The table fits the one that this page opens. */
@@ -429,7 +417,7 @@ Remove names, bank details and other private data first, and ask before you give
 
   /** One page for the person who is responsible for the task. `text` is the decision in words from src/explain.js. */
   function report({ item, read, settled }, text, { pairs, labels, earlier = [], kept = 0 }, usd) {
-    const bad = rejected(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
+    const bad = rejected(pairs, labels), doubt = doubtful(pairs, labels), safe = value => String(value).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/([\\`*_[\]|#])/g, '\\$1');
     const quote = value => value.split('\n').map(line => '> ' + safe(line)).join('\n'), dates = pairs.map(pair => pair.date).sort();
     return ['# ' + safe(item.task) + ': can ' + safe(item.candidate) + ' replace ' + safe(item.current) + '?', '', '**' + safe(text.decision) + '.** ' + safe(text.reason), '',
       ...(text.changes ? ['- What would change it: ' + safe(text.changes)] : []), '- Cost of ' + item.requests.toLocaleString('en-US') + ' requests: ' + usd(item.cost) + ' with ' + safe(item.current) + ', ' + usd(item.candidateCost) + ' with ' + safe(item.candidate),
@@ -437,6 +425,8 @@ Remove names, bank details and other private data first, and ask before you give
       ...(kept ? ['- ' + kept + ' answers are no longer in the newest table. They stay in the reading list.'] : []),
       ...(earlier.length ? ['- Tried before for this task: ' + earlier.map(one => safe(one.candidate + (one.version ? ' (' + one.version + ')' : ''))).join(', ') + '. Each further try needs stronger evidence.'] : []), '',
       'The person did not see which model wrote which answer. “Good enough” means at least as good as the answer of ' + safe(item.current) + '. InferMizer is a prototype. A person must decide.', '',
+      ...(doubt.length ? ['## Accepted answers with other numbers (' + doubt.length + ')', '', 'Look at these again before anybody signs.', '',
+        ...doubt.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + safe(one.note), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']), ...(doubt.length > 50 ? ['And ' + (doubt.length - 50) + ' more.', ''] : [])] : []),
       '## Rejected answers of ' + safe(item.candidate) + ' (' + bad.length + ')', '', ...(bad.length ? [] : ['None.', '']),
       ...bad.slice(0, 50).flatMap((one, i) => ['### ' + (i + 1) + '. ' + (one.serious ? 'Serious mistake' : 'Worse than today'), '', 'Request:', '', quote(one.request), '', safe(item.current) + ':', '', quote(one.current), '', safe(item.candidate) + ':', '', quote(one.candidate), '']),
       ...(bad.length > 50 ? ['And ' + (bad.length - 50) + ' more.', ''] : [])].join('\n');
@@ -455,6 +445,6 @@ Remove names, bank details and other private data first, and ask before you give
     'After one serious mistake, go back on the same day. Then correct the answers that people already received.',
     'Go to half and then to all requests only after a full week in which step 5 did not say “Look closer” or “Go back”. It says so when too many new answers are bad.'];
 
-  return { numbers, doubtful, prompt, checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
+  return { doubtful, prompt, checklist, say, wanted, words, request, rejected, report, template, table, tasks, typed, answers, renew, save, open, order, questions, mixedVersion, fold, prepare, swapped, progress, decide, limit };
 })();
 if (typeof module !== 'undefined') module.exports = InferStart;

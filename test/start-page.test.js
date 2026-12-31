@@ -110,9 +110,6 @@ test('the report names the rejected answers and cannot be broken by their text',
 });
 
 test('the numbers that differ between two answers are named, and accepted ones come up again before anybody signs', async () => {
-  const start = require('../src/start');
-  assert.deepEqual(start.numbers('We sent $4,460.50 on 3 May.', 'We sent $446 on 3 May, order 77.'), { a: ['$4,460.50'], b: ['$446', '77'] });
-  for (const [a, b] of [['1,000 units', '1000 units'], ['It costs $20.00.', 'It costs $20'], ['1. Wait\n2. Go', '- Wait\n- Go'], ['none', 'nothing'], ['5 %', '5%'], ['٣ days', '3 days']]) assert.deepEqual(start.numbers(a, b), { a: [], b: [] }, a);
   const at = page();
   await at.enter({ task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' });
   const word = i => String.fromCharCode(97 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26));
@@ -127,8 +124,12 @@ test('the numbers that differ between two answers are named, and accepted ones c
   }
   assert.equal(warned, 3);
   at.raw('stop').events.click();
-  assert.match(at.raw('next').text, /In 3 answers that you accepted, the numbers are not the same as in today’s answer\. Look at them again before anybody signs/);
+  assert.match(at.raw('next').text, /In 3 answers that you accepted, the numbers are not the same as in today’s answer, or may differ\. Look at them again before anybody signs/);
   assert.match(at.raw('next').text, /\$4460/);
+  // The person who signs sees them too, and so does the full report.
+  const press = name => { const find = node => node?.children?.reduce((found, child) => found ?? (child?.text === name ? child : find(child)), undefined); find(at.raw('next')).events.click(); return at.saved.at(-1); };
+  assert.match(press('Download one page to sign'), /Accepted answers with other numbers<\/h2>[^]*\$4460/);
+  assert.match(press('Download the full report'), /## Accepted answers with other numbers \(3\)[^]*4460/);
 });
 test('the example asks before it takes the place of own work', async () => {
   const at = page(), fields = { task: 'Refunds', current: 'Large', candidate: 'Small', requests: '1000', cost: '40', candidateCost: '4' };
@@ -146,13 +147,19 @@ test('the example asks before it takes the place of own work', async () => {
 test('two prices give the cost of the smaller model, and a prompt helps to get its answers', async () => {
   const at = page();
   at.raw('cost').value = '120';
-  for (const [now, small, cost] of [['3', '0.25', '10'], ['2,50', '0.5', ''], ['15', '15', '120'], ['', '1', '']]) {
+  for (const [now, small, cost] of [['3', '0.25', '10'], ['2,50', '0.5', ''], ['15', '15', '120'], ['', '1', ''], ['1,200', '12', '1.2'], ['3', '0', '0']]) {
     at.raw('candidateCost').value = '';
     at.raw('priceNow').value = now;
     at.raw('priceSmall').value = small;
     at.raw('useprices').events.click();
     assert.equal(at.raw('candidateCost').value, cost, now + ' ' + small);
   }
+  Object.assign(at.raw('cost'), { value: '0.09' });
+  Object.assign(at.raw('priceNow'), { value: '10' });
+  Object.assign(at.raw('priceSmall'), { value: '0.5' });
+  let kept = false;
+  at.raw('priceSmall').events.keydown({ key: 'Enter', preventDefault() { kept = true; } });
+  assert.deepEqual([at.raw('candidateCost').value, kept], ['0.0045', true]);
   assert.match(at.raw('prompt').textContent, /request, smaller_answer/);
   assert.match(at.raw('prompt').textContent, /as if it was the only one/);
 });
@@ -175,8 +182,11 @@ test('on a small screen one button lists every page and closes again', () => {
   assert.equal(button.attributes['aria-expanded'], 'false');
 });
 test('in the example the note names the three answers with a wrong or missing amount and no other', () => {
-  const start = require('../src/start'), list = require('../src/judge-sample').pairs();
-  const named = list.filter(pair => { const { a, b } = start.numbers(start.words(pair.current), start.words(pair.candidate)); return a.length || b.length; });
+  const { compare, words } = require('../src/numbers'), start = require('../src/start'), list = require('../src/judge-sample').pairs();
+  const named = list.filter(pair => words(compare(start.words(pair.current), start.words(pair.candidate)), 'A', 'B'));
   assert.equal(named.length, 3);
   assert.ok(named.some(pair => /\$4460/.test(pair.candidate.text)));
+  // The side that is drawn as A changes from answer to answer, so the note gives no pattern to learn.
+  const first = list.filter(pair => start.swapped(pair)).length;
+  assert.ok(first > list.length * 0.3 && first < list.length * 0.7, first);
 });

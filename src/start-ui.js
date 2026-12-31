@@ -150,9 +150,9 @@
     $('a').textContent = text(flip ? shown.candidate : shown.current);
     $('b').textContent = text(flip ? shown.current : shown.candidate);
     // The same note for both sides. It names no model.
-    const only = InferStart.numbers($('a').textContent, $('b').textContent), few = list => list.length ? list.slice(0, 6).join(', ') + (list.length > 6 ? ' and more' : '') : 'nothing';
-    $('numbers').hidden = !only.a.length && !only.b.length;
-    $('numbers').textContent = $('numbers').hidden ? '' : 'The numbers are not the same. Only in A: ' + few(only.a) + '. Only in B: ' + few(only.b) + '. Check which is right.';
+    const note = InferNumbers.words(InferNumbers.compare($('a').textContent, $('b').textContent), 'A', 'B');
+    $('numbers').hidden = !note;
+    $('numbers').textContent = note && 'Look at the numbers. ' + note;
     $('seriousA').checked = $('seriousB').checked = false;
   }
 
@@ -174,18 +174,18 @@
       make('li', {}, 'Look at the rejected answers below. A clearer instruction or another model may solve it.'),
       make('li', {}, 'To test that, give the smaller model a new name in step 1, such as “' + item.candidate + ', new instruction”, and open a new table. The report names the earlier model.'));
     const doubt = InferStart.doubtful(state.pairs, state.labels, prepared), many = doubt.length;
-    if (many) steps.unshift(make('li', {}, 'In ' + plural(many, 'answer') + ' that you accepted, the numbers are not the same as in today’s answer. Look at ' + (many === 1 ? 'it' : 'them') + ' again before anybody signs. The list is below.'));
+    if (many) steps.unshift(make('li', {}, 'In ' + plural(many, 'answer') + ' that you accepted, the numbers are not the same as in today’s answer, or may differ. Look at ' + (many === 1 ? 'it' : 'them') + ' again before anybody signs. The list is below.'));
     $('next').hidden = false;
     $('next').replaceChildren(make('h3', {}, 'What to do next'), make('ol', {}, ...steps),
       ...((state.switched ? !state.switched.back : words.tone === 'go') ? [make('details', {}, make('summary', {}, 'Switch without the gateway: a checklist'), make('ol', {}, ...InferStart.checklist(item).map(text => make('li', {}, text))),
         make('p', {}, 'InferMizer cannot see this switch. It only knows the answers that you open here, and it cannot go back for you.'))] : []),
-      ...(many ? [make('details', {}, make('summary', {}, plural(many, 'accepted answer') + ' with other numbers'), ...doubt.slice(0, 50).flatMap(one => [make('h3', {}, 'Only today: ' + (one.numbers.a.join(', ') || 'nothing') + '. Only ' + item.candidate + ': ' + (one.numbers.b.join(', ') || 'nothing')),
+      ...(many ? [make('details', {}, make('summary', {}, plural(many, 'accepted answer') + ' with other numbers'), ...doubt.slice(0, 50).flatMap(one => [make('h3', {}, one.note),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]),
         make('p', { class: 'note' }, 'A label cannot be changed after the decision was shown. If one of these is wrong, the answer to the switch is no.'))] : []),
       ...(bad.length ? [make('details', {}, make('summary', {}, plural(bad.length, 'rejected answer')), ...bad.slice(0, 50).flatMap(one => [make('h3', {}, one.serious ? 'Serious mistake' : 'Worse than today'),
         make('p', { class: 'text' }, 'Request: ' + one.request), make('p', { class: 'text' }, item.current + ': ' + one.current), make('p', { class: 'text' }, item.candidate + ': ' + one.candidate)]))] : []),
       make('div', { class: 'files' },
-        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
+        make('button', { class: 'button', type: 'button', onclick: () => download('decision.html', InferDecisionPage.page({ item, words, read, answers: result.answers, shortest, switched: state.switched, asked: state.switched?.now?.asked, assumed: state.assumed || undefined, doubt, bad, kept: state.kept, earlier: state.earlier, today: local(), example: state.example }, usd, limits), 'text/html') }, 'Download one page to sign'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('first-decision.md', InferStart.report({ item, read, settled }, words, state, usd), 'text/markdown') }, 'Download the full report'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('checks.jsonl', result.export(words), 'application/x-ndjson') }, 'Download the checks file'),
         make('button', { class: 'button plain', type: 'button', onclick: () => download('usage.csv', state.csv.trimEnd() + '\n') }, 'Download the usage CSV'),
@@ -290,11 +290,18 @@
     try { await navigator.clipboard.writeText(InferStart.prompt); $('promptCopied').textContent = 'Copied.'; }
     catch { $('promptCopied').textContent = 'The browser blocked copying. Select the text instead.'; }
   });
-  $('useprices').addEventListener('click', () => {
-    const [cost, now, small] = ['cost', 'priceNow', 'priceSmall'].map(id => /^\d+(\.\d+)?$/.test($(id).value.trim()) ? Number($(id).value) : NaN);
-    problem('priceProblem', cost > 0 && now > 0 && small >= 0 ? '' : 'Enter the cost today and both prices as numbers, such as 2.50.');
-    if (cost > 0 && now > 0 && small >= 0) $('candidateCost').value = String(Math.round(cost * small / now * 100) / 100);
-  });
+  const estimate = () => {
+    // The same forms as in the main fields: 1,200 or 1200, and a point for cents.
+    const [cost, now, small] = ['cost', 'priceNow', 'priceSmall'].map(id => { const text = $(id).value.trim().replace(/^\$/, ''), plain = /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(text) ? text.replaceAll(',', '') : text; return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : NaN; });
+    const right = cost > 0 && now > 0 && small >= 0;
+    problem('priceProblem', right ? '' : 'Enter the cost today and both prices as numbers, such as 1,200 or 2.50.');
+    // Cents are enough for most, and small amounts keep up to six decimals, as many as the field takes.
+    const value = cost * small / now;
+    if (right) $('candidateCost').value = String(Number(value.toFixed(value < 1 ? 6 : 2)));
+  };
+  $('useprices').addEventListener('click', estimate);
+  // Enter belongs to this small form. It must not send the big one.
+  for (const id of ['priceNow', 'priceSmall']) $(id).addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); estimate(); } });
   $('wanted').textContent = InferStart.wanted;
   $('copy').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(InferStart.wanted); $('copied').textContent = 'Copied.'; }

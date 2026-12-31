@@ -25,7 +25,7 @@ const InferDecisionPage = (() => {
    * the rejected answers with their text, serious ones first, `shortest` the fewest further good answers for a yes, and
    * `switched` the switch if there was one. `usd` formats micro-dollars.
    */
-  function page({ item, words, answers, bad, switched, assumed, asked = false, shortest = null, kept = 0, earlier = [], today, example = false }, usd, limits = engine.policy) {
+  function page({ item, words, answers, bad, doubt = [], switched, assumed, asked = false, shortest = null, kept = 0, earlier = [], today, example = false }, usd, limits = engine.policy) {
     const { current, candidate, task } = item, dates = answers.map(one => one.date), first = dates.reduce((a, b) => a < b ? a : b), last = dates.reduce((a, b) => a > b ? a : b);
     const of = kind => answers.filter(one => one.kind === kind).length, [equal, good, rejected, failed] = ['equal', 'good', 'rejected', 'failed'].map(of), questions = new Set(answers.map(one => one.question)).size;
     const stands = switched && (switched.back ? 'back' : asked ? 'asked' : watch().stands(item, answers, switched, limits));
@@ -75,7 +75,9 @@ ${earlier.length ? row('Tested before', safe(earlier.map(one => one.candidate).j
 <section class="signs"><h2>What a signature means</h2>
 <p>${safe(sign)}</p>
 <table class="sign">${row('Where the requests came from', '')}${row('Who read the answers', '')}${yes && !stands ? row('Share of requests to move first', '') : ''}${yes ? row('Who moves the requests back', '') : ''}${row('Decided by, and date', '')}</table></section>
-${bad.length ? `<section class="cases"><h2>Rejected answers${bad.length > shown ? `: ${shown} of ${count(bad.length)}` : ''}</h2>
+${doubt.length ? `<section class="cases"><h2>Accepted answers with other numbers${doubt.length > shown ? `: ${shown} of ${count(doubt.length)}` : ''}</h2>
+<p>The reader accepted these, but their numbers are not the ones of the current answer, or may differ. Look at them before you sign.</p>
+${doubt.slice(0, shown).map((one, i) => `<div class="case"><p><strong>${i + 1}. ${safe(one.note)}</strong></p>` + [['Request', one.request], ['Current model', one.current], ['Smaller model', one.candidate]].map(([name, text]) => `<small>${name}</small><blockquote>${safe(text)}</blockquote>`).join('') + '</div>').join('')}</section>` : ''}${bad.length ? `<section class="cases"><h2>Rejected answers${bad.length > shown ? `: ${shown} of ${count(bad.length)}` : ''}</h2>
 <p><small>They can hold private text. Share this page only with people who may read them.</small></p>
 ${same ? `<p><small>Every request began with this instruction</small></p><blockquote>${safe(same.trim())}</blockquote>` : ''}${cases}</section>` : ''}</body></html>
 `;
