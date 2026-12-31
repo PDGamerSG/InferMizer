@@ -404,15 +404,24 @@ Reply with one JSON object and nothing else:
 
   const workload = pair => JSON.stringify([pair.task, pair.currentModel, pair.candidateModel]);
 
+  // Every further candidate is one more chance of a wrong approval. Returns each one with its first day, by task and
+  // current model. `tested` on a pair names candidates that an earlier filter left out.
+  function attempts(pairs) {
+    const tried = new Map();
+    for (const { task, currentModel, candidateModel, date, compared = 1, tested } of pairs) {
+      const place = JSON.stringify([task, currentModel]), trials = tried.get(place) ?? new Map();
+      tried.set(place, trials);
+      for (const { candidate, since } of [{ candidate: candidateModel, since: date }, ...(Array.isArray(tested) ? tested : [])]) {
+        const old = trials.get(candidate);
+        trials.set(candidate, { candidate, since: old && old.since < since ? old.since : since, compared: Math.max(old?.compared ?? 1, candidate === candidateModel ? compared : 1) });
+      }
+    }
+    return tried;
+  }
+
   /** What the labels support for each task and model pair. `proven` means the judge's grades may count in full. */
   function support(pairs, labels, { tolerance = defaults.tolerance, threshold = policy.threshold, copies } = {}) {
-    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map(), tried = new Map();
-    // Every further candidate is one more chance of a wrong approval, as in the decision itself.
-    for (const { task, currentModel, candidateModel: candidate, date: since, compared = 1 } of pairs) {
-      const place = JSON.stringify([task, currentModel]), trials = tried.get(place) ?? new Map(), old = trials.get(candidate);
-      tried.set(place, trials);
-      trials.set(candidate, { candidate, since: old && old.since < since ? old.since : since, compared: Math.max(compared, old?.compared ?? 1) });
-    }
+    const byId = new Map(matchingLabels(pairs, labels, true).map(label => [label.id, label])), tasks = new Map(), tried = attempts(pairs);
     const penalty = item => {
       const trials = [...tried.get(JSON.stringify([item.task, item.current])).values()];
       return Math.max(engine.standing(trials, item.candidate, threshold).penalty, ...trials.map(trial => trial.compared));
@@ -491,6 +500,7 @@ Reply with one JSON object and nothing else:
       trial.compared = Math.max(trial.compared, pair.compared ?? 1, trial.names.size);
       trials.set(key(pair), trial);
     }
+    const tried = attempts(all);
     let excluded = 0, unknown = 0;
     const pairs = [];
     for (const pair of all) {
@@ -499,7 +509,9 @@ Reply with one JSON object and nothing else:
       if (version === 'older' && !critical(pair)) { excluded++; continue; }
       if (version === 'unknown') unknown++;
       const { compared } = trials.get(key(pair));
-      pairs.push({ ...pair, ...(compared > 1 && { compared }), ...(version === 'unknown' && { unknownVersion: true }) });
+      const tested = [...tried.get(key(pair)).values()];
+      // With one candidate left, nobody could see any more that others were tried before it.
+      pairs.push({ ...pair, ...(compared > 1 && { compared }), ...(candidate && tested.length > 1 && { tested }), ...(version === 'unknown' && { unknownVersion: true }) });
     }
     if (excluded) tell('Left out ' + excluded + ' answers from older candidate versions.');
     if (unknown) tell('Counted ' + unknown + ' answers without a candidate version as failed checks.');
@@ -544,6 +556,7 @@ Reply with one JSON object and nothing else:
       if (total.requests && total.version !== pair.candidate.version) total.mixed = true;
       if (pair.candidate.version && (!total.version || pair.candidate.version < total.version)) total.version = pair.candidate.version;
       if (pair.compared > 1) total.compared = Math.max(total.compared ?? 1, pair.compared);
+      if (pair.tested) total.tested = pair.tested;
       total.requests++;
       if (unknown) total.unknownCost = true;
       else {
@@ -580,6 +593,11 @@ Reply with one JSON object and nothing else:
       if (date < trial.since) trial.since = date;
       trial.stated = Math.max(trial.stated, row.compared ?? 1);
       tested.set(candidate, trial);
+      for (const other of row.tested ?? []) {
+        const old = tested.get(other.candidate);
+        if (!old) tested.set(other.candidate, { candidate: other.candidate, since: other.since, stated: planned });
+        else if (other.since < old.since) old.since = other.since;
+      }
       if (!tasks.has(id)) tasks.set(id, { task, current, candidate, tested, people: new Map(), checkDays: [],
         checked: 0, passed: 0, critical: 0, cost: 0, candidateCost: 0, pending: 0, repeated: 0, hashes: [] });
       const total = tasks.get(id);
@@ -660,6 +678,9 @@ Reply with one JSON object and nothing else:
       }
       if (pair.compared !== undefined && (!Number.isInteger(pair.compared) || pair.compared < 1 || pair.compared > 100)) {
         throw new Error('Record ' + (i + 1) + ' needs a comparison count from 1 to 100');
+      }
+      if (pair.tested !== undefined && !(Array.isArray(pair.tested) && pair.tested.every(one => typeof one?.candidate === 'string' && /^\d{4}-\d\d-\d\d$/.test(one.since)))) {
+        throw new Error('Record ' + (i + 1) + ' has an invalid list of tested candidates');
       }
       if (!fields.every(field => typeof pair[field] === 'string' && pair[field]) || !pair.current || typeof pair.current !== 'object' ||
           !pair.candidate || typeof pair.candidate !== 'object' || (pair.messages !== undefined && !Array.isArray(pair.messages))) {
