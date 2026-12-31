@@ -35,6 +35,7 @@ A third kind of line says what the writer decided about each candidate:
 | `task`, `current`, `candidate` | The place and the smaller model |
 | `status` | The writer's decision, such as `Recommend` or `Totals disagree` |
 | `reason` | Why, in one sentence. Left out for a yes |
+| `writer`, `made` | The kind of writer (`First decision`, `judge` or `scorer`) and the time of the export in UTC. A gateway needs both to know which of two files is newer. Left out in older files |
 | `veto` | `true` if the reason is something that the checks cannot show: a mistake that only the usage file has, totals that disagree, or one language that fails among several |
 
 A decision can turn a yes into a no and never the other way. If joined files hold several decisions for one candidate, the strictest counts. Every reader applies a veto, also after files were joined.
